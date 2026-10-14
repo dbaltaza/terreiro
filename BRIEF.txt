@@ -1,0 +1,23 @@
+TERREIRO
+
+Terreiro is an open-source environment set in Terreiro do Paço during the rebuilding after the 1755 earthquake. People walk through the square and city streets, and boats cross the river. The NPCs currently move at random. Your job is to give them intelligence.
+
+You decide what they know about their surroundings, what they are trying to do, and how they choose their next action. Their behaviour should depend on what is happening in the scene. As we watch, we should be able to see why someone goes somewhere, changes their plans or responds to another character.
+
+Choose what you want to explore and build it into the scene. Part of the work is deciding which behaviours belong here and how they fit together. You can change the code and reshape the map. Add places, objects or characters where they help your idea work. Use any development tools you like, including AI. A language model is optional for the characters’ behaviour.
+
+WHAT WE’LL LOOK FOR
+
+We’ll evaluate your taste, intelligence, depth and creativity. We’ll start by letting the scene run, following individual NPCs and watching what happens between them. Your taste will show in the idea you choose, the details you include and how clearly the animation communicates what is happening. We want to see your own interpretation of the place.
+
+Depth will show in how you handle the consequences of your idea. We’ll look at what happens after the first action, whether NPCs adjust as the situation changes, and where the behaviour breaks down. Choose a scope that gives you time to develop the idea properly.
+
+THE HANDOVER
+
+You have three days to complete the challenge, including the handover. Send the code and a recording of up to two minutes showing what you made.
+
+Include a write-up explaining what you built and why. Write clearly and take care with the presentation. Use images or clips where they help explain the work.
+
+This bit of The Thinking Game (40:34–41:24) with Demis Hassabis gave us the idea for the challenge.
+
+https://www.youtube.com/watch?v=d95J8yzvjbQ&t=2434s
