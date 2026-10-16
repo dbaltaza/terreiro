@@ -1,0 +1,454 @@
+// The Ribeira ledger, the clock bar and the inspector of the person being followed. Plain DOM.
+import * as E from "./economy.js";
+import { T, LANG, setLang, res as resName, stallName, districtName, workName } from "./text.js";
+import { venue } from "./places.js";
+import { clock, hour, dayNo, year, month, DAY } from "./time.js";
+import { governorFor } from "./eras.js";
+import { AREAS } from "./world.js";
+import { status } from "./governor.js";
+import { ageOf, newsLine, portrait, opinion } from "./agents.js";
+import { RUN } from "./run.js";
+
+const $ = (s) => document.querySelector(s);
+const TABS = ["edict", "council", "market", "port", "city", "news"];
+let tab = (() => {
+  try {
+    return localStorage.getItem("terreiro.tab") || "edict";
+  } catch {
+    return "edict";
+  }
+})();
+// a 7 px icon from the atlas, drawn at twice the size
+const ico = (i) => `<i class="ico" style="background-position:-${i * 14}px 0"></i>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+let city, people, hooks;
+
+// The governor's key: kept by the local server (and in its .env file if asked), never in the page.
+async function openGovernorKey() {
+  let box = $("#govKey");
+  if (!box) {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div id="govKey" hidden><form>
+        <h2>${T("ui.gov.title")}</h2>
+        <p class="muted">${T("ui.gov.about")}</p>
+        <label>${T("ui.gov.provider")} <select name="provider"><option value="openai">OpenAI</option><option value="anthropic">Claude (Anthropic)</option></select></label>
+        <label>${T("ui.gov.key")} <input name="key" type="password" autocomplete="off" placeholder="sk-…"></label>
+        <label class="model">${T("ui.gov.model")} <input name="model" placeholder="gpt-4o"></label>
+        <label class="check"><input name="remember" type="checkbox"> ${T("ui.gov.remember")}</label>
+        <p class="state muted"></p>
+        <p class="buttons"><button type="button" class="ghost cancel">${T("ui.gov.close")}</button> <button type="submit">${T("ui.gov.save")}</button></p>
+      </form></div>`,
+    );
+    box = $("#govKey");
+    const f = box.querySelector("form");
+    const show = (s) => {
+      f.provider.value = s.ready.anthropic || s.ready.openai ? s.provider : "openai";
+      f.model.value = s.openaiModel || "";
+      f.querySelector(".model").hidden = f.provider.value !== "openai";
+      f.querySelector(".state").textContent = T("ui.gov.state", { claude: T(s.ready.anthropic ? "ui.gov.ready" : "ui.gov.none"), openai: T(s.ready.openai ? "ui.gov.ready" : "ui.gov.none") });
+    };
+    f.provider.addEventListener("change", () => (f.querySelector(".model").hidden = f.provider.value !== "openai"));
+    box.querySelector(".cancel").addEventListener("click", () => (box.hidden = true));
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/governor/key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: f.provider.value, key: f.key.value, model: f.model.value, remember: f.remember.checked }) }).catch(() => null);
+      f.key.value = "";
+      if (!res?.ok) return (f.querySelector(".state").textContent = T("ui.gov.failed"));
+      show(await res.json());
+      hooks.governorKey?.(); // the governor is asked again at once
+    });
+    box.show = show;
+  }
+  box.hidden = false;
+  const s = await fetch("/api/governor/status").then((r) => r.json()).catch(() => null);
+  if (s) box.show(s);
+  else box.querySelector(".state").textContent = T("ui.gov.failed");
+}
+export function initLedger(c, ppl, h) {
+  city = c;
+  people = ppl;
+  hooks = h;
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    `<header id="bar">
+      <div class="when"><b id="clock"></b><span id="cal"></span></div>
+      <div class="speed" role="group" aria-label="speed">
+        <button data-s="0" title="Pause (Space)">❚❚</button><button data-s="1">1×</button><button data-s="2">2×</button><button data-s="4">4×</button><button data-s="8">8×</button>
+      </div>
+      <div class="standing"><span id="prestige" title="${T("ui.prestigeTip")}"></span><span id="mood"></span></div>
+      <button id="timelapse" title="T">${T("ui.tl.start")}</button>
+      <button id="seed" title="${T("ui.seedTip")}">${T("ui.seed", { n: RUN.seed })}</button>
+      <button id="newrun" title="${T("ui.newRunTip")}">${T("ui.newRun")}</button>
+      <button id="lang" title="Language">${LANG === "pt" ? "EN" : "PT"}</button>
+      <button id="toggle" title="L">${T("ui.ledger")}</button>
+    </header>
+    <aside id="ledger" ${innerWidth < 760 ? "hidden" : ""}>
+      <h1>${T("ui.ledger")}</h1>
+      <nav id="tabs">${TABS.map((t) => `<button data-tab="${t}">${T("ui.tab." + t)}</button>`).join("")}</nav>
+      <div id="pane"></div>
+    </aside>
+    <aside id="who" hidden></aside>
+    <div id="toasts" aria-live="polite"></div>`,
+  );
+  $("#bar .speed").addEventListener("click", (e) => {
+    const s = e.target.dataset.s;
+    if (s === undefined) return;
+    if (s === "0") clock.paused = !clock.paused;
+    else (clock.speed = Number(s)), (clock.paused = false);
+  });
+  $("#toggle").addEventListener("click", () => ($("#ledger").hidden = !$("#ledger").hidden));
+  $("#timelapse").addEventListener("click", () => hooks.timelapse?.());
+  // the run's seed: a link that replays this city (the people's choices are the seed's; Claude's are his own)
+  $("#seed").addEventListener("click", () => {
+    const u = new URL(location.href);
+    u.search = `?seed=${RUN.seed}&reset`;
+    navigator.clipboard?.writeText(u.href).catch(() => {});
+    $("#seed").textContent = T("ui.copied");
+    setTimeout(() => ($("#seed").textContent = T("ui.seed", { n: RUN.seed })), 1500);
+  });
+  $("#toasts").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-at]");
+    if (t) hooks.flyTo?.(...t.dataset.at.split(",").map(Number), t.dataset.who);
+  });
+  $("#tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tab]");
+    if (!b) return;
+    tab = b.dataset.tab;
+    try {
+      localStorage.setItem("terreiro.tab", tab);
+    } catch {}
+    lastPane = "";
+    ledger();
+  });
+  $("#newrun").addEventListener("click", () => hooks.newRun?.());
+  $("#lang").addEventListener("click", () => {
+    setLang(LANG === "pt" ? "en" : "pt");
+    const u = new URL(location.href);
+    u.searchParams.delete("lang");
+    location.href = u.href;
+  });
+  $("#pane").addEventListener("click", (e) => {
+    if (e.target.closest("#toArcades")) return hooks.toArcades?.();
+    if (e.target.closest("#govSet")) return openGovernorKey();
+    const li = e.target.closest("li[data-at]");
+    if (li) hooks.flyTo(...li.dataset.at.split(",").map(Number), li.dataset.who);
+  });
+  $("#who").addEventListener("click", (e) => {
+    const a = e.target.closest("[data-person]");
+    if (a) hooks.follow(Number(a.dataset.person));
+    if (e.target.closest(".close")) hooks.follow(null);
+  });
+  addEventListener("keydown", (e) => {
+    if (e.target.closest?.("input,textarea")) return;
+    if (e.key === "l" || e.key === "L") $("#ledger").hidden = !$("#ledger").hidden;
+    if (e.key === " ") (clock.paused = !clock.paused), e.preventDefault();
+  });
+}
+
+const bar = (v, max, cls = "") => `<span class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, (v / max) * 100)).toFixed(0)}%"></i></span>`;
+// The why of what they chose: each belief it rests on, followed back from whoever told them to whoever
+// told that one, to whoever saw it; each name a link to that person.
+function whyChain(p) {
+  const o = p.mind?.opts?.[0];
+  if (!o?.keys?.length) return "";
+  const at = (t) => hhmm((((t / DAY) * 24 + 6.5) % 24 + 24) % 24);
+  const who = (name, id) => (id != null ? `<a data-person="${id}">${esc(name)}</a>` : esc(name));
+  const rows = o.keys
+    .map((k) => {
+      const b = p.know[k];
+      if (!b) return "";
+      const steps = b.chain ? b.chain.map((c) => (c.saw !== undefined ? T("ui.why.sawBy", { who: who(c.saw, c.id), t: at(c.t) }) : T("ui.why.told", { who: who(c.who, c.id), t: at(c.t) }))) : [T("ui.why.saw", { t: at(b.t) })];
+      return `<li><b>${esc(newsLine(k, b.v) || T("ui.why.news"))}</b><small>${steps.join(" ← ")}</small></li>`;
+    })
+    .join("");
+  return `<h3>${T("ui.why.title")}</h3><p class="because">${esc(o.label)}</p><ul class="chain">${rows}</ul>`;
+}
+const hhmm = (h) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`;
+const agoText = (t) => {
+  const s = Math.max(0, Math.round(clock.t - t));
+  return s < 3 ? T("ui.now") : T("ui.ago", { n: s < 90 ? `${s}s` : `${Math.round(s / 60)}m` });
+};
+// (a placeholder filled in where it stands, so that the panel is not redrawn every second only because
+// "4s ago" has become "5s ago")
+const ago = (t) => `<span class="ago" data-t="${t}"></span>`;
+
+export function updateLedger(selected) {
+  const h = hour();
+  $("#clock").textContent = `${T("ui.month." + month())} ${Math.floor(year())} · ${hhmm(h)}`;
+  const gov = governorFor(year());
+  $("#cal").textContent = ` ${T("ui.day")} ${dayNo() + 1} · ${gov.short[LANG]}`;
+  for (const b of document.querySelectorAll("#bar .speed button")) b.classList.toggle("on", b.dataset.s === "0" ? clock.paused : !clock.paused && Number(b.dataset.s) === clock.speed);
+  // the city's standing and its mood
+  $("#prestige").textContent = `★ ${Math.round(city.prestige || 0)}`;
+  const mood = (city.pride || 0) - city.unrest - (city.fear || 0) * 0.5;
+  $("#mood").textContent = T(mood > 0.15 ? "ui.moodProud" : mood > -0.15 ? "ui.moodCalm" : mood > -0.45 ? "ui.moodUneasy" : "ui.moodAngry");
+  $("#mood").className = mood > 0.15 ? "good" : mood > -0.15 ? "" : "bad";
+  toasts();
+  if (!$("#ledger").hidden) ledger();
+  inspector(selected);
+}
+
+// The great events of the run, on the screen for a few seconds; click one to go there.
+const TOAST = new Set(["fire", "quake", "launch", "workDone", "preacher", "theft", "vote", "veto", "collapse", "moved"]);
+let seenLog = null;
+function toasts() {
+  const top = city.log[0];
+  if (seenLog === null) seenLog = top;
+  const fresh = [];
+  for (const e of city.log) {
+    if (e === seenLog) break;
+    if (TOAST.has(e.kind)) fresh.push(e);
+  }
+  seenLog = top;
+  const box = $("#toasts");
+  for (const e of fresh.slice(0, 3).reverse()) {
+    const el = document.createElement("div");
+    el.className = "toast " + e.kind;
+    if (e.at) el.dataset.at = e.at.join(",");
+    if (e.who) el.dataset.who = e.who[0];
+    el.textContent = e.text;
+    box.prepend(el);
+    setTimeout(() => el.classList.add("gone"), 7000);
+    setTimeout(() => el.remove(), 7800);
+  }
+  while (box.children.length > 4) box.lastChild.remove();
+}
+
+let lastPane = "";
+function ledger() {
+  for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.tab === tab);
+  const html = { edict: edictPane, council: councilPane, market: marketPane, port: portPane, city: cityPane, news: newsPane }[tab]();
+  if (html !== lastPane) ($("#pane").innerHTML = html), (lastPane = html);
+}
+
+// ---- the edict, dressed as its century would have printed it ----
+// Who writes the edicts: the rules, Claude or an OpenAI model; and a button to give the governor a key.
+const govLine = () => `<p class="govline"><span>${T("ui.gov.by")}: <b class="src ${status.source || ""}">${status.source ? T("ui." + status.source) : "…"}</b>${status.busy ? ` · ${T("ui.gov.asking")}` : ""}${status.error && status.source === "rules" ? ` <small>(${esc(status.error)})</small>` : ""}</span><button id="govSet" class="ghost">${T("ui.gov.set")}</button></p>`;
+function edictPane() {
+  const d = city.decree;
+  if (!d) return `${govLine()}<p class="muted">${status.busy ? T("ui.gov.thinking") : T("ui.waiting")}</p>`;
+  const m = d.medium || "crier";
+  const who = d.governor?.title?.[LANG] || "";
+  const text = esc(d.text);
+  let card;
+  if (m === "crier")
+    card = `<article class="card parchment"><h3>${T("ui.edictTitle")}</h3><p>${text}</p><footer>— ${esc(who)}, ${d.year}</footer></article>`;
+  else if (m === "paper")
+    card = `<article class="card paper"><header><b>${T("ui.masthead")}</b><span>Lisboa, ${d.year} · ${T("ui.price1")}</span></header><h3>${esc(d.headline || "")}</h3><p>${text}</p></article>`;
+  else if (m === "radio") card = `<article class="card radio">${ico(34)}<div><small>${T("ui.onAir")} · ${d.year}</small><p>${text}</p></div></article>`;
+  else if (m === "tv") card = `<article class="card tv"><div class="screen"><p>${text}</p><div class="third">${esc(d.headline || T("edict.head.tv"))}</div></div><small>${T("ui.tvNews")} · ${d.year}</small></article>`;
+  else {
+    const likes = 40 + ((d.id * 37) % 300) + Math.round(city.unrest * 800);
+    card = `<article class="card post"><header><span class="avatar"></span><b>${T("ui.medium.social")}</b><small>${T("ui.verified")} · ${d.year}</small></header><p>${text.replace(/(#\w+)/g, "<em>$1</em>")}</p><footer>♥ ${likes} · ↻ ${Math.round(likes / 6)} · ${T("ui.replies", { n: Math.round(likes / 9) })}</footer></article>`;
+  }
+  return `${govLine()}${card}
+    <p class="meta">№ ${d.id} · <span class="src ${d.source}">${T("ui." + d.source)}</span>${status.busy ? " · …" : ""}</p>
+    ${d.reason ? `<p class="reason"><b>${T("ui.reason")}</b> ${esc(d.reason)}</p>` : ""}
+    <ul class="chips">${chips(d)}</ul>`;
+}
+
+// ---- the goods: one row each, the bar marking the day's need ----
+function marketPane() {
+  const fc = E.forecast(city, people.length);
+  const d = city.decree;
+  const row = (r) => {
+    const f = fc[r];
+    const days = f.need ? f.days : 99;
+    const cls = days < 0.5 ? "bad" : days < 1.2 ? "warn" : "ok";
+    const max = Math.max(f.need * 2, f.stock, 20);
+    const ord = d?.orders?.find((o) => o.res === r);
+    return `<li class="${cls}">
+      <div class="top">${ico(E.iconOf(r))}<b>${resName(r)}</b>${ord ? `<em class="ord">+${ord.qty} ${T("ui.ordered")}</em>` : ""}${city.capped.includes(r) ? `<em class="cap">${T("ui.capped")}</em>` : ""}<span class="n">${f.stock}</span></div>
+      <div class="gauge"><i style="width:${Math.min(100, (f.stock / max) * 100).toFixed(0)}%"></i><s style="left:${Math.min(100, (f.need / max) * 100).toFixed(0)}%" title="${T("ui.need")}"></s></div>
+      <small>${T("ui.needDay", { n: f.need })} · ${days > 9 ? "9+" : days.toFixed(1)} ${T("ui.days")}${f.coming ? ` · +${f.coming} ${T("ui.coming")}` : ""} · ${f.price.toFixed(1)} ${T("ui.price")}</small></li>`;
+  };
+  // (to show it without waiting for the people to vote for it)
+  const move = venue.kind === "stalls" && !city.sites.some((s) => (s.job === "market" || s.job === "arcadeMarket") && !s.done) ? `<p><button id="toArcades" class="ghost">${T("ui.toArcades")}</button></p>` : "";
+  return `<p class="muted">${T("ui.venue." + venue.kind)}</p>${move}
+    <h2>${T("ui.households")}</h2><ul class="goods">${[...E.FOOD, ...E.HOME].map(row).join("")}</ul>
+    <h2>${T("ui.rebuilding")}</h2><ul class="goods">${E.BUILD.map(row).join("")}</ul>`;
+}
+
+function portPane() {
+  const ships =
+    city.ships
+      .map(
+        (s) => `<li><div class="top"><b>${esc(s.name)}</b><span class="badge ${s.state}">${T("ui." + s.state)}</span></div><small>${T("ui.from")} ${esc(s.from)} · ${T("berth." + s.berth)}</small>
+        <div class="cargo">${Object.entries(s.cargo)
+          .filter(([, n]) => n > 0)
+          .map(([g, n]) => `<span>${ico(E.iconOf(g))}${n}</span>`)
+          .join("") || "—"}</div></li>`,
+      )
+      .join("") || `<li class="muted">${T("ui.none")}</li>`;
+  const f = city.falua;
+  return `<h2>${T("ui.ships")}</h2><ul class="ships">${ships}</ul>
+    <h2>${T("ui.fishboat")}</h2><p class="muted">${f && f.state === "docked" ? T("ui.faluaIn", { n: f.fish }) : T("ui.noShip")}</p>`;
+}
+
+function cityPane() {
+  const sites = city.sites.filter((s) => !s.done);
+  const reno = sites.filter((s) => s.state === "renovate").length;
+  const u = Math.round(city.unrest * 100);
+  return `<div class="mood"><span>${T("ui.unrest")}</span><div class="gauge big ${u > 45 ? "bad" : u > 25 ? "warn" : "ok"}"><i style="width:${u}%"></i></div><b>${u}%</b></div>
+    <dl class="stats">
+      <div><dt>${T("ui.people")}</dt><dd>${people.length}</dd></div>
+      <div><dt>${T("ui.hungry")}</dt><dd>${city.hungry}</dd></div>
+      <div><dt>${T("ui.queue")}</dt><dd>${city.queue}</dd></div>
+      <div><dt>${T("ui.idle")}</dt><dd>${city.idle}</dd></div>
+      <div><dt>${T("ui.sites")}</dt><dd>${sites.length - reno}</dd></div>
+      <div><dt>${T("ui.renovations")}</dt><dd>${reno}</dd></div>
+      <div><dt>${T("ui.built")}</dt><dd>${city.built}</dd></div>
+      <div><dt>${T("ui.decrees")}</dt><dd>${city.decrees}</dd></div>
+    </dl>
+    <h2>${T("ui.standing")}</h2>
+    <dl class="stats">
+      <div><dt>${T("ui.prestige")}</dt><dd>★ ${Math.round(city.prestige || 0)}</dd></div>
+      <div><dt>${T("ui.launched")}</dt><dd>${city.launches || 0}</dd></div>
+      <div><dt>${T("ui.worksDone")}</dt><dd>${(city.worksDone || []).length}</dd></div>
+      <div><dt>${T("ui.square")}</dt><dd>${T("ui.fate." + (city.squareFate || "open"))}</dd></div>
+    </dl>
+    ${projectList()}
+    <h2>${T("ui.petitions")}</h2><ul class="districts">${AREAS.map((a) => {
+      const p = city.petitions?.[a.id];
+      return `<li>${esc(districtName(a.id))} <small>${p && (p.dust || p.renovate) ? T("ui.pCount", { dust: p.dust, reno: p.renovate }) : T("ui.pNone")}</small>${p?.lines?.[0] ? `<br><small>“${esc(p.lines[0])}”</small>` : ""}</li>`;
+    }).join("")}</ul>`;
+}
+
+// ---- the Casa dos Vinte e Quatro ----
+const VOTE_COLS = ["#c4553f", "#3d6aa8", "#d8b25a"];
+function councilPane() {
+  const c = city.council;
+  if (!c) return "";
+  const s = c.session;
+  let html = `<p class="muted">${T("ui.councilAbout")}</p>`;
+  if (s) {
+    // how the city leans, person by person, and who has come to vote
+    const lean = s.options.map(() => 0),
+      cast = s.options.map(() => 0);
+    for (const p of people) {
+      if (["seller", "preacher", "crier", "marques"].includes(p.role)) continue;
+      lean[s.options.indexOf(opinion(p, s)[0].o)]++;
+      if (p.ballot?.sid === s.id) cast[p.ballot.n]++;
+    }
+    const total = lean.reduce((a, b) => a + b, 0) || 1;
+    const left = Math.max(0, Math.round(((s.voteAt - clock.t) / DAY) * 24));
+    html += `<h2>${T(s.great ? "ui.councilGreat" : "ui.councilNow")}</h2><p class="muted">${T("ui.voteIn", { h: left })}</p><ul class="poll">${s.options
+      .map((o, i) => `<li><span class="dot" style="background:${VOTE_COLS[i]}"></span><b>${esc(workName(o))}</b> <small>${esc(districtName(o.district))}</small><div class="gauge"><i style="width:${Math.round((lean[i] / total) * 100)}%;background:${VOTE_COLS[i]}"></i></div><small>${T("ui.leaning", { n: lean[i] })}${cast[i] ? " · " + T("ui.cast", { n: cast[i] }) : ""}</small></li>`)
+      .join("")}</ul>`;
+  } else html += `<p class="muted">${T("ui.councilNext", { h: Math.max(0, Math.round(((c.next - clock.t) / DAY) * 24)) })}</p>`;
+  if (c.history.length)
+    html += `<h2>${T("ui.councilPast")}</h2><ul class="projects">${c.history
+      .map((h) => `<li>${esc(workName(h.winner))} <small>${h.counts.join("–")} · ${h.sanction ? T("ui." + h.sanction) : T("ui.awaiting")}</small></li>`)
+      .join("")}</ul>`;
+  return html;
+}
+
+function projectList() {
+  const done = (city.worksDone || []).map((k) => k.split(":"));
+  const going = city.sites.filter((s) => s.job && !s.done);
+  if (!done.length && !going.length) return "";
+  const li = (kind, district, extra) => `<li>${esc(workName({ kind, district }))} <small>${esc(districtName(district))}${extra ? " · " + extra : ""}</small></li>`;
+  return `<ul class="projects">${going.map((s) => li(s.job, s.district, T("ui.building", { phase: T("phase." + (E.phaseOf(s)?.name || "roof")) }))).join("")}${done.map(([kind, district]) => li(kind, district, "✓")).join("")}</ul>`;
+}
+
+function newsPane() {
+  return `<ol class="log">${city.log
+    .slice(0, 30)
+    .map((e) => `<li class="${e.kind}" ${e.at ? `data-at="${e.at.join(",")}"` : ""} ${e.who ? `data-who="${e.who[0]}"` : ""}><time>${hhmm(((e.t / DAY) * 24 + 6.5) % 24)}</time>${esc(e.text)}</li>`)
+    .join("")}</ol>`;
+}
+
+function chips(d) {
+  const out = [`<li>${T("gist.priority", { district: districtName(d.priority) })}</li>`];
+  for (const o of d.orders || []) out.push(`<li>${ico(E.iconOf(o.res))}+${o.qty} ${resName(o.res)}</li>`);
+  for (const r of d.capped || []) out.push(`<li class="cap">${T("gist.cap", { res: resName(r) })}</li>`);
+  if (d.guard) out.push(`<li>${T("gist.guard")}</li>`);
+  if (d.alms) out.push(`<li>${T("gist.alms")}</li>`);
+  return out.join("");
+}
+
+function belief(k, v) {
+  if (k.startsWith("stall:")) return [stallName(k.slice(6)), v.v ? T("ui.has") : T("ui.empty")];
+  if (k.startsWith("yard:")) return [`${T("ui.yard")} · ${resName(k.slice(5))}`, v.v ? T("ui.has") : T("ui.empty")];
+  if (k.startsWith("ship:")) return [T("berth." + k.slice(5)), v.v ? `${v.v.name}: ${v.v.goods.map(resName).join(", ")}` : T("ui.noShip")];
+  if (k === "falua") return [T("ui.fishboat"), v.v ? T("ui.has") : T("ui.noShip")];
+  if (k === "decree") return [T("ui.edict"), `№ ${v.v}${city.decree && v.v < city.decree.id ? ` (${T("ui.old")})` : ""}`];
+  // the rest as the people would say it
+  const line = newsLine(k, v.v);
+  return line ? [line, null] : [k, String(v.v)];
+}
+
+// what they would vote at the council, and why
+function voteLine(p) {
+  const s = city.council?.session;
+  if (!s || ["seller", "preacher", "crier", "marques"].includes(p.role)) return "";
+  const [best] = opinion(p, s);
+  return `<h3>${T("ui.council")}</h3><p class="vote">${T(p.ballot?.sid === s.id ? "ui.votedFor" : "ui.wouldVote", { what: esc(workName(best.o)) })}<small>${best.why.map(esc).join(" · ")}</small></p>`;
+}
+
+let shown = null,
+  lastHTML = "";
+function inspector(p) {
+  const el = $("#who");
+  if (!p) {
+    if (!el.hidden) el.hidden = true;
+    shown = null;
+    return;
+  }
+  el.hidden = false;
+  const knows = Object.entries(p.know)
+    .filter(([, v]) => v.t > -60 || v.from)
+    .sort((a, b) => b[1].t - a[1].t)
+    .slice(0, 6)
+    .map(([k, v]) => {
+      const [what, val] = belief(k, v);
+      const src = v.from ? T("ui.toldBy", { who: esc(v.from) }) : T("ui.seen");
+      return `<li>${val === null ? esc(what) : `<b>${what}</b>: ${esc(val)}`} <small>${src}, ${ago(v.t)}</small></li>`;
+    })
+    .join("");
+  const rel = [...p.rel.entries()]
+    .filter(([, o]) => Math.abs(o.n) >= 0.9)
+    .sort((a, b) => Math.abs(b[1].n) - Math.abs(a[1].n))
+    .slice(0, 4)
+    .map(([id, o]) => `<li><a data-person="${id}">${esc(o.name)}</a> <span class="${o.n > 0 ? "good" : "bad"}">${o.n > 0 ? "♥" : "✕"}</span> <small>${T("rel." + o.why)}</small></li>`)
+    .join("");
+  // what they weighed last time they decided, best first: the chosen one marked, each with its reasons
+  const mind = (p.mind?.opts || [])
+    .map((o, i) => `<li class="${i === 0 ? "chosen" : ""}"><span class="u">${bar(o.u, 1.2, i === 0 ? "" : "dim")}</span> ${esc(o.label)}${o.why.length ? `<small>${o.why.map(esc).join(" · ")}</small>` : ""}</li>`)
+    .join("");
+  const traits = p.traits
+    ? Object.entries(p.traits)
+        .map(([k, v]) => `<span>${T("trait." + k)} ${bar(v, 1, "dim")}</span>`)
+        .join("")
+    : "";
+  const hist = p.hist
+    .slice(1, 6)
+    .map((h) => `<li><small>${ago(h.t)}</small> ${esc(h.text)}</li>`)
+    .join("");
+  const html = `<button class="close" title="Esc">×</button>
+    <canvas class="portrait" width="48" height="72"></canvas>
+    <h2>${esc(p.name)}</h2>
+    <p class="role">${T("role." + (["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller" ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""} · ${T("ui.age")} ${ageOf(p)}</p>
+    <p class="doing">${esc(p.why || "…")}</p>
+    <div class="needs"><span>${T("ui.hunger")} ${bar(p.hunger, 1, p.hunger > 0.8 ? "bad" : p.hunger > 0.55 ? "warn" : "")}</span><span>${T("ui.energy")} ${bar(p.energy ?? 1, 1, p.energy < 0.3 ? "bad" : p.energy < 0.55 ? "warn" : "")}</span><span>${T("ui.company")} ${bar(1 - (p.lonely ?? 0), 1, p.lonely > 0.7 ? "warn" : "")}</span><span>${T("ui.temper")} ${bar(p.anger, 1, p.anger > 0.55 ? "bad" : "")}</span>${p.fear > 0.05 ? `<span>${T("ui.fear")} ${bar(p.fear, 1, p.fear > 0.5 ? "bad" : "warn")}</span>` : ""}${p.proud > 0.05 ? `<span>${T("ui.proud")} ${bar(p.proud, 1, "")}</span>` : ""}</div>
+    ${mind ? `<h3>${T("ui.weighing")} <small>${ago(p.mind.t)}</small></h3><ul class="mind">${mind}</ul>` : ""}
+    ${whyChain(p)}
+    ${voteLine(p)}
+    ${traits ? `<h3>${T("ui.character")}</h3><div class="traits">${traits}</div>` : ""}
+    ${knows ? `<h3>${T("ui.knows")}</h3><ul>${knows}</ul>` : ""}
+    ${rel ? `<h3>${T("ui.memory")}</h3><ul>${rel}</ul>` : ""}
+    ${hist ? `<h3>${T("ui.recent")}</h3><ul class="hist">${hist}</ul>` : ""}`;
+  if (html !== lastHTML || shown !== p) {
+    el.innerHTML = html;
+    lastHTML = html;
+    shown = p;
+  }
+  for (const a of el.querySelectorAll(".ago")) {
+    const text = agoText(Number(a.dataset.t));
+    if (a.textContent !== text) a.textContent = text;
+  }
+  // the person, three times life size, as they are this moment
+  const cv = el.querySelector("canvas.portrait");
+  if (cv) portrait(p, cv);
+}

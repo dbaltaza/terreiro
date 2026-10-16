@@ -1,70 +1,77 @@
+// The scene a run starts from: the Terreiro do Paço in 1765, drawn by hand, the same in every run.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { complexes, matAt, groundH, M, WATER_Z } from "../src/world.js";
-import { readdirSync } from "node:fs";
-import { path, cellAt, LANES, ANCHORED, BOAT_RAD, NAMES } from "../src/life.js";
+import { complexes, buildings, matAt, M, AREAS, findBuilding } from "../src/world.js";
+import { keepReachable, walk, cellAt, nearestFree, path } from "../src/grid.js";
+import { ARCADE_SHOPS, STALLS, BERTHS, stand, YARD, BOARD, PACO, CHURCH, FOUNTAINS, FISH_LANDING, landing, CUSTOMS, GUARD_POST, STROLL, PATROL, front, behind, STATUE } from "../src/places.js";
+import { makeSites } from "../src/economy.js";
 
-const overlap = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-const box = (l) => [l.x0, l.y0, l.x1, l.y1];
+keepReachable();
+const SQUARE = cellAt(76, 26);
+const reach = ([x, y], r = 3) => {
+  const c = nearestFree(x, y, r, true);
+  return c >= 0 && !!path(SQUARE, c);
+};
 
 test("no two lots overlap, inside one complex or across complexes", () => {
   const lots = complexes.flatMap((c) => c.lots);
-  for (let i = 0; i < lots.length; i++)
-    for (let j = i + 1; j < lots.length; j++) assert.ok(!overlap(box(lots[i]), box(lots[j])), `lots ${i} and ${j} overlap`);
+  const over = (a, b) => a.x0 < b.x1 - 1e-6 && b.x0 < a.x1 - 1e-6 && a.y0 < b.y1 - 1e-6 && b.y0 < a.y1 - 1e-6;
+  for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++) assert.ok(!over(lots[i], lots[j]), `lots ${i} and ${j} overlap`);
 });
 
-test("the sprite parts of each complex cover all its lots, and parts do not overlap", () => {
-  const parts = complexes.flatMap((c) => c.parts);
-  for (let i = 0; i < parts.length; i++)
-    for (let j = i + 1; j < parts.length; j++) assert.ok(!overlap(parts[i], parts[j]), `parts ${i} and ${j} overlap`);
-  const area = (a) => Math.max(0, a[2] - a[0]) * Math.max(0, a[3] - a[1]);
-  const meet = (a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
-  for (const c of complexes)
-    for (const l of c.lots) {
-      const covered = c.parts.reduce((s, p) => s + area(meet(box(l), p)), 0);
-      assert.ok(Math.abs(covered - area(box(l))) < 1e-9, `lot ${box(l)} is not covered by its parts`);
-    }
-});
-
-test("people walk under the arch but not through its piers or the posts of its centering", () => {
-  assert.ok(path(cellAt(76.5, 30), cellAt(76.5, 42)));
-  for (const [x, y] of [[74.75, 35.5], [78.25, 35.5], [75.9, 35.1], [77.1, 35.1]]) assert.equal(path(cellAt(76.5, 30), cellAt(x, y)), null, `${x},${y} is walkable`);
-});
-
-test("the square opens onto a quay above the river", () => {
+test("the square opens onto a quay above the river, with the steps of the Cais da Pedra", () => {
   assert.equal(matAt(76, 20), M.SQUARE);
-  assert.equal(matAt(76, 1), M.QUAY);
-  assert.equal(groundH(90, -5), WATER_Z);
-  assert.equal(groundH(76, -2.9), -7); // last step of the Cais da Pedra
+  assert.equal(matAt(76, 1.5), M.QUAY);
+  assert.equal(matAt(76, -1.5), M.STEPS);
+  assert.equal(matAt(76, -10), M.WATER);
+  assert.equal(matAt(-1, 20), -1, "nothing beyond the edge");
 });
 
-test("people can walk from the square to the shipyard but not into a building", () => {
-  const route = path(cellAt(76, 20), cellAt(20, 8));
-  assert.ok(route && route.length > 50);
-  assert.equal(path(cellAt(76, 20), cellAt(54, 25)), null); // inside the west wing
+test("the city of 1765 is half rebuilt: houses, timber cages, ruins and cleared plots", () => {
+  const n = (st) => buildings.filter((b) => b.state === st).length;
+  for (const st of ["done", "cage", "ruin", "plan"]) assert.ok(n(st) > 5, `${st}: ${n(st)}`);
+  for (const re of [/Arco do Triunfo/, /Paço da Ribeira/, /Igreja de São Julião/, /Casa dos Bicos/]) assert.ok(findBuilding(re), String(re));
+  assert.deepEqual(AREAS.map((a) => a.id).sort(), ["alfandega", "baixa", "ribeira", "terreiro"]);
 });
 
-test("a path crosses the whole map, and cells past the edge do not wrap", () => {
-  assert.ok(path(cellAt(2, 10), cellAt(150.5, 62))?.length > 150);
-  assert.equal(cellAt(152.3, 70), -1);
-  assert.equal(cellAt(-0.1, 70), -1);
+test("people walk under the arch, along the Rua Augusta", () => {
+  assert.ok(walk[cellAt(76.5, 35.5)], "the arch's opening");
+  assert.ok(path(SQUARE, cellAt(76.5, 55)), "up the Rua Augusta");
 });
 
-test("boat lanes keep clear of the pier, the ships at anchor and each other", () => {
-  const box = (x, y, r) => [x - r, y - r, x + r, y + r];
-  for (const [type, y, x0, x1] of LANES) {
-    const r = BOAT_RAD[type];
-    for (let x = x0; x <= x1; x += 0.25) {
-      for (let dx = -r; dx <= r; dx += 0.25) for (let dy = -r; dy <= r; dy += 0.25) assert.equal(matAt(x + dx, y + dy), M.WATER, `${type} lane ${y} leaves the water at x ${x}`);
-      for (const [t, sx, sy] of ANCHORED) assert.ok(!overlap(box(x, y, r), box(sx, sy, BOAT_RAD[t])), `${type} lane ${y} hits the ship at ${sx}`);
-    }
+test("every named place can be reached from the square", () => {
+  const places = {
+    ...Object.fromEntries(STALLS.flatMap((s) => [["front " + s.id, front(s)], ["behind " + s.id, behind(s)]])),
+    ...Object.fromEntries(BERTHS.map((b) => ["berth " + b.id, stand(b)])),
+    yard: YARD.door,
+    board: BOARD.listen,
+    paco: [PACO.x, PACO.y],
+    church: CHURCH,
+    customs: CUSTOMS,
+    guard: GUARD_POST,
+    falua: landing(FISH_LANDING.x, FISH_LANDING.y + 1),
+    statue: [STATUE[0], STATUE[1] - 3],
+    ...Object.fromEntries(FOUNTAINS.map((f, k) => ["fountain " + k, [f[0] + 1.2, f[1] - 1.2]])),
+    ...Object.fromEntries(STROLL.map((p, k) => ["stroll " + k, p])),
+    ...Object.fromEntries(PATROL.map((p, k) => ["patrol " + k, p])),
+  };
+  for (const [name, at] of Object.entries(places)) assert.ok(reach(at), `${name} at ${at}`);
+});
+
+test("under the arcade each counter can be stood at, and its queue runs out into the open square", () => {
+  for (const s of ARCADE_SHOPS) {
+    assert.ok(walk[cellAt(s.x, s.y)], `the ${s.id} counter is in the arch's mouth`);
+    assert.ok(reach([s.x, s.y], 0.6), `the ${s.id} counter is reached`);
+    for (let k = 0; k < 7; k++) assert.ok(walk[cellAt(s.x, s.y - 1.3 - 0.8 * k)], `place ${k} in the ${s.id} queue`);
   }
-  for (const a of LANES)
-    for (const b of LANES)
-      if (a !== b && a[2] < b[3] && b[2] < a[3]) assert.ok(Math.abs(a[1] - b[1]) > BOAT_RAD[a[0]] + BOAT_RAD[b[0]], `lanes ${a[1]} and ${b[1]} are too close`);
 });
 
-test("every sprite the map loads exists, and no sprite file is left unused", () => {
-  const files = readdirSync(new URL("../assets/sprites/", import.meta.url)).map((f) => f.replace(/\.png$/, ""));
-  assert.deepEqual([...NAMES].sort(), files.sort());
+test("nearly every building site has a door on a street that leads to the square", () => {
+  const sites = makeSites();
+  const ok = sites.filter((s) => {
+    const l = s.lot;
+    return [[(l.x0 + l.x1) / 2, l.y0 - 0.6], [(l.x0 + l.x1) / 2, l.y1 + 0.6], [l.x0 - 0.6, (l.y0 + l.y1) / 2], [l.x1 + 0.6, (l.y0 + l.y1) / 2]].some(([x, y]) => walk[cellAt(x, y)]);
+  });
+  assert.ok(sites.length > 30, `${sites.length} sites`);
+  assert.ok(ok.length / sites.length > 0.85, `${ok.length} of ${sites.length}`);
 });

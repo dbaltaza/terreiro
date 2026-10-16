@@ -1,6 +1,6 @@
 // Ground, quay walls, water surface and the cut edges of the map, rendered into screen chunks.
 import { TW, TH, hash, noise, shade, mix, hex, frac } from "./iso.js";
-import { W, M, R, NX, NY, matAt, groundH, WATER_Z } from "./world.js";
+import { W, M, R, NX, NY, matAt, groundH, WATER_Z, shoreY, waterAt } from "./world.js";
 
 export const CHUNK = 256;
 const SLAB = 40; // depth of the cut edge below the water
@@ -30,38 +30,32 @@ const C = {
 
 
 // Building heights on a 1 m grid, for cast shadows.
-const S2 = 2 * R; // shadow mask cells per tile
-let shade2;
+// Building heights on the ground grid; a point is in shade if a building stands between it and the sun.
+// Worked out pixel by pixel as the ground is drawn, so only what is seen costs anything.
+let casters = null;
 export function setShadowCasters(heights) {
-  const nx = (W.x1 - W.x0) * S2,
-    ny = (W.y1 - W.y0) * S2;
-  shade2 = new Uint8Array(nx * ny);
-  for (let j = 0; j < ny; j++)
-    for (let i = 0; i < nx; i++) {
-      const x = W.x0 + (i + 0.5) / S2,
-        y = W.y0 + (j + 0.5) / S2;
-      for (let t = 0.25; t < 7; t += 0.25) {
-        const a = Math.floor((x + SUN.dx * t - W.x0) * R),
-          b = Math.floor((y + SUN.dy * t - W.y0) * R);
-        if (a < 0 || b < 0 || a >= NX || b >= NY) break;
-        if (heights[b * NX + a] > t * SUN.rise) {
-          shade2[j * nx + i] = 1;
-          break;
-        }
-      }
-    }
+  casters = heights;
 }
-const inShadow = (x, y) => shade2[Math.floor((y - W.y0) * S2) * (W.x1 - W.x0) * S2 + Math.floor((x - W.x0) * S2)];
+function inShadow(x, y) {
+  if (!casters) return false;
+  for (let t = 0.25; t < 7; t += 0.25) {
+    const a = Math.floor((x + SUN.dx * t - W.x0) * R),
+      b = Math.floor((y + SUN.dy * t - W.y0) * R);
+    if (a < 0 || b < 0 || a >= NX || b >= NY) return false;
+    if (casters[b * NX + a] > t * SUN.rise) return true;
+  }
+  return false;
+}
 
 // Distance to land in tiles, for the colour of the water (chamfer distance, 4 cells per tile).
 const SD = 4;
 let shoreD;
-function buildShore() {
+export function buildShore() {
   const nx = (W.x1 - W.x0) * SD,
     ny = (W.y1 - W.y0) * SD;
   shoreD = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++)
-    for (let i = 0; i < nx; i++) shoreD[j * nx + i] = matAt(W.x0 + (i + 0.5) / SD, W.y0 + (j + 0.5) / SD) === M.WATER ? 1e9 : 0;
+    for (let i = 0; i < nx; i++) shoreD[j * nx + i] = waterAt(W.x0 + (i + 0.5) / SD, W.y0 + (j + 0.5) / SD) ? 1e9 : 0; // shown or not: the river's bands run on under the cut
   const pass = (j0, j1, dj, i0, i1, di) => {
     for (let j = j0; j !== j1; j += dj)
       for (let i = i0; i !== i1; i += di) {
@@ -94,9 +88,84 @@ function patches(x, y, k, base, dark, light) {
   return n < 0.3 ? dark : light && n > 0.72 ? light : base;
 }
 
+// How the two great squares are paved, which changes with the years (life.js sets it, and the
+// chunks over the square are drawn again):
+//   Praça do Comércio: the trodden earth of the Terreiro, white calçada from 1875, a car park
+//   (1952–2010), then pale lioz slabs.  Rossio: earth, then from 1849 the black and white waves of
+//   the "Mar Largo", the first calçada portuguesa.
+export const paving = { praca: "earth", rossio: "earth", squares: "earth" };
+export const PRACA_AREA = [59, 3.5, 93, 36];
+export const ROSSIO_AREA = [0, 0, 0, 0]; // (no Rossio in this scene)
+const within = (a, x, y) => x >= a[0] && x < a[2] && y >= a[1] && y < a[3];
+const STATUE_AT = [76, 20];
+const P = {
+  limestone: [hex("#e6e0d0"), hex("#dcd5c3"), hex("#ece7da")],
+  basalt: [hex("#57524c"), hex("#4b4742"), hex("#5e5953")],
+  joint: hex("#cfc7b4"),
+  asphalt: [hex("#8d8a84"), hex("#85827c")],
+  stripe: hex("#e9e5da"),
+  lioz: [hex("#d9d3c4"), hex("#d2cbbb"), hex("#ded8ca")],
+  liozLine: hex("#b4ab98"),
+};
+// small square setts, about 1 m, each a shade of its stone, with sandy joints
+function setts(x, y, stones) {
+  const row = Math.floor(y * 3),
+    cx = x * 3 + (row & 1) * 0.5;
+  if (frac(cx) < 0.1 || frac(y * 3) < 0.1) return stones === P.basalt ? shade(P.basalt[0], 1.15) : P.joint;
+  const v = hash(Math.floor(cx), row, 31);
+  return stones[v < 0.6 ? 0 : v < 0.85 ? 1 : 2] || stones[0];
+}
+function praca(x, y) {
+  const [sx, sy] = STATUE_AT;
+  const d = Math.hypot(x - sx, y - sy);
+  switch (paving.praca) {
+    case "calcada": {
+      // white setts; a black frame inside the edges, a ring round the statue and the cross of the
+      // two axes, from the arch to the quay and from wing to wing
+      const frame = Math.min(x - PRACA_AREA[0], PRACA_AREA[2] - x, y - PRACA_AREA[1], PRACA_AREA[3] - y);
+      const ink = (frame > 1.5 && frame < 2.1 && y > -64) || Math.abs(d - 6) < 0.35 || (d > 6 && (Math.abs(x - sx) < 0.3 || Math.abs(y - sy) < 0.3));
+      return setts(x, y, ink ? P.basalt : P.limestone);
+    }
+    case "parking": {
+      // grey setts worn dark, the white lines of the bays in rows
+      const c = setts(x, y, P.asphalt);
+      const bay = frac((x + 56.5 - 1.1) / 2.2),
+        row = Math.round((y + 62.5) / 2.6),
+        dy = Math.abs(y + 62.5 - row * 2.6);
+      if (x > -58 && x < -35 && y > -64 && y < -42.5 && dy < 1.05 && bay < 0.05 && d > 4.5) return P.stripe;
+      return c;
+    }
+    case "stone": {
+      // big pale slabs in a grid, darker bands every five slabs, and a ring round the statue
+      const ux = x - sx,
+        uy = y - sy;
+      if (Math.abs(d - 5) < 0.18 || frac(ux / 10 + 0.5) < 0.02 || frac(uy / 10 + 0.5) < 0.02) return P.liozLine;
+      if (frac(ux / 2) < 0.03 || frac(uy / 2) < 0.03) return shade(P.lioz[0], 0.94);
+      return P.lioz[Math.floor(hash(Math.floor(ux / 2), Math.floor(uy / 2), 33) * 3)];
+    }
+  }
+  // the Terreiro: fine trodden earth, and the paths worn into it by carts and feet, from the Rua
+  // Augusta down to the quay and across from the Alfândega to the Paço
+  const g = hash(Math.floor(x * 4), Math.floor(y * 4), 21);
+  let c = g < 0.04 ? C.sand[1] : g > 0.975 ? C.sand[2] : C.sand[0];
+  const wob = (noise(x * 0.25, y * 0.25, 23) - 0.5) * 1.6;
+  if (Math.abs(x - sx + wob) < 1.3 || Math.abs(y - 26 + wob) < 1) c = shade(c, 0.94);
+  return c;
+}
+// The Rossio's waves: bands of black and white setts that swell across the square.
+function rossio(x, y) {
+  if (paving.rossio !== "waves") return null;
+  const wave = y + Math.sin(x * 1.05) * 0.55;
+  return setts(x, y, frac(wave / 1.5) < 0.5 ? P.basalt : P.limestone);
+}
+
 function top(m, x, y) {
   switch (m) {
     case M.SQUARE: // trodden sand: flat, with a few broad worn patches
+      if (within(PRACA_AREA, x, y)) return praca(x, y);
+      if (within(ROSSIO_AREA, x, y)) return rossio(x, y) || C.sand[0];
+      // the other squares: trodden earth, then from 1849 the white calçada
+      if (paving.squares === "calcada") return setts(x, y, P.limestone);
       return noise(x * 0.12, y * 0.12, 1) < 0.28 ? C.sand[1] : C.sand[0];
     case M.STREET: {
       // irregular cobbles: offset rows of stones about 1 m wide
@@ -123,11 +192,11 @@ function top(m, x, y) {
     case M.PIER: {
       const along = m === M.SLIP ? y : x;
       if (frac(along * 2) < 0.18) return C.plankD;
-      if (m === M.SLIP && frac(x / 4) > 0.15 && frac(x / 4) < 0.85) return shade(C.earth[1], y < 0 ? 0.8 : 0.9);
+      if (m === M.SLIP && frac(x / 4) > 0.15 && frac(x / 4) < 0.85) return shade(C.earth[1], y < shoreY(x) ? 0.8 : 0.9);
       return shade(C.plank, 0.92 + hash(Math.floor(along * 2), Math.floor(x * 2), 8) * 0.12);
     }
     case M.BEACH:
-      return y > -1.4 ? C.beach : y > -2.8 ? mix(C.beach, C.wet, 0.5) : C.wet; // flat bands, wetter towards the water
+      return shoreY(x) - y < 1.4 ? C.beach : shoreY(x) - y < 2.8 ? mix(C.beach, C.wet, 0.5) : C.wet; // flat bands, wetter towards the water
     case M.GRASS:
       return patches(x, y, 9, C.grass[0], C.grass[1], C.grass[2]);
     case M.SITE:
@@ -177,8 +246,8 @@ function pixel(sx, sy) {
     const B = (sy + z) / TH,
       x = (A + B) / 2,
       y = (A - B) / 2;
-    if (!inWorld(x, y)) {
-      prevIn = false;
+    if (!inWorld(x, y) || matAt(x, y) === -1) {
+      prevIn = false; // off the map, or cut away from it: the ground beyond shows its cut edge
       continue;
     }
     const h = groundH(x, y);
@@ -216,6 +285,29 @@ export function renderGround() {
   const chunks = [];
   for (let cy = Math.floor(b.y0 / CHUNK); cy * CHUNK < b.y1; cy++)
     for (let cx = Math.floor(b.x0 / CHUNK); cx * CHUNK < b.x1; cx++) {
+      const c = renderChunk(cx, cy);
+      if (c) chunks.push(c);
+    }
+  return chunks;
+}
+
+// The chunks over a rectangle of the map, drawn again after the land there has changed.
+export function renderGroundIn(x0, y0, x1, y1) {
+  buildShore();
+  const pts = [toS(x0, y0), toS(x1, y0), toS(x0, y1), toS(x1, y1)];
+  const sx0 = Math.min(...pts.map((p) => p[0])) - 8,
+    sx1 = Math.max(...pts.map((p) => p[0])) + 8,
+    sy0 = Math.min(...pts.map((p) => p[1])) - 16,
+    sy1 = Math.max(...pts.map((p) => p[1])) + SLAB + 16;
+  const out = [];
+  for (let cy = Math.floor(sy0 / CHUNK); cy * CHUNK < sy1; cy++) for (let cx = Math.floor(sx0 / CHUNK); cx * CHUNK < sx1; cx++) out.push(renderChunk(cx, cy) || { canvas: null, sx: cx * CHUNK, sy: cy * CHUNK });
+  return out;
+}
+const toS = (x, y) => [TW * (x + y), TH * (x - y)];
+
+export function renderChunk(cx, cy) {
+  {
+    {
       const canvas = new OffscreenCanvas(CHUNK, CHUNK);
       const ctx = canvas.getContext("2d");
       const img = ctx.createImageData(CHUNK, CHUNK);
@@ -231,9 +323,9 @@ export function renderGround() {
           img.data[n + 3] = 255;
           any = true;
         }
-      if (!any) continue;
+      if (!any) return null;
       ctx.putImageData(img, 0, 0);
-      chunks.push({ canvas, sx: cx * CHUNK, sy: cy * CHUNK });
+      return { canvas, sx: cx * CHUNK, sy: cy * CHUNK };
     }
-  return chunks;
+  }
 }

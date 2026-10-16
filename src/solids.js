@@ -1,9 +1,11 @@
 // Small structures drawn by marching rays through a solid, like the buildings:
 // ships on the stocks, scaffolds, a fountain, a crane, market stalls, cut stone and rubble.
-import { TW, TH, hex, shade, frac, rng } from "./iso.js";
+import { TW, TH, hex, shade, frac, rng, hash, noise } from "./iso.js";
 
 const OUT = hex("#2a1e1f");
 const OAK = hex("#b98249");
+const HULL_BAND = hex("#c9a24a"),
+  HULL_TAR = hex("#4a3328");
 const PLANK = hex("#9a6a3e");
 const KEEL = hex("#6e4a33");
 const POLE = hex("#8a6a48");
@@ -13,29 +15,82 @@ const WATER = hex("#5b9ac0");
 const JET = hex("#cfe6ee");
 const ROPE = hex("#4a3a30");
 const IRON = hex("#5b5a5e");
+const GLASS = hex("#34505c"),
+  GLASS_HI = hex("#7fb2b5");
 const OLD = ["#b4a68c", "#c9bea4", "#9c917a"].map(hex);
 
 // at(x, y, z) gives a colour or null. The outline goes around the outside, so thin members keep their colour.
 // A colour may carry a fourth value, an id: where two ids meet, the edge is darkened so pieces read apart.
-function renderSolid([x0, ya, x1, yb], zmax, at) {
-  const sx0 = Math.floor(TW * (x0 + ya)) - 1,
-    sy0 = Math.floor(TH * (x0 - yb) - zmax) - 1;
-  const w = Math.ceil(TW * (x1 + yb)) + 1 - sx0,
-    h = Math.ceil(TH * (x1 - ya)) + 2 - sy0;
-  const rgb = new Array(w * h).fill(null);
+// Each surface is lit as the statues are: which way it faces, worked out from the solid round it; the
+// light kept out of its hollows; the shadow the thing throws on itself; then brought to a few tones of
+// its own colour. (`o.flat`: drawn as it comes, unlit.)
+const SUN = (() => {
+  const v = [-0.38, -0.72, 0.95],
+    n = Math.hypot(...v);
+  return v.map((c) => c / n);
+})();
+// the neighbours a surface's facing is felt from: the six sides and the twelve edges, in sixteenths of a
+// tile across and pixels up
+const AROUND = [];
+for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (dx || dy || dz) if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 2) AROUND.push([dx * 1.3, dy * 1.3, dz * 1.3]);
+const TONES = [0.52, 0.66, 0.8, 0.92, 1.03, 1.14, 1.26];
+export function renderSolid([x0, ya, x1, yb], zmax, at, o = {}) {
+  // (a margin of two pixels all round, so that the outline of whatever reaches the edge of the box,
+  // its foot on the ground above all, is not cut off)
+  const sx0 = Math.floor(TW * (x0 + ya)) - 3,
+    sy0 = Math.floor(TH * (x0 - yb) - zmax) - 3;
+  const w = Math.ceil(TW * (x1 + yb)) + 3 - sx0,
+    h = Math.ceil(TH * (x1 - ya)) + 4 - sy0;
+  const rgb = new Array(w * h).fill(null),
+    pos = new Array(w * h).fill(null);
   for (let j = 0; j < h; j++)
     for (let i = 0; i < w; i++) {
       const A = (sx0 + i + 0.5) / TW,
         sy = sy0 + j + 0.5;
       for (let z = zmax; z >= 0; z -= 0.5) {
         const B = (sy + z) / TH,
-          c = at((A + B) / 2, (A - B) / 2, z);
+          x = (A + B) / 2,
+          y = (A - B) / 2,
+          c = at(x, y, z);
         if (c) {
           rgb[j * w + i] = c;
+          pos[j * w + i] = [x, y, z];
           break;
         }
       }
     }
+  if (!o.flat) {
+    // solid or not at a point given in sixteenths of a tile from (x, y) and pixels from z
+    const solid = (p, dx, dy, dz) => (at(p[0] + dx / 16, p[1] + dy / 16, p[2] + dz) ? 1 : 0);
+    for (let n = 0; n < rgb.length; n++) {
+      const p = pos[n];
+      if (!p) continue;
+      let nx = 0,
+        ny = 0,
+        nz = 0;
+      for (const [dx, dy, dz] of AROUND) if (solid(p, dx, dy, dz)) (nx -= dx), (ny -= dy), (nz -= dz);
+      const l = Math.hypot(nx, ny, nz);
+      // (a thin member, solid all round its middle: lit as if it faced the sun and the sky together)
+      if (l < 0.5) (nx = SUN[0] * 0.4), (ny = SUN[1] * 0.4), (nz = 1);
+      const nl = Math.hypot(nx, ny, nz);
+      (nx /= nl), (ny /= nl), (nz /= nl);
+      // the light kept out of hollows: how much solid there is just off the surface
+      let ao = 0;
+      for (const k of [1.5, 3]) ao += solid(p, nx * k, ny * k, nz * k) + solid(p, (nx + 0.6) * k, ny * k, nz * k) * 0.5 + solid(p, nx * k, (ny + 0.6) * k, nz * k) * 0.5;
+      ao = 1 - Math.min(0.45, ao * 0.12);
+      // and the shadow the thing throws on itself
+      let lit = 1;
+      for (let t = 1.6; t < 34; t += 1.3)
+        if (solid(p, nx * 0.8 + SUN[0] * t, ny * 0.8 + SUN[1] * t, nz * 0.8 + SUN[2] * t)) {
+          lit = 0.45;
+          break;
+        }
+      const light = (0.42 + 0.72 * Math.max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]) * lit) * ao;
+      const k = TONES.reduce((a, b) => (Math.abs(b - light) < Math.abs(a - light) ? b : a));
+      const c = rgb[n];
+      rgb[n] = c[3] === undefined ? shade(c, k) : [...shade(c, k), c[3]];
+    }
+  }
   const canvas = new OffscreenCanvas(w, h);
   const ctx = canvas.getContext("2d");
   const img = ctx.createImageData(w, h);
@@ -43,49 +98,109 @@ function renderSolid([x0, ya, x1, yb], zmax, at) {
     for (let i = 1; i < w - 1; i++) {
       const n = j * w + i;
       let c = rgb[n] || (rgb[n - 1] || rgb[n + 1] || rgb[n - w] || rgb[n + w] ? OUT : null);
-      if (c && rgb[n] && c[3] !== undefined && [rgb[n - 1], rgb[n - w]].some((d) => d && d[3] !== c[3])) c = shade(c, 0.72);
+      // where one piece meets another, or stands well in front of what is behind it: a darker line
+      const behind = (m) => pos[m] && pos[n] && pos[m][2] - (pos[m][0] - pos[m][1]) * 8 - (pos[n][2] - (pos[n][0] - pos[n][1]) * 8) > 4;
+      if (c && rgb[n] && ((c[3] !== undefined && [rgb[n - 1], rgb[n - w]].some((d) => d && d[3] !== c[3])) || behind(n - 1) || behind(n - w))) c = shade(c, 0.72);
       if (c) img.data.set([c[0], c[1], c[2], 255], n * 4);
     }
   ctx.putImageData(img, 0, 0);
   return { canvas, sx: sx0, sy: sy0, w, h, rect: [x0, ya, x1, yb] };
 }
 
-// A ship on the stocks of the Ribeira das Naus: keel, parallel U-shaped ribs, stem and stern posts and shores.
-// Stage 0 is the bare frame; stage 1 has its lower strakes, a planked stern and deck beams.
-export function renderHull(cx, cy, len, beam, stage) {
+// A ship on the stocks of the Ribeira das Naus, her bow towards the river (t = 0) and her stern towards the
+// yard (t = 1). Stage 0 is her frame going up from the bow: the keel, the stem and the sternpost, the frames
+// in pairs and the battens that hold them true. Stage 1 is the planking, strake by strake up her sides, the
+// deck beams across. Stage 2 is her deck laid; finished, she has her wales, a painted band pierced for her
+// guns, the windows of her stern and her rudder. On the stocks she stands on keel blocks, propped by shores.
+// `afloat`: launched, the blocks and shores knocked away.
+const WALE = hex("#3a2a20"),
+  WINDOW = hex("#2a2622"),
+  PORT = hex("#241c18"),
+  DECK = hex("#c9a46c");
+export function renderHull(cx, cy, len, beam, stage, progress = 1, afloat = false) {
   const y0 = cy - len / 2,
-    zk = 6, // keel height on its blocks
-    D = 24, // depth from keel to gunwale, px
-    zg = zk + D,
-    ribs = Math.round(len * 2.2);
-  const halfBeam = (t) => beam * Math.sqrt(Math.max(0, 1 - ((t - 0.56) / 0.56) ** 2));
+    zk = 6, // the keel's top, on its blocks
+    D = 24; // her depth amidships, keel to gunwale
+  // the gunwale's height along her: the sheer rising to the bow and to the raised stern
+  const sheer = (t) => zk + D + 5 * ((t - 0.45) / 0.55) ** 2 + (t > 0.78 ? 5 : 0);
+  // her half-breadth along her: fine at the bow, full aft, square at the transom
+  const half = (t) => (t < 0.55 ? beam * Math.sqrt(Math.max(0, 1 - ((t - 0.55) / 0.55) ** 2)) : beam * (1 - 0.32 * ((t - 0.55) / 0.45) ** 2));
+  // and at a height: round in the bilge, widest a little below the gunwale, falling in above it
+  const width = (t, z) => {
+    const B = half(t),
+      zmb = zk + 0.72 * D;
+    if (z <= zmb) return B * Math.sqrt(Math.max(0, 1 - ((zmb - z) / (zmb - zk + 2)) ** 2));
+    return B * (1 - 0.13 * ((z - zmb) / (sheer(t) - zmb)) ** 2);
+  };
+  const ribs = Math.round(len * 2.6);
+  const raised = stage > 0 ? 1.02 : 0.08 + 0.94 * progress; // how far the frames have gone up, from the bow
+  const strakes = stage > 1 ? Infinity : stage === 1 ? zk + (0.1 + 0.9 * progress) * D : -1;
+  const done = stage >= 2;
   function material(x, y, z) {
     const t = (y - y0) / len,
-      s = x - cx;
-    if (t < -0.02 || t > 1.02) return 0;
-    if (Math.abs(s) < 0.09 && z >= zk - 3 && z <= zk + 1) return 3; // keel
-    if (Math.abs(s) < 0.09 && ((t < 0.03 && z < zg + 8 - t * 60) || (t > 0.97 && z < zg + 5))) return 3; // stem and stern posts
-    if (z < zk - 3 && Math.abs(s) < 0.2 && frac(t * 6) < 0.3) return 4; // keel blocks
-    const B = halfBeam(Math.min(1, Math.max(0, t)));
-    for (const side of [-1, 1])
-      if (B > 0.3 && Math.abs(s - side * 0.72 * B) < 0.07 && z < zg - 0.7 * D && frac(t * 4 + 0.5) < 0.06) return 4; // shores
-    if (z > zg || z < zk || B < 0.05) return 0;
-    const w = B * Math.sqrt(Math.max(0, 1 - ((zg - z) / D) ** 2));
-    const a = Math.abs(s);
-    if (a > w) return 0;
-    const rib = frac(t * ribs) < 0.3;
-    if (stage === 1 && z > zg - 2 && rib) return 2; // deck beams
-    if (a < w - 0.13) return 0;
-    return stage === 1 && (z < zk + 0.38 * D || t > 0.66) ? 2 : rib ? 1 : 0;
+      s = x - cx,
+      a = Math.abs(s);
+    if (t < -0.08 || t > 1.08) return 0;
+    // the keel, the stem curving up and forward at the bow, the sternpost and her rudder
+    if (a < 0.08 && t >= -0.01 && t <= 1.01 && z >= zk - 3 && z <= zk + 1.5) return 3;
+    if (a < 0.08 && t < 0.03 && t > -0.07) {
+      const rise = zk + (0.03 - t) * 520; // the stem's curve
+      if (z >= zk && z <= Math.min(rise, sheer(0) + 7)) return 3;
+    }
+    if (a < 0.08 && t > 0.985 && t < 1.02 && z >= zk && z <= sheer(1) + 2) return 3;
+    if (done && a < 0.06 && t > 1.01 && t < 1.07 && z >= zk - 2 && z <= sheer(1) - 6) return 3; // rudder
+    if (!afloat) {
+      if (z < zk - 3 && a < 0.22 && (((t * 7) % 1) + 1) % 1 < 0.35) return 4; // keel blocks
+      // shores: props from the ground to her bilge, either side, every so often
+      for (const side of [-1, 1])
+        for (const ts of [0.2, 0.38, 0.56, 0.74, 0.88]) {
+          if (Math.abs(t - ts) > 0.012) continue;
+          const B = half(ts),
+            f = z / (zk + 0.45 * D); // up the shore, from its foot
+          if (f >= 0 && f <= 1 && Math.abs(s - side * (B + 0.75 - 0.55 * f)) < 0.07) return 4;
+        }
+    }
+    if (t < 0 || t > 1 || z < zk || z > sheer(t) + 0.5) return 0;
+    const W = width(t, z);
+    if (a > W) return 0;
+    const shell = a > W - 0.11;
+    const rib = (((t * ribs) % 1) + 1) % 1;
+    const frame = (rib < 0.16 || (rib > 0.24 && rib < 0.4)) && t <= raised; // the frames go up in pairs
+    // the deck: its planks, the hatches and the beams under it
+    const deckZ = sheer(t) - 1.6 - (t > 0.78 ? 5 : 0);
+    if (z > deckZ - 1.2 && z <= deckZ + 0.4 && a < W) {
+      if (done) return 5;
+      if (stage === 1 && progress > 0.5 && frame) return 1;
+    }
+    if (done && t > 0.78 && z > sheer(t) - 5.6 && z <= sheer(t) - 4.2 && a < W) return 5; // the quarterdeck
+    if (shell) {
+      if (t > 0.995 && stage >= 1 && z <= strakes) return done && z > sheer(1) - 9 && z < sheer(1) - 4 && (Math.floor(s * 10) & 1) ? 8 : 2; // the transom, its windows
+      if (z <= strakes) {
+        if (done) {
+          const hz = z - zk;
+          if (Math.abs(hz - 0.55 * D) < 1.1 || Math.abs(hz - 0.8 * D) < 1.1) return 6; // wales
+          if (hz > 0.6 * D && hz < 0.76 * D) return t > 0.12 && t < 0.92 && (t * 13) % 1 < 0.22 && hz > 0.63 * D && hz < 0.73 * D ? 9 : 7; // the band, its gunports
+        }
+        return 2;
+      }
+      if (frame) return 1;
+      // the ribbands: battens along her outside holding the frames true while she is in frame
+      if (stage === 0 && t <= raised && (Math.abs(z - (zk + 0.45 * D)) < 0.7 || Math.abs(z - (zk + 0.8 * D)) < 0.7)) return 10;
+      return 0;
+    }
+    if (frame && a > W - 0.2 && z > strakes) return 1; // the frames' inner faces, above the planking
+    return 0;
   }
-  return renderSolid([cx - beam - 0.3, y0 - 0.3, cx + beam + 0.3, y0 + len + 0.3], zg + 10, (x, y, z) => {
+  const C = [null, OAK, PLANK, KEEL, POLE, DECK, WALE, HULL_BAND, WINDOW, PORT, shade(OAK, 1.12)];
+  const top = sheer(1) + 4;
+  return renderSolid([cx - beam - 1, y0 - 0.5, cx + beam + 1, y0 + len + 0.5], top, (x, y, z) => {
     const m = material(x, y, z);
     if (!m) return null;
-    // the near (east) side faces away from the sun; the inside of the far side is darker still
-    const far = x < cx;
-    let c = shade([null, OAK, PLANK, KEEL, POLE][m], far ? 0.62 : m === 2 && z > zg - 2 ? 1 : 0.86);
-    if (m === 2 && !far && z <= zg - 2 && z % 3 < 0.8) c = shade(c, 0.78); // seams between strakes
-    return c;
+    let c = C[m];
+    if (m === 2 && Math.floor(z) % 3 === 0) c = shade(c, 0.86); // the seams between strakes
+    if (m === 2 && done && z < zk + 7) c = HULL_TAR; // tar below her waterline
+    if (m === 5 && (Math.floor((x - cx) * 9) & 1)) c = shade(c, 0.9); // the deck's planks
+    return [...c, m];
   });
 }
 
@@ -132,8 +247,17 @@ function boxes(list) {
     for (let k = 0; k < list.length; k++) {
       const [x0, y0, x1, y1, z0, z1, c, end] = list[k];
       if (x < x0 || x > x1 || y < y0 || y > y1 || z < z0 || z > z1) continue;
-      if (x1 - x < 0.035) return [...(end || shade(c, 0.78)), k];
-      return [...shade(c, z > z1 - 0.6 ? 1.08 : 0.94), k];
+      // a little grain to the surface: the tooling of a stone, the grain of a beam, the end rings of a log
+      const g = 0.95 + 0.1 * hash(Math.floor(x * 28), Math.floor(y * 28), Math.floor(z * 0.7) + k * 13);
+      if (x1 - x < 0.035) {
+        if (end) {
+          const ring = Math.hypot((y - (y0 + y1) / 2) * 30, z - (z0 + z1) / 2) % 1.6 < 0.5;
+          return [...shade(end, ring ? 0.86 : 1), k];
+        }
+        return [...shade(c, 0.78 * g), k];
+      }
+      if (z > z1 - 0.6) return [...shade(c, (y - y0 < 0.03 ? 1.16 : 1.08) * g), k]; // the top, its near edge catching the light
+      return [...shade(c, (z - z0 < 0.8 ? 0.84 : 0.94) * g), k]; // darker where it meets the ground
     }
     return null;
   };
@@ -176,7 +300,7 @@ export function renderRubble(cx, cy, seed) {
 }
 
 // Distance from point p to the segment a-b, with heights in tiles (16 px each).
-function segDist(p, a, b) {
+export function segDist(p, a, b) {
   const d = [b[0] - a[0], b[1] - a[1], (b[2] - a[2]) / 16],
     q = [p[0] - a[0], p[1] - a[1], (p[2] - a[2]) / 16];
   const t = Math.max(0, Math.min(1, (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)));
@@ -208,12 +332,101 @@ export function renderCrane(cx, cy, H = 46) {
   });
 }
 
+// The hull of a rowing boat of the river, along x or along y: tarred below, a painted strake at the
+// gunwale, planked, two thwarts across her for the rowers. (They and their oars are put in by life.js.)
+export const ROWBOAT = { L: 0.95, B: 0.34, deck: 4 };
+export function renderRowboat(along, paint) {
+  const { L, B } = ROWBOAT;
+  const ax = along === "x";
+  const band = hex(paint);
+  return renderSolid(ax ? [-L - 0.1, -B - 0.1, L + 0.1, B + 0.1] : [-B - 0.1, -L - 0.1, B + 0.1, L + 0.1], 7, (x, y, z) => {
+    const u = ax ? x : y,
+      v = ax ? y : x;
+    const half = B * Math.sqrt(Math.max(0, 1 - (u / L) ** 2)) * (z < 1.5 ? 0.8 : 1); // narrower at the keel
+    if (Math.abs(v) > half || z > 4.6) return null;
+    const inside = Math.abs(v) < half - 0.07 && Math.abs(u) < L - 0.12;
+    if (inside && z > 2.6) {
+      if (Math.abs(u + 0.33) < 0.06 || Math.abs(u - 0.33) < 0.06) return z > 3.6 ? [...PLANK, 3] : null; // the thwarts
+      return z > 3.4 ? null : [...shade(PLANK, 0.62), 2]; // her bottom boards, in the shade of her sides
+    }
+    if (z > 3.4) return [...band, 1]; // the painted strake
+    const seam = Math.floor(z) % 2 === 0;
+    return [...shade(z > 1.6 ? OAK : hex("#5a3e2c"), seam ? 0.86 : 1), 1];
+  });
+}
+
+// The new embankment along the quay: a low stone parapet with a coping, x0 to x1 at the water's edge.
+export function renderParapet(x0, x1) {
+  const y0 = 0.02,
+    y1 = 0.32;
+  return renderSolid([x0, y0, x1, y1], 7, (x, y, z) => {
+    if (x < x0 || x > x1 || y < y0 || y > y1 || z > 6) return null;
+    if (z > 5) return [...STONE, 1]; // the coping
+    const joint = frac(x * 2) < 0.06 || Math.floor(z) % 3 === 0;
+    return [...shade(STONE, joint ? 0.82 : 0.94 + hash(Math.floor(x * 2), Math.floor(z / 3), 61) * 0.08), 0];
+  });
+}
+// The house of the fire pumps: an open shed under a tiled roof, the pump cart inside, painted red, its
+// leather buckets hung along the back.
+export function renderPumpHouse(cx, cy) {
+  const x0 = cx - 0.7,
+    x1 = cx + 0.7,
+    y0 = cy - 0.5,
+    y1 = cy + 0.5;
+  return renderSolid([x0 - 0.15, y0 - 0.15, x1 + 0.15, y1 + 0.15], 26, (x, y, z) => {
+    const roofZ = 18 + 5 * (1 - Math.abs(y - cy) / 0.65);
+    if (x > x0 - 0.12 && x < x1 + 0.12 && y > y0 - 0.12 && y < y1 + 0.12 && Math.abs(z - roofZ) < 0.8) return [...(frac(x * 4) < 0.12 ? TILE_D : shade(TILE_R, y < cy ? 0.86 : 1.04)), 1];
+    for (const [px, py] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) if (Math.abs(x - px) < 0.06 && Math.abs(y - py) < 0.06 && z < roofZ) return [...POLE, 2];
+    if (y > y1 - 0.08 && y < y1 && x > x0 && x < x1 && z < 16) return [...(z > 9 && z < 13 && frac(x * 3) < 0.4 ? hex("#6e4a33") : shade(PLANK, 0.8)), 3]; // back wall, buckets hung on it
+    // the pump: a red tank on a bed between two wheels, its brass barrel and long handles
+    if (Math.abs(x - cx) < 0.35 && Math.abs(y - cy) < 0.18 && z > 3 && z < 9) return [...(z > 8 ? hex("#c9a13c") : hex("#a8352e")), 4];
+    for (const wx of [cx - 0.3, cx + 0.3]) if (Math.abs(x - wx) < 0.04 && Math.hypot(y - cy, (z - 3) / 16) < 0.2) return [...hex("#4a3a30"), 5];
+    if (Math.abs(y - cy) < 0.03 && Math.abs(x - cx) < 0.6 && Math.abs(z - 10) < 0.6) return [...OAK, 6];
+    return null;
+  });
+}
+
+// The shipyard's sail and rigging loft: an open-sided timber shed under a tiled roof, new sails hung to
+// air from its tie-beams, a bench of blocks and cordage beneath.
+const TILE_R = hex("#b2573a"),
+  TILE_D = hex("#8f4430"),
+  CANVAS = hex("#ece6d6");
+export function renderLoft(x0, y0, x1, y1) {
+  const eave = 24,
+    ridge = 33,
+    my = (y0 + y1) / 2;
+  return renderSolid([x0 - 0.2, y0 - 0.2, x1 + 0.2, y1 + 0.2], ridge + 2, (x, y, z) => {
+    // the roof: two slopes, ridge along x, its tiles in courses
+    const roofZ = eave + (ridge - eave) * (1 - Math.abs(y - my) / ((y1 - y0) / 2 + 0.2));
+    if (x > x0 - 0.15 && x < x1 + 0.15 && y > y0 - 0.15 && y < y1 + 0.15 && Math.abs(z - roofZ) < 0.8) return [...(frac(x * 4) < 0.12 ? TILE_D : shade(TILE_R, y < my ? 0.86 : 1.04)), 1];
+    // posts every tile and a half along the long sides, and at the corners
+    for (const py of [y0, y1])
+      for (let px = x0; px <= x1 + 0.01; px += (x1 - x0) / Math.max(1, Math.round((x1 - x0) / 1.5)))
+        if (Math.abs(x - px) < 0.07 && Math.abs(y - py) < 0.07 && z < eave) return [...shade(POLE, x > px ? 0.8 : 1), 2];
+    // tie-beams, and sails hanging from them
+    if (z > eave - 2 && z < eave - 0.5 && x > x0 && x < x1 && Math.abs(frac((x - x0) / 1.5 + 0.5) - 0.5) < 0.05 && y > y0 && y < y1) return [...OAK, 3];
+    for (let k = 0; k < 2; k++) {
+      const sx = x0 + 1.2 + k * ((x1 - x0) / 2);
+      if (Math.abs(x - sx) < 0.03 && y > my - 1 && y < my + 1 && z > 7 + k * 2 && z < eave - 2) return [...shade(CANVAS, frac(y * 3) < 0.2 ? 0.86 : 1), 4 + k];
+    }
+    // the bench of blocks and coiled rope
+    if (y > y0 + 0.5 && y < y0 + 0.9 && x > x0 + 0.6 && x < x1 - 0.6 && z <= 5) return [...(z > 4.3 ? PLANK : shade(OAK, 0.8)), 6];
+    if (Math.hypot(x - (x1 - 1), y - (y0 + 0.7)) < 0.22 && z > 5 && z < 7) return [...ROPE, 7];
+    return null;
+  });
+}
+
 // A market stall: four posts, a striped awning sloping towards the street, a counter and baskets of goods.
 const GOODS = {
   fish: { awning: hex("#3d5a80"), items: ["#c9d6dc", "#aebfc7", "#c9d6dc"].map(hex) },
   fruit: { awning: hex("#c9a13c"), items: ["#e08a3a", "#8a4a7a", "#7a9a4a"].map(hex) },
+  bread: { awning: hex("#b0443a"), items: ["#c08a45", "#e0b070", "#c08a45"].map(hex) },
+  grocer: { awning: hex("#3f6b4a"), items: ["#5a2a3a", "#c9a13c", "#5a2a3a"].map(hex) },
+  cloth: { awning: hex("#5b3f5a"), items: ["#b0443a", "#e6dfcc", "#3d5a80"].map(hex) },
 };
-export function renderStall(cx, cy, kind) {
+// With `empty`, the baskets on the counter are bare.
+// `stock`: 2 full baskets, 1 running low, 0 sold out.
+export function renderStall(cx, cy, kind, stock = 2) {
   const g = GOODS[kind],
     x0 = cx - 0.55,
     x1 = cx + 0.55,
@@ -229,9 +442,173 @@ export function renderStall(cx, cy, kind) {
     for (let i = 0; i < 3; i++) {
       const bx = x0 + 0.2 + i * 0.35,
         by = cy - 0.08;
-      if (Math.hypot(x - bx, y - by) < 0.14 && z >= 6 && z <= 9) return z > 8.3 ? [...shade(g.items[i], frac((x + y) * 9) < 0.3 ? 0.8 : 1), 10 + i] : [...shade(OAK, 0.85), 10 + i];
+      if (Math.hypot(x - bx, y - by) < 0.14 && z >= 6 && z <= 9) {
+        if (i >= [0, 2, 3][stock]) return z > 8.3 && Math.hypot(x - bx, y - by) < 0.1 ? null : [...shade(OAK, z > 8.3 ? 0.6 : 0.85), 10 + i];
+        return z > 8.3 ? [...shade(g.items[i], frac((x + y) * 9) < 0.3 ? 0.8 : 1), 10 + i] : [...shade(OAK, 0.85), 10 + i];
+      }
     }
     if (x > x0 && x < x1 && y > y0 && y < y1 && z <= 6) return [...(z > 5.4 ? OAK : x1 - x < 0.035 ? shade(PLANK, 0.8) : PLANK), 3]; // counter
     return null;
+  });
+}
+
+// A stall in an arch of the north arcade: a trestle counter out in front of the opening with the trade's
+// goods on it, and a short striped awning slanting down from the wall over it.
+export function renderArcadeStall(cx, cy, kind, stock = 2) {
+  const g = GOODS[kind],
+    x0 = cx - 0.42,
+    x1 = cx + 0.42,
+    wallY = cy + 0.4, // the face of the arcade
+    t0 = cy - 0.55,
+    t1 = cy - 0.25; // the counter, between the stallholder and the queue
+  return renderSolid([x0 - 0.08, t0 - 0.2, x1 + 0.08, wallY], 20, (x, y, z) => {
+    // the awning: from z 17 at the wall down to 13 at its edge
+    const aw = 13 + ((y - (t0 - 0.15)) / (wallY - (t0 - 0.15))) * 4;
+    if (x > x0 - 0.06 && x < x1 + 0.06 && y > t0 - 0.15 && y < wallY && Math.abs(z - aw) < 0.6) {
+      const edge = y < t0 - 0.05; // its scalloped front edge hangs a little lower
+      return [...shade(frac((x - x0) * 5) < 0.5 ? g.awning : STONE, edge ? 0.86 : 1), 1];
+    }
+    if (y > t0 - 0.2 && y < t0 - 0.1 && x > x0 - 0.06 && x < x1 + 0.06 && z < aw && z > aw - 1.4 && frac((x - x0) * 5) < 0.5) return [...shade(g.awning, 0.8), 1]; // valance
+    // two trestles and the board
+    if (y > t0 && y < t1) {
+      if (z <= 5 && z > 4.3 && x > x0 && x < x1) return [...OAK, 3];
+      if (z <= 4.3 && (Math.abs(x - x0 - 0.08) < 0.05 || Math.abs(x - x1 + 0.08) < 0.05)) return [...shade(OAK, 0.8), 2];
+      // the goods: three heaps, fewer as stock runs down
+      for (let i = 0; i < [0, 2, 3][stock]; i++) {
+        const bx = x0 + 0.16 + i * 0.26;
+        if (Math.hypot(x - bx, (y - (t0 + t1) / 2) * 1.6) < 0.11 && z > 5 && z < 6.8 + (i === 1 ? 0.6 : 0)) return [...shade(g.items[i], frac((x + y) * 11) < 0.3 ? 0.82 : z > 6.2 ? 1.08 : 1), 10 + i];
+      }
+    }
+    return null;
+  });
+}
+
+// One of the two columns of the Cais das Colunas: a square plinth, a round shaft and a capital.
+// A column: a plinth, a shaft and a capital. With `statue`, the monument of King Pedro IV in the Rossio
+// (1870): steps, a tall pedestal, and the king in bronze on top.
+const BRONZE = hex("#4f6b5a"),
+  BRONZE_D = hex("#3a5144");
+export function renderColumn(cx, cy, H = 46, statue = false) {
+  const pre = ready.get(`column:${cx},${cy},${H},${statue}`);
+  if (pre) return pre;
+  const R0 = statue ? 0.6 : 0.4,
+    base = statue ? 18 : 6;
+  return renderSolid([cx - R0, cy - R0, cx + R0, cy + R0], H + (statue ? 16 : 2), (x, y, z) => {
+    const ax = Math.abs(x - cx),
+      ay = Math.abs(y - cy),
+      r = Math.hypot(x - cx, y - cy);
+    const lit = (c) => [...shade(c, x - cx > ay * 0.6 ? 0.8 : 1), 1];
+    if (statue && z <= 3 && ax < 0.56 && ay < 0.56) return lit(frac(z / 1.5) < 0.3 ? STONE_D : STONE); // steps
+    if (z <= base && ax < 0.36 && ay < 0.36) return lit(z > base - 1 || (statue && z > 4 && z < base - 3 && frac(z / 4) > 0.3) ? STONE : STONE_D); // plinth
+    if (z > base && z <= H - 6 && r < 0.2) return [...shade(STONE, 0.78 + 0.22 * Math.max(0, (cx - x + (cy - y)) / 0.4 + 0.3)), 2]; // shaft
+    if (z > H - 6 && z <= H && ax < 0.28 && ay < 0.28) return lit(z > H - 1 ? STONE : frac(z / 2) < 0.4 ? STONE_D : STONE); // capital
+    if (!statue) return z > H && z <= H + 2 && r < 0.12 ? lit(STONE_D) : null;
+    // the king, standing in his cloak, the charter in his hand
+    if (z > H && z <= H + 10 && r < 0.12 - (z - H) * 0.004) return [...shade(BRONZE, x - cx > 0 ? 0.8 : 1), 3];
+    if (z > H + 10 && z <= H + 13 && r < 0.07) return [...shade(BRONZE_D, x - cx > 0 ? 0.8 : 1), 3];
+    if (z > H + 6 && z <= H + 7.5 && ax < 0.03 && y - cy > -0.2 && y - cy < 0) return [...BRONZE_D, 3]; // the arm held out
+    return null;
+  });
+}
+
+// The covered market of 1882: cream walls, tall iron-framed windows, a glazed roof with a lantern.
+const CREAMW = hex("#e8dcc0"),
+  IRONG = hex("#3f5a52"),
+  GLASSR = hex("#9fc4c8");
+// Sprites drawn ahead of time by a worker, by what they were asked for: a call that finds its sprite
+// here costs nothing.
+const ready = new Map();
+export function adoptSolid(key, s) {
+  ready.set(key, s);
+}
+export function renderMarketHall(x0, y0, x1, y1) {
+  const pre = ready.get(`hall:${x0},${y0},${x1},${y1}`);
+  if (pre) return pre;
+  const H = 26,
+    R = 16; // roof rise
+  const cy = (y0 + y1) / 2,
+    hw = (y1 - y0) / 2;
+  return renderSolid([x0, y0, x1, y1], H + R + 8, (x, y, z) => {
+    if (x < x0 || x > x1 || y < y0 || y > y1) return null;
+    const roofZ = H + R * (1 - Math.abs(y - cy) / hw);
+    const edge = Math.min(x - x0, x1 - x, y - y0, y1 - y);
+    if (z <= H) {
+      if (edge > 0.06) return null; // hollow inside: the walls are what the eye meets
+      const u = y - y0 < 0.06 ? x : y;
+      const bay = frac(u / 1.2);
+      if (z < 3) return [...STONE_D, 1];
+      if (z > 5 && z < H - 3 && bay > 0.18 && bay < 0.82) {
+        if (frac(u * 2.5) < 0.12 || frac(z / 5) < 0.1) return [...IRONG, 2];
+        return [...(z > H - 8 ? shade(GLASSR, 1.1) : GLASS), 2];
+      }
+      return [...(x1 - x < 0.06 ? shade(CREAMW, 0.8) : CREAMW), 1];
+    }
+    if (z <= roofZ) {
+      const lantern = Math.abs(y - cy) < 0.5 && z > H + R - 4;
+      const pane = frac(x * 2) < 0.1 || frac((z - H) / 4) < 0.15;
+      return [...(lantern ? shade(CREAMW, 0.9) : pane ? IRONG : shade(GLASSR, y > cy ? 0.82 : 1.05)), 3];
+    }
+    if (Math.abs(y - cy) < 0.45 && z <= H + R + 6 && frac(x * 1.5) > 0.2) return [...IRONG, 4]; // the lantern on the ridge
+    return null;
+  });
+}
+
+// A supermarket of the 1970s: a long low box, glass front, a coloured fascia and a flat roof.
+export function renderSupermarket(x0, y0, x1, y1, fascia = hex("#c4553f")) {
+  const H = 20;
+  return renderSolid([x0, y0, x1, y1], H + 2, (x, y, z) => {
+    if (x < x0 || x > x1 || y < y0 || y > y1) return null;
+    const south = y - y0 < 0.06,
+      east = x1 - x < 0.06;
+    if (z > H - 1) return [...hex("#b9b4aa"), 1];
+    if (!south && !east && z < H - 1) return null;
+    if (z > H - 6) return [...(east ? shade(fascia, 0.8) : fascia), 2];
+    if (south && z > 2 && z < H - 7) return [...(frac(x / 1.4) < 0.08 ? hex("#2c2a31") : z > H - 10 ? GLASS_HI : GLASS), 3];
+    return [...(east ? shade(hex("#e9e4d6"), 0.8) : hex("#e9e4d6")), 4];
+  });
+}
+
+// A café table under a parasol, for the terraces of the last decades.
+export function renderCafeTable(cx, cy, col = hex("#b0443a")) {
+  return renderSolid([cx - 0.5, cy - 0.5, cx + 0.5, cy + 0.5], 20, (x, y, z) => {
+    const r = Math.hypot(x - cx, y - cy);
+    if (z > 15 && z < 18 - r * 4 && r < 0.48) return [...shade(frac(Math.atan2(y - cy, x - cx) * 1.3) < 0.5 ? col : hex("#efe9da"), x > cx ? 0.85 : 1), 1];
+    if (r < 0.04 && z <= 16) return [...hex("#2c2a31"), 2];
+    if (r < 0.22 && z > 5 && z <= 6) return [...hex("#e9e4d6"), 3];
+    if (r < 0.03 && z <= 5) return [...hex("#2c2a31"), 2];
+    for (const [ox, oy] of [[0.32, 0], [-0.32, 0]]) if (Math.hypot(x - cx - ox, y - cy - oy) < 0.1 && z <= 4) return [...hex("#6e4a33"), 4];
+    return null;
+  });
+}
+
+// Trees, drawn once at the origin and placed anywhere. A stone pine: a tall bare trunk, leaning a little,
+// under a broad flat crown. A street tree: a short trunk under a round crown, green, or for the
+// jacarandas violet when they flower in May and June.
+const BARK = hex("#6e4a33");
+const CROWNS = {
+  pine: [hex("#3f5a2c"), hex("#2f4523"), hex("#566f35")],
+  green: [hex("#4f6b33"), hex("#3f5a2c"), hex("#6f8a3e")],
+  green2: [hex("#5b7a3a"), hex("#466330"), hex("#7c9a48")],
+  violet: [hex("#8a6bb0"), hex("#6f5594"), hex("#a68ccb")],
+};
+export function renderTree(kind, variant = 0) {
+  const pine = kind === "pine";
+  const R = pine ? 0.8 : 0.55,
+    trunk = pine ? 20 : 10,
+    cz = pine ? 25 : 19,
+    vr = pine ? 5 : 9;
+  const lean = pine ? (variant - 1) * 0.12 : 0;
+  const leaves = CROWNS[kind === "pine" ? "pine" : kind];
+  return renderSolid([-R - 0.1, -R - 0.1, R + 0.1, R + 0.1], cz + vr + 2, (x, y, z) => {
+    const tx = lean * (z / cz);
+    if (z <= trunk + 2 && Math.hypot(x - tx, y) < (pine ? 0.07 : 0.06)) return [...shade(BARK, x - tx > 0 ? 0.8 : 1), 1];
+    const k = (z - cz) / vr;
+    if (Math.abs(k) > 1) return null;
+    const a = Math.atan2(y, x - lean);
+    const edge = R * Math.sqrt(1 - k * k) * (0.82 + 0.18 * noise(a * 2 + variant * 3, z * 0.3, 70));
+    if (Math.hypot(x - lean, y) > edge) return null;
+    const n = hash(Math.floor((x + 2) * 9), Math.floor((y + 2) * 9) + Math.floor(z / 2.5) * 31, 71 + variant);
+    const lit = k > 0.35 || x - lean < -0.15 ? 2 : n < 0.45 ? 0 : 1; // the top and the sunny side are lighter
+    return [...leaves[lit === 2 ? (n < 0.6 ? 2 : 0) : lit], 2];
   });
 }

@@ -1,88 +1,387 @@
 import { toScreen } from "./iso.js";
-import { complexes } from "./world.js";
-import { renderGround, setShadowCasters, screenBounds, CHUNK } from "./ground.js";
-import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir } from "./life.js";
+import { complexes, buildings, W, M, NX, NY, matAt, mat, shown, R, opened, version } from "./world.js";
+import { buildShore, setShadowCasters, CHUNK, paving } from "./ground.js";
+import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
+import { venue } from "./places.js";
+import { possibleWorks, makeWork } from "./works.js";
+import { people, selected, select, personAt, proclaim, inspection, marketMoved, marketToArcades, moreShipwrights, migrate, room, moveOut, onSession, ballots, voted, vetoed } from "./agents.js";
+import { makeSites, createCity, note } from "./economy.js";
+import { initGovernor, stepGovernor, soon, retryGovernor } from "./governor.js";
+import { initCouncil, stepCouncil } from "./council.js";
+import { initLedger, updateLedger } from "./ledger.js";
+import { clock, advance, darkness, year, DAY, anim } from "./time.js";
+import { T } from "./text.js";
+import { governorFor } from "./eras.js";
+import { loadSave, clearSave, writeSave, restoreSites } from "./save.js";
+import { composeOverview, overviewPlace } from "./overview.js";
+import { adoptSolid } from "./solids.js";
+import { MERCADO_HALL, COLUMNS } from "./places.js";
 
 const canvas = document.querySelector("canvas");
 const ctx = canvas.getContext("2d");
 const status = document.querySelector("#status");
-
-const ZOOMS = [0.5, 1, 1.5, 2, 3, 4];
 const params = new URLSearchParams(location.search);
+
+// ---- fast forward: the same run, quicker ----
+// Nothing is decided ahead: the run simply goes faster (16, 32 or 64 times), so you can see where this
+// run's governor and people take the city. The camera goes where things happen.
+const TL = { on: false, speed: 32, auto: true, caption: "", captionAt: -99, focus: null };
+
+// ---- the camera ----
+// The first zoom level shows the whole city, whatever the size of the window; then from ½× to 6×.
+const ZOOMS = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6];
+const FAR_Z = 0; // (the scene is small enough to be drawn in full even from afar)
+// the city on show, on screen: for the whole-city view and to keep the camera over it
+const CITY = { x0: 0, x1: 1, y0: 0, y1: 1 };
+function measureCity() {
+  let s0 = Infinity,
+    s1 = -Infinity,
+    t0 = Infinity,
+    t1 = -Infinity;
+  for (let j = 0; j < NY; j += 4)
+    for (let i = 0; i < NX; i += 4) {
+      if (!shown[j * NX + i] || mat[j * NX + i] === M.VOID) continue;
+      const x = W.x0 + i / R,
+        y = W.y0 + j / R;
+      (s0 = Math.min(s0, x + y)), (s1 = Math.max(s1, x + y)), (t0 = Math.min(t0, x - y)), (t1 = Math.max(t1, x - y));
+    }
+  Object.assign(CITY, { x0: 16 * s0, x1: 16 * s1, y0: 8 * t0 - 110, y1: 8 * t1 + 50 });
+}
+measureCity();
+const ledgerOpen = () => !document.querySelector("#ledger")?.hidden && innerWidth > 900;
+function fitCity() {
+  const w = innerWidth - (ledgerOpen() ? 420 : 0) - 40,
+    h = innerHeight - 150;
+  ZOOMS[0] = Math.max(0.1, Math.min(0.45, w / (CITY.x1 - CITY.x0), h / (CITY.y1 - CITY.y0)));
+}
+fitCity();
+const cityCentre = (z) => [(CITY.x0 + CITY.x1) / 2 + (ledgerOpen() ? 210 / z : 0), (CITY.y0 + CITY.y1) / 2 + 30 / z];
+
 let [ax, ay] = (params.get("at") || "").split(",").map(Number);
-if (!Number.isFinite(ax) || !Number.isFinite(ay)) [ax, ay] = [76, 14];
-const cam = { x: toScreen(ax, ay)[0], y: toScreen(ax, ay)[1], z: ZOOMS.indexOf(Number(params.get("z") || 2)) };
-if (cam.z < 0) cam.z = 3;
+const cam = { x: 0, y: 0, z: 2, zf: 1, tz: 1, anchor: null };
+if (Number.isFinite(ax) && Number.isFinite(ay)) [cam.x, cam.y] = toScreen(ax, ay);
+// or the whole Terreiro do Paço: its three wings, the arch, and the river in front
+else [cam.x, cam.y] = toScreen(76, 20), (cam.y -= 20), (cam.x += innerWidth > 900 ? 190 : 0);
+const zp = ZOOMS.indexOf(Number(params.get("z")));
+if (zp > 0) cam.z = zp;
+cam.zf = cam.tz = ZOOMS[cam.z];
+const speed = Number(params.get("speed"));
+if ([1, 2, 4, 8].includes(speed)) clock.speed = speed;
 const BACKGROUND = getComputedStyle(document.body).backgroundColor;
 
-let ground = [],
-  sprites = [];
+let sprites = [],
+  overview = null, // the whole city, composed for the far view
+  overviewGround = null, // its ground alone, drawn by a ground worker
+  overviewT = -99,
+  overviewDirty = false,
+  landChanged = true;
+const place = overviewPlace();
+const heights = new Float32Array(NX * NY);
 
-// Buildings render in parallel workers; the biggest complexes are shared out first.
-async function buildBuildings() {
-  const n = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
-  const load = new Array(n).fill(0),
-    groups = Array.from({ length: n }, () => []);
-  const area = (c) => (c.bbox[2] - c.bbox[0]) * (c.bbox[3] - c.bbox[1]);
-  [...complexes.keys()]
-    .sort((a, b) => area(complexes[b]) - area(complexes[a]))
-    .forEach((i) => {
-      const k = load.indexOf(Math.min(...load));
-      groups[k].push(i);
-      load[k] += area(complexes[i]);
-    });
-  const results = await Promise.all(
-    groups.map(
-      (ids) =>
-        new Promise((ok, fail) => {
-          const w = new Worker("src/worker.js", { type: "module" });
-          w.onmessage = (e) => (ok(e.data), w.terminate());
-          w.onerror = (e) => (fail(new Error(e.message || "a building worker failed")), w.terminate());
-          w.postMessage(ids);
-        }),
-    ),
-  );
-  const heights = new Float32Array(results[0].heights.length);
-  for (const r of results) {
-    for (let k = 0; k < heights.length; k++) if (r.heights[k] > heights[k]) heights[k] = r.heights[k];
-    r.ids.forEach((id, k) => (complexes[id].chimneys = r.chimneys[k]));
-    for (const p of r.parts) sprites.push({ canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect });
+// ---- loading: a bar while the buildings are drawn, the nearest first ----
+const bar = document.createElement("div");
+bar.id = "loading";
+status.hidden = true;
+bar.innerHTML = `<div class="box"><b>Lisboa · 1765</b><span id="ldtext"></span><div class="track"><i id="ldbar"></i></div></div><div class="thin"><i id="ldthin"></i></div>`;
+document.body.append(bar);
+const loading = (text, f) => {
+  if (!document.querySelector("#ldtext")) return; // the scene is open; only the thin line still fills
+  document.querySelector("#ldtext").textContent = text;
+  document.querySelector("#ldbar").style.width = `${Math.round(f * 100)}%`;
+};
+
+// Buildings render in a pool of workers, nearest the camera first; the scene opens as soon as what is
+// in view is drawn, and the rest of the city fills in behind.
+const pool = [];
+// (a house not on show is sent as an empty plot: its block is drawn without it)
+// what may have changed in a lot since the map was laid out: its state and looks, and, when a block is
+// rebuilt as one great building, its style, roof and extent
+const patchOf = (l) => ({ state: l.state, tiles: l.tiles, eave: l.eave, color: l.color, restored: l.restored, style: l.style, roof: l.roof, slope: l.slope, cap: l.cap, shops: l.shops, build: l.build, worn: l.worn, x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 });
+function startWorkers(onPart) {
+  const n = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+  for (let k = 0; k < n; k++) {
+    const w = new Worker("src/worker.js", { type: "module" });
+    w.jobs = 0;
+    w.onerror = (e) => console.error("building worker failed", e.message);
+    w.onmessage = (e) => {
+      w.jobs--;
+      if (e.data.tag === "rebuild") onRebuilt(e.data);
+      else onPart(e.data, w);
+    };
+    pool.push(w);
   }
-  return heights;
+}
+const post = (w, ids, tag) => {
+  w.jobs++;
+  w.postMessage({ ids, tag, lots: Object.fromEntries(ids.map((i) => [i, complexes[i].lots.map(patchOf)])), parts: Object.fromEntries(ids.map((i) => [i, complexes[i].parts])) });
+};
+function addParts({ ids, parts, heights: hs, chimneys }, reveal) {
+  ids.forEach((id, k) => (complexes[id].chimneys = chimneys[k]));
+  sprites = sprites.filter((s) => !ids.includes(s.cid));
+  for (const p of parts) {
+    // the houses inside this piece, clipped to it: for ordering it against pieces of other blocks
+    const lots = [];
+    for (const l of complexes[p.id].lots) {
+      const a = [Math.max(l.x0, p.rect[0]), Math.max(l.y0, p.rect[1]), Math.min(l.x1, p.rect[2]), Math.min(l.y1, p.rect[3])];
+      if (a[0] < a[2] && a[1] < a[3] && l.state !== "plan") lots.push(a);
+    }
+    sprites.push({ canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect, cid: p.id, windows: p.windows, reveal, lots });
+  }
+  spritesV++; // which windows other houses hide is worked out again
+  let changed = false;
+  for (const h of hs) {
+    const was = heightOf.get(h.id);
+    if (!was || was.data.length !== h.data.length || was.data.some((v, k) => v !== h.data[k])) changed = true;
+    heightOf.set(h.id, h);
+    if (complexes[h.id].shown) castShadow(h);
+  }
+  overviewDirty = true;
+  return changed;
+}
+// A block's heights, for the shadows it casts: kept for every block, laid on the ground once it is shown.
+const heightOf = new Map();
+function castShadow(h) {
+  for (let j = 0; j < h.ny; j++)
+    for (let i = 0; i < h.nx; i++) heights[(h.j0 + j) * NX + h.i0 + i] = h.data[j * h.nx + i]; // a complex owns its own box: its new heights replace the old
+  heightsOut.push(h); // and the ground workers' copy
+}
+let loaded = false;
+function buildCity(onProgress) {
+  return new Promise((done) => {
+    const [cx, cy] = [cam.x, cam.y];
+    const centre = (c) => toScreen((c.bbox[0] + c.bbox[2]) / 2, (c.bbox[1] + c.bbox[3]) / 2);
+    const queue = [...complexes.keys()].sort((a, b) => {
+      const [ax, ay] = centre(complexes[a]),
+        [bx, by] = centre(complexes[b]);
+      return Math.hypot(ax - cx, ay - cy) - Math.hypot(bx - cx, by - cy);
+    });
+    const total = queue.length;
+    let finished = 0,
+      opened = false;
+    // from far away everything is in view: wait for it all; close up, for what is around the camera
+    const near = new Set(queue.slice(0, cam.zf < FAR_Z ? total : Math.ceil(total * 0.15)));
+    let nearLeft = near.size;
+    const feed = (w) => {
+      const ids = queue.splice(0, 4);
+      if (ids.length) post(w, ids);
+    };
+    startWorkers((data, w) => {
+      addParts(data);
+      finished += data.ids.length;
+      for (const id of data.ids) if (near.has(id)) nearLeft--;
+      onProgress(finished / total, finished === total);
+      if (finished === total) loaded = true;
+      // the city opens once what is around the camera is drawn
+      if (!opened && nearLeft <= 0) (opened = true), done();
+      feed(w);
+    });
+    for (const w of pool) feed(w), feed(w);
+  });
 }
 
-async function build() {
-  const scenery = document.body.dataset.scenery;
-  if (scenery) {
-    const response = await fetch(scenery);
-    if (!response.ok) throw new Error("Scenery is unavailable");
-    const data = await response.json();
-    const decode = async ({ image, ...part }) => {
-      const canvas = new Image();
-      canvas.src = image;
-      await canvas.decode();
-      return { ...part, canvas: await createImageBitmap(canvas) };
-    };
-    [ground, sprites] = await Promise.all([Promise.all(data.ground.map(decode)), Promise.all(data.sprites.map(decode))]);
-    data.chimneys.forEach((chimneys, i) => (complexes[i].chimneys = chimneys));
-    return;
+// A building finished, caged or done up is drawn again, off the main thread: the blocks in view first,
+// each at most every second and a half, on whichever workers are free.
+const dirty = new Set(),
+  drawnAt = new Map(),
+  fresh = new Set();
+function rebuild(ci, isNew = false, always = false) {
+  dirty.add(ci);
+  if (isNew && (!TL.on || always)) fresh.add(ci); // a new building rises from the ground (in a time-lapse only a district coming into view: else too many)
+}
+function pumpRebuilds(v) {
+  if (!loaded || !dirty.size) return;
+  const idle = pool.filter((w) => !w.jobs);
+  if (!idle.length) return;
+  const mx = (v.x0 + v.x1) / 2,
+    my = (v.y0 + v.y1) / 2;
+  const score = (id) => {
+    const c = complexes[id];
+    const [sx, sy] = toScreen((c.bbox[0] + c.bbox[2]) / 2, (c.bbox[1] + c.bbox[3]) / 2);
+    const seen = sx > v.x0 - 200 && sx < v.x1 + 200 && sy > v.y0 - 200 && sy < v.y1 + 200;
+    return (seen ? 0 : 1e9) + Math.hypot(sx - mx, sy - my);
+  };
+  const ready = [...dirty].filter((id) => time - (drawnAt.get(id) ?? -9) > 1.5).sort((a, b) => score(a) - score(b));
+  for (const w of idle) {
+    const id = ready.shift();
+    if (id === undefined) break;
+    dirty.delete(id);
+    drawnAt.set(id, time);
+    post(w, [id], "rebuild");
   }
-  const t0 = performance.now();
-  const heights = await buildBuildings();
-  const t1 = performance.now();
-  setShadowCasters(heights);
-  ground = renderGround();
-  const t2 = performance.now();
-  console.log(`buildings ${Math.round(t1 - t0)} ms, ground ${Math.round(t2 - t1)} ms`);
+}
+function onRebuilt(data) {
+  const id = data.ids[0];
+  const changed = addParts(data, fresh.has(id) ? time : undefined);
+  fresh.delete(id);
+  if (changed) staleGround(complexes[id].bbox); // its shadow has changed (a new front or colour casts the same one)
+}
+
+// ---- what the governor may order, drawn ahead of time ----
+// The columns and the covered market would otherwise be drawn on the spot, holding up the frame they
+// first appear in; a worker draws them at the start.
+{
+  const spriter = new Worker("src/sprite-worker.js", { type: "module" });
+  spriter.onerror = (e) => console.error("sprite worker failed", e.message);
+  spriter.onmessage = ({ data }) => adoptSolid(data.key, data.s);
+  spriter.postMessage([...COLUMNS.map(([x, y]) => ({ kind: "column", args: [x, y], key: `column:${x},${y},46,false` })), { kind: "hall", args: MERCADO_HALL, key: `hall:${MERCADO_HALL.join(",")}` }]);
+}
+
+// ---- the ground, drawn chunk by chunk as the camera comes near, and forgotten when far away ----
+// Two workers draw it, each with its own copy of what the ground depends on: the materials, the part on
+// show, the buildings' heights (for their shadows) and the paving. Whatever has changed is sent before
+// the chunks that need it. A chunk whose ground has changed stays on screen until its new drawing comes.
+const chunks = new Map();
+// enough to keep the whole city's ground once drawn: nothing is dropped and drawn again as the camera
+// moves about, so no squares of ground appear one by one
+const MAX_CHUNKS = 700;
+let shook = null,
+  shakeUntil = 0;
+const grounds = [];
+const heightsOut = [];
+const synced = { mat: -1, water: -1, shown: -1, paving: "" };
+for (let k = 0; k < 2; k++) {
+  const w = new Worker("src/ground-worker.js", { type: "module" });
+  w.jobs = 0;
+  w.onerror = (e) => console.error("ground worker failed", e.message);
+  w.onmessage = ({ data }) => {
+    w.jobs--;
+    if (data.overview) {
+      overviewGround?.close?.();
+      overviewGround = data.overview;
+      overviewDirty = true;
+      overviewT = -99; // compose the far view with it at once
+    }
+    for (const { i, j, sx, sy, bmp } of data.chunks || []) {
+      const e = chunks.get(i * 4096 + j);
+      if (!e) {
+        bmp?.close();
+        continue;
+      }
+      e.c?.canvas.close?.();
+      e.c = bmp ? { canvas: bmp, sx, sy } : null;
+      e.drawn = true;
+      e.pending = false;
+      e.stale = e.restale; // changed again while it was being drawn
+      e.restale = false;
+    }
+  };
+  grounds.push(w);
+}
+// Bring the ground workers' copies up to date.
+function syncGround() {
+  const msg = {};
+  if (version.mat !== synced.mat) (msg.mat = mat), (synced.mat = version.mat);
+  if (version.water !== synced.water) (msg.water = true), (synced.water = version.water);
+  if (version.shown !== synced.shown) (msg.shown = shown), (synced.shown = version.shown);
+  const pv = JSON.stringify(paving);
+  if (pv !== synced.paving) (msg.paving = { ...paving }), (synced.paving = pv);
+  if (heightsOut.length) msg.heights = heightsOut.splice(0);
+  if (Object.keys(msg).length) for (const w of grounds) w.postMessage(msg);
+  if (msg.mat) landChanged = true;
+  if (msg.water || msg.shown) landChanged = "now"; // the river or the part on show: redraw the overview's ground at once
+  // the overview's ground: at once for a landfill or a district coming into view, else every few seconds
+  if (loaded && landChanged && (landChanged === "now" || time - groundAskedAt > 3)) {
+    landChanged = false;
+    groundAskedAt = time;
+    grounds[0].jobs++;
+    grounds[0].postMessage({ overview: 1 });
+  }
+}
+let groundAskedAt = -99;
+let groundMissing = 0;
+function ensureGround(v) {
+  syncGround();
+  const i0 = Math.floor(v.x0 / CHUNK),
+    i1 = Math.floor(v.x1 / CHUNK),
+    j0 = Math.floor(v.y0 / CHUNK),
+    j1 = Math.floor(v.y1 / CHUNK);
+  const want = [],
+    redo = [];
+  groundMissing = 0;
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const c = chunks.get(i * 4096 + j);
+      if (c) c.used = time;
+      if (!c?.drawn) groundMissing++;
+      if (c?.pending) continue;
+      if (!c) want.push([i, j]);
+      else if (c.stale) redo.push([i, j]);
+    }
+  // the middle of the screen first, missing ground before changed ground; a few in hand per worker
+  const mi = (i0 + i1) / 2,
+    mj = (j0 + j1) / 2;
+  const near = (a, b) => Math.hypot(a[0] - mi, a[1] - mj) - Math.hypot(b[0] - mi, b[1] - mj);
+  const queue = [...want.sort(near), ...redo.sort(near)];
+  // and when the camera has all it needs, the rest of the city's ground, a few at a time
+  if (!queue.length) {
+    const i0c = Math.floor((CITY.x0 - 64) / CHUNK),
+      i1c = Math.floor((CITY.x1 + 64) / CHUNK),
+      j0c = Math.floor((CITY.y0 - 64) / CHUNK),
+      j1c = Math.floor((CITY.y1 + 64) / CHUNK);
+    for (let j = j0c; j <= j1c && queue.length < 6; j++)
+      for (let i = i0c; i <= i1c && queue.length < 6; i++) if (!chunks.has(i * 4096 + j)) queue.push([i, j]);
+  }
+  for (const w of grounds) {
+    while (w.jobs < 3 && queue.length) {
+      const batch = queue.splice(0, 2);
+      for (const [i, j] of batch) {
+        const k = i * 4096 + j;
+        const e = chunks.get(k) || { c: null, used: time };
+        e.pending = true;
+        chunks.set(k, e);
+      }
+      w.jobs++;
+      w.postMessage({ chunks: batch });
+    }
+  }
+  if (chunks.size > MAX_CHUNKS) {
+    // never one in view: from afar on a large screen more are in view than are kept, and dropping them
+    // only to draw them again made the ground flicker
+    const old = [...chunks.entries()].filter(([, e]) => !e.pending && e.used !== time).sort((a, b) => a[1].used - b[1].used).slice(0, chunks.size - MAX_CHUNKS);
+    for (const [k, e] of old) e.c?.canvas.close?.(), chunks.delete(k);
+  }
+}
+// When the land changes (a landfill, the shipyard) or a shadow does, its chunks are drawn again.
+function staleGround([x0, y0, x1, y1]) {
+  const pts = [toScreen(x0, y0), toScreen(x1, y0), toScreen(x0, y1), toScreen(x1, y1)];
+  const sx0 = Math.min(...pts.map((p) => p[0])) - 16,
+    sx1 = Math.max(...pts.map((p) => p[0])) + 140,
+    sy0 = Math.min(...pts.map((p) => p[1])) - 120,
+    sy1 = Math.max(...pts.map((p) => p[1])) + 60;
+  for (let j = Math.floor(sy0 / CHUNK); j <= Math.floor(sy1 / CHUNK); j++)
+    for (let i = Math.floor(sx0 / CHUNK); i <= Math.floor(sx1 / CHUNK); i++) {
+      const c = chunks.get(i * 4096 + j);
+      if (c?.pending) c.restale = true;
+      else if (c) c.stale = true;
+    }
+  overviewDirty = true;
 }
 
 // Draw order for overlapping sprites: whatever is further south or east is in front.
+const ahead = (a, b) => a[0] >= b[2] || a[3] <= b[1];
 function inFront(a, b) {
-  if (a.rect[0] >= b.rect[2] || a.rect[3] <= b.rect[1]) return true;
-  if (b.rect[0] >= a.rect[2] || b.rect[3] <= a.rect[1]) return false;
+  if (ahead(a.rect, b.rect)) return true;
+  if (ahead(b.rect, a.rect)) return false;
+  // two pieces of buildings whose boxes interleave: the houses in them never overlap, so let those
+  // that stand close enough to hide one another decide; worked out once and kept
+  if (a.lots && b.lots) {
+    let v = a.order?.get(b);
+    if (v === undefined) {
+      v = 0;
+      for (const p of a.lots)
+        for (const q of b.lots) {
+          // only houses within a few tiles of each other can cover one another on screen
+          if (p[0] > q[2] + 6 || q[0] > p[2] + 6 || p[1] > q[3] + 6 || q[1] > p[3] + 6) continue;
+          if (Math.abs(p[0] + p[1] - q[0] - q[1]) > 40) continue;
+          v += ahead(p, q) ? 1 : ahead(q, p) ? -1 : 0;
+        }
+      (a.order ||= new WeakMap()).set(b, v);
+      (b.order ||= new WeakMap()).set(a, -v);
+    }
+    if (v) return v > 0;
+  }
   return a.rect[0] + a.rect[2] - a.rect[1] - a.rect[3] > b.rect[0] + b.rect[2] - b.rect[1] - b.rect[3];
 }
-
 function depthSort(items) {
   const n = items.length,
     behind = items.map(() => []);
@@ -110,32 +409,132 @@ function depthSort(items) {
 function resize() {
   canvas.width = Math.round(innerWidth * devicePixelRatio);
   canvas.height = Math.round(innerHeight * devicePixelRatio);
+  const was = ZOOMS[0];
+  fitCity();
+  if (cam.z === 0 && was !== ZOOMS[0]) (cam.tz = ZOOMS[0]), ([cam.x, cam.y] = cityCentre(cam.tz));
 }
-
 function view() {
-  const s = ZOOMS[cam.z] * devicePixelRatio;
+  const s = cam.zf * devicePixelRatio;
   const ox = Math.round(canvas.width / 2 - cam.x * s),
     oy = Math.round(canvas.height / 2 - cam.y * s);
   return { s, ox, oy, x0: -ox / s, y0: -oy / s, x1: (canvas.width - ox) / s, y1: (canvas.height - oy) / s };
 }
 
 let last = performance.now(),
-  time = 0;
+  time = 0,
+  ledgerT = 0,
+  city = null,
+  hooks = null;
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  requestAnimationFrame(frame); // asked first: a frame that throws must not stop the city
+  const real = Math.min(0.1, (now - last) / 1000);
   last = now;
-  time += dt;
-  stepLife(dt, time);
+  time += real;
+  if (!clock.paused) {
+    const sp = TL.on ? TL.speed : clock.speed;
+    anim.t += real * Math.min(2, Math.max(1, sp / 2));
+    anim.fast = sp >= 4;
+  }
+  if (!clock.paused && city) {
+    // fast speeds run several small steps, so nobody walks through a wall; fast forward takes longer
+    // steps (people still go from cell to cell along their paths)
+    let left = real * (TL.on ? TL.speed : clock.speed);
+    const most = TL.on ? (TL.speed >= 64 ? 0.45 : TL.speed >= 32 ? 0.3 : 0.25) : 0.1;
+    while (left > 1e-6) {
+      const dt = Math.min(most, left);
+      left -= dt;
+      advance(dt);
+      stepLife(dt, clock.t);
+      stepGovernor(dt);
+      stepCouncil();
+    }
+  }
+  if (TL.on) followFocus(real);
+  if (selected && following) {
+    let [tx, ty] = toScreen(selected.x, selected.y);
+    // centred in the room the ledger leaves, when it is open beside the scene
+    if (!document.querySelector("#ledger")?.hidden && innerWidth > 760) tx += 196 / cam.zf;
+    cam.x += (tx - cam.x) * Math.min(1, real * 4);
+    cam.y += (ty - 10 - cam.y) * Math.min(1, real * 4);
+    clampCam();
+  }
+  // the zoom glides to its level, keeping the point it was asked about where it is on screen
+  if (cam.zf !== cam.tz) {
+    const z0 = cam.zf;
+    let z1 = z0 * Math.pow(cam.tz / z0, Math.min(1, real * (TL.on && TL.auto ? 1.6 : 9)));
+    if (Math.abs(z1 / cam.tz - 1) < 0.004) z1 = cam.tz;
+    if (cam.anchor) (cam.x += cam.anchor[0] / z0 - cam.anchor[0] / z1), (cam.y += cam.anchor[1] / z0 - cam.anchor[1] / z1);
+    cam.zf = z1;
+    if (z1 === cam.tz) cam.anchor = null;
+  }
+  if ((ledgerT -= real) <= 0) (ledgerT = 0.25), updateLedger(selected), showTimelapse();
   const v = view();
+  pumpRebuilds(v);
+  const far = cam.zf < FAR_Z;
+  // the picture of the whole city, composed again now and then while the city changes under it, and
+  // only while it is the view
+  if (far && loaded && overviewDirty && time - overviewT > 2) (overview = composeOverview(overviewGround, sprites.filter((s) => complexes[s.cid].shown))), (overviewT = time), (overviewDirty = false);
+  if (far) syncGround();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = BACKGROUND;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = false;
-  ctx.setTransform(v.s, 0, 0, v.s, v.ox, v.oy);
-  for (const c of ground)
-    if (c.sx < v.x1 && c.sx + CHUNK > v.x0 && c.sy < v.y1 && c.sy + CHUNK > v.y0) ctx.drawImage(c.canvas, c.sx, c.sy);
-  drawWater(ctx, v, time);
-  const visible = [...sprites, ...drawables(time)].filter((d) => d.sx < v.x1 && d.sx + d.w > v.x0 && d.sy < v.y1 && d.sy + d.h > v.y0);
+  // an aftershock shakes the whole picture for a couple of seconds
+  // (a tremor already over when the run was loaded does not shake it again)
+  if (city && shook === null) shook = city.quake?.t ?? -1;
+  if (city?.quake && city.quake.t !== shook) (shook = city.quake.t), (shakeUntil = time + 2.2);
+  // the ground rolls back and forth, dying away, rather than jumping about at random
+  const jolt = time < shakeUntil ? (shakeUntil - time) * 3 : 0;
+  const jx = Math.round(Math.sin(time * 38) * jolt),
+    jy = Math.round(Math.sin(time * 29 + 1) * jolt * 0.5);
+  ctx.setTransform(v.s, 0, 0, v.s, v.ox + jx, v.oy + jy);
+  if (far) drawFar(v);
+  else drawNear(v);
+  drawWorldMarks(ctx, v, anim.t);
+  night();
+  if (!far && darkness() > 0) glowing(), lampLight(darkness());
+  if (!far) windowLights(v), drawLights(ctx, v, darkness());
+  drawMarks(ctx, v, anim.t, cam.zf);
+  showZoom();
+}
+
+// The whole city from afar: the overview picture, the people and boats as dots.
+function drawFar(v) {
+  if (overview || overviewGround) ctx.drawImage(overview || overviewGround, place.x0, place.y0, place.w, place.h);
+  ctx.fillStyle = "#2a1e1f";
+  for (const p of people) {
+    if (p.inside) continue;
+    const [sx, sy] = toScreen(p.x, p.y);
+    ctx.fillRect(Math.round(sx) - 2, Math.round(sy) - 6, 4, 6);
+  }
+}
+
+function drawNear(v) {
+  ensureGround(v);
+  // a rough ground first, if any chunk of the real one in view is still to be drawn (the camera can
+  // outrun the workers)
+  if (groundMissing && overviewGround) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(overviewGround, place.x0, place.y0, place.w, place.h);
+    ctx.imageSmoothingEnabled = false;
+  }
+  // each square of ground placed on whole screen pixels, reaching to where the next begins: at a zoom
+  // that is not a whole number they would otherwise leave hairline seams between them
+  const m = ctx.getTransform();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (const { c } of chunks.values()) {
+    if (!c || c.sx >= v.x1 || c.sx + CHUNK <= v.x0 || c.sy >= v.y1 || c.sy + CHUNK <= v.y0) continue;
+    const x0 = Math.floor(m.a * c.sx + m.e),
+      y0 = Math.floor(m.d * c.sy + m.f),
+      x1 = Math.ceil(m.a * (c.sx + CHUNK) + m.e),
+      y1 = Math.ceil(m.d * (c.sy + CHUNK) + m.f);
+    ctx.drawImage(c.canvas, 0, 0, CHUNK, CHUNK, x0, y0, x1 - x0, y1 - y0);
+  }
+  ctx.setTransform(m);
+  drawWater(ctx, v, anim.t);
+  // only what stands in the city on show: a block, a boat, a lamp or a cart beyond it is not drawn
+  const onShow = (d) => (d.cid !== undefined ? complexes[d.cid].shown : !d.rect || matAt((d.rect[0] + d.rect[2]) / 2, (d.rect[1] + d.rect[3]) / 2) !== -1);
+  const visible = [...sprites, ...drawables(anim.t)].filter((d) => d.sx < v.x1 && d.sx + d.w > v.x0 && d.sy < v.y1 && d.sy + d.h > v.y0 && onShow(d));
   // soft contact shadows under people and props, on the ground before anything stands on it
   ctx.fillStyle = "rgba(58,38,30,0.28)";
   for (const d of visible)
@@ -144,97 +543,501 @@ function frame(now) {
       ctx.fillRect(x - (w >> 1), y - 1, w, 2);
       ctx.fillRect(x - (w >> 1) + 2, y + 1, w - 4, 1);
     }
-  for (const d of depthSort(visible)) draw(d);
-  drawAir(ctx, v, time);
-  requestAnimationFrame(frame);
+  drawn = depthSort(visible);
+  drawn.forEach((d, k) => ((d.k = k), draw(d)));
+  drawAir(ctx, v, anim.t);
+}
+let drawn = [],
+  spritesV = 0;
+// What gives its own light (flames) is not darkened by the night: drawn again over the tint, less
+// whatever stands in front of it, cut out by that thing's own pixels.
+let glowCanvas = null;
+// A street lamp's light, warm on the ground and the walls round it, but not through the house that
+// stands in front of it: cut away by whatever is drawn in front of the lamp, by its own pixels.
+let lampCanvas = null;
+function lampLight(dark) {
+  const R = 18,
+    W = 2 * R,
+    H = 2 * R + 20;
+  lampCanvas ||= new OffscreenCanvas(W, H);
+  const g = lampCanvas.getContext("2d");
+  for (const d of drawn) {
+    if (!d.light) continue;
+    const [cx, cy] = d.light,
+      x0 = cx - R,
+      y0 = cy - R;
+    g.globalCompositeOperation = "source-over";
+    g.clearRect(0, 0, W, H);
+    const grad = g.createRadialGradient(R, R, 1, R, R + 10, R);
+    grad.addColorStop(0, `rgba(255,200,120,${(0.5 * dark).toFixed(2)})`);
+    grad.addColorStop(1, "rgba(255,200,120,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = "destination-out";
+    for (const o of drawn) if (o.k > d.k && o.sx < x0 + W && o.sx + o.w > x0 && o.sy < y0 + H && o.sy + o.h > y0) blit(o, g, x0, y0);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.drawImage(lampCanvas, x0, y0);
+    ctx.restore();
+  }
+}
+function glowing() {
+  for (const d of drawn) {
+    if (!d.glow) continue;
+    if (!glowCanvas || glowCanvas.width < d.w || glowCanvas.height < d.h) glowCanvas = new OffscreenCanvas(Math.max(d.w, glowCanvas?.width || 0), Math.max(d.h, glowCanvas?.height || 0));
+    const g = glowCanvas.getContext("2d");
+    g.globalCompositeOperation = "source-over";
+    g.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
+    g.drawImage(d.canvas, 0, 0);
+    g.globalCompositeOperation = "destination-out";
+    for (const o of drawn) {
+      if (o.k <= d.k || o.sx >= d.sx + d.w || o.sx + o.w <= d.sx || o.sy >= d.sy + d.h || o.sy + o.h <= d.sy) continue;
+      blit(o, g, d.sx, d.sy);
+    }
+    ctx.drawImage(glowCanvas, 0, 0, d.w, d.h, d.sx, d.sy, d.w, d.h);
+  }
+}
+// Which of a house's windows another house stands in front of (looked up in that house's own pixels):
+// worked out once, and again only when the houses change.
+let hidBudget = 0;
+function hiddenWindows(s) {
+  if (s.hidV === spritesV) return s.hid;
+  // a few houses worked out again each frame (at speed many are rebuilt at once): the rest keep what
+  // they had meanwhile
+  if (hidBudget-- <= 0 && s.hid) return s.hid;
+  s.hidV = spritesV;
+  const ws = s.windows,
+    hid = (s.hid = new Uint8Array(ws.length / 2));
+  for (const o of sprites) {
+    if (o === s || o.sx > s.sx + s.w || s.sx > o.sx + o.w || o.sy > s.sy + s.h || s.sy > o.sy + o.h || !inFront(o, s)) continue;
+    const m = alphaOf(o);
+    for (let k = 0; k < ws.length; k += 2) {
+      const x = ws[k] + 1 - o.sx,
+        y = ws[k + 1] + 1 - o.sy;
+      if (x >= 0 && y >= 0 && x < o.w && y < o.h && m[y * o.w + x] > 40) hid[k / 2] = 1;
+    }
+  }
+  return hid;
+}
+function alphaOf(s) {
+  if (s.alpha) return s.alpha;
+  const c = new OffscreenCanvas(s.w, s.h),
+    g = c.getContext("2d");
+  g.drawImage(s.canvas, 0, 0);
+  const d = g.getImageData(0, 0, s.w, s.h).data,
+    a = new Uint8Array(s.w * s.h);
+  for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+  return (s.alpha = a);
 }
 
-function draw(d) {
-  const src = d.src ?? 0,
-    sw = d.src === undefined ? d.canvas.width : d.w;
-  if (!d.flip) return ctx.drawImage(d.canvas, src, 0, sw, d.h, d.sx, d.sy, d.w, d.h);
+// Lit windows at night. More of them, and whiter, as the years go by; each window has its own hours.
+function windowLights(v) {
+  const d = darkness();
+  if (d < 0.25) return;
+  const y = year();
+  const share = y < 1850 ? 0.05 : y < 1910 ? 0.14 : y < 1960 ? 0.3 : y < 2000 ? 0.45 : 0.55;
+  const warm = y < 1910 ? "#f2c46a" : y < 1960 ? "#f6dc98" : "#fbeec4";
+  const h = (clock.t / DAY) * 24;
+  ctx.fillStyle = warm;
+  ctx.globalAlpha = Math.min(1, (d - 0.25) * 2);
+  hidBudget = 3;
+  // what stands in front of a house and is not a house (people, boats, carts, stalls) hides its windows too
+  const before = drawn.filter((o) => o.cid === undefined);
+  for (const s of sprites) {
+    if (!s.windows || !complexes[s.cid].shown || s.sx > v.x1 || s.sx + s.w < v.x0 || s.sy > v.y1 || s.sy + s.h < v.y0) continue;
+    const ws = s.windows,
+      hid = hiddenWindows(s);
+    // (a house still rising out of the ground shows only the windows already risen)
+    const risen = s.reveal !== undefined ? s.sy + Math.round(s.h * (1 - Math.min(1, (time - s.reveal) / 2))) : -Infinity;
+    for (let k = 0; k < ws.length; k += 2) {
+      // a window is lit for a stretch of the evening that depends on who lives behind it
+      const r = ((ws[k] * 73856093) ^ (ws[k + 1] * 19349663)) >>> 0;
+      if ((r % 1000) / 1000 > share) continue;
+      if ((h + (r % 7)) % 24 > 23.5 + (r % 3)) continue;
+      if (hid[k / 2] || ws[k + 1] < risen) continue;
+      const x = ws[k] + 1,
+        y = ws[k + 1] + 1;
+      if (before.some((o) => o.k > s.k && x >= o.sx && x < o.sx + o.w && y >= o.sy && y < o.sy + o.h && (o.boat || o.person || o.lots || inBox(o, x, y)))) continue;
+      ctx.fillRect(ws[k], ws[k + 1], 2, 3);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Whether a prop's own picture covers a point (its pixels, not just its box).
+function inBox(o, x, y) {
+  if (!(o.canvas instanceof HTMLImageElement || o.canvas instanceof OffscreenCanvas || o.canvas instanceof ImageBitmap) || o.src !== undefined) return true;
+  const m = alphaOf(o);
+  const px = o.flip ? o.w - 1 - (x - o.sx) : x - o.sx;
+  return m[(y - o.sy) * o.w + px] > 40;
+}
+// Dusk and night: the whole view is tinted towards a deep blue.
+function night() {
+  // a city with electric light is never quite dark
+  const d = darkness() * (year() >= 1960 ? 0.82 : year() >= 1905 ? 0.9 : 1);
+  if (!d) return;
   ctx.save();
-  ctx.translate(d.sx + d.w, d.sy);
-  ctx.scale(-1, 1);
-  ctx.drawImage(d.canvas, src, 0, sw, d.h, 0, 0, d.w, d.h);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = "multiply";
+  const c = (a, b) => Math.round(a + (b - a) * d);
+  ctx.fillStyle = `rgb(${c(255, 70)},${c(255, 86)},${c(255, 140)})`;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.restore();
 }
 
+function draw(d) {
+  // a building drawn anew rises from the ground over two seconds
+  if (d.reveal !== undefined) {
+    const f = Math.min(1, (time - d.reveal) / 2);
+    if (f >= 1) d.reveal = undefined;
+    else {
+      const top = Math.round(d.h * (1 - f));
+      if (d.h - top > 0) ctx.drawImage(d.canvas, 0, top, d.w, d.h - top, d.sx, d.sy + top, d.w, d.h - top);
+      return;
+    }
+  }
+  // something new fades in rather than popping up
+  let a = 1;
+  if (d.born !== undefined) {
+    const f = (anim.t - d.born) / 0.5;
+    if (f >= 1) d.born = undefined;
+    else a = Math.max(0, f);
+  }
+  // a boat coming round: the old view gives way to the new
+  if (d.prev && d.mix < 1) {
+    ctx.globalAlpha = a * (1 - d.mix);
+    blit(d.prev);
+    a *= d.mix;
+  }
+  if (a < 1) ctx.globalAlpha = a;
+  blit(d);
+  ctx.globalAlpha = 1;
+}
+function blit(d, c = ctx, ox = 0, oy = 0) {
+  const src = d.src ?? 0,
+    sw = d.src === undefined ? d.canvas.width : d.w,
+    h = Math.min(d.h, d.clipH ?? d.h); // (a hull going into the water: what is below it is not seen)
+  if (h <= 0) return;
+  if (!d.flip) return c.drawImage(d.canvas, src, 0, sw, h, d.sx - ox, d.sy - oy, d.w, h);
+  c.save();
+  c.translate(d.sx - ox + d.w, d.sy - oy);
+  c.scale(-1, 1);
+  c.drawImage(d.canvas, src, 0, sw, h, 0, 0, d.w, h);
+  c.restore();
+}
+
+// The camera keeps over the city on show, with a little room round it.
 function clampCam() {
-  const b = screenBounds();
-  cam.x = Math.max(b.x0, Math.min(b.x1, cam.x));
-  cam.y = Math.max(b.y0, Math.min(b.y1, cam.y));
+  const m = 260;
+  cam.x = Math.max(CITY.x0 - m, Math.min(CITY.x1 + m, cam.x));
+  cam.y = Math.max(CITY.y0 - m, Math.min(CITY.y1 + m, cam.y));
 }
 
-export function setCameraView(x, y, zoom) {
-  const index = ZOOMS.indexOf(zoom);
-  if (index < 0) throw new RangeError("Unsupported camera zoom");
-  [cam.x, cam.y] = toScreen(x, y);
-  cam.z = index;
-  clampCam();
+// ---- the governor's plan ----
+// What the edict decides besides the day's orders: a public work, a campaign over a part of the city.
+// Each is checked again against the city as it is now.
+function applyPlan(d) {
+  if (d.works) {
+    const w = possibleWorks(city).find((q) => q.kind === d.works.kind && q.district === d.works.district);
+    if (w) startWork(w.kind, w.district, w.at);
+  }
+  if (d.campaign && !city.campaign && opened.has(d.campaign.district)) startCampaign(d.campaign);
 }
 
-// One pointer drags the map; other buttons and extra fingers are ignored.
-let drag = null;
+// ---- following what happens, in fast forward ----
+// Whatever the run brings (a governor's decision, a district coming into view, a work finished) points
+// the camera at itself; in fast forward the camera goes there and the caption says what it is.
+// The market under the arcades at once, as if the people had voted for it (for a demonstration).
+function marketUnderArcades(quiet) {
+  if (venue.kind !== "stalls") return;
+  const w = makeWork("arcadeMarket", "terreiro", [82.5, 34.6]);
+  for (const s of city.sites.filter((q) => q.job === "arcadeMarket" && !q.done)) s.done = true;
+  finishWork(w, true);
+  (city.worksDone ||= []).includes(w.id) || city.worksDone.push(w.id);
+  if (!quiet) {
+    const text = T("ev.toArcades");
+    note(city, "workDone", text, { at: [82.5, 33] });
+    focusOn(82.5, 30, 2, text);
+  }
+}
+function focusOn(x, y, z, caption) {
+  TL.focus = { x, y, z, at: time };
+  if (caption) (TL.caption = caption), (TL.captionAt = time);
+}
+function followFocus(real) {
+  if (!TL.auto) return;
+  const f = TL.focus;
+  // nothing new for a while: back out to the whole city on show
+  const far = !f || time - f.at > 14;
+  const tz = far ? (fitCity(), ZOOMS[0]) : f.z;
+  const [tx, ty] = far ? cityCentre(tz) : toScreen(f.x, f.y);
+  const k = Math.min(1, real * 1.2);
+  cam.x += (tx - cam.x) * k;
+  cam.y += (ty - cam.y) * k;
+  cam.tz = tz;
+  cam.anchor = null;
+}
+// The month, what the run has done so far, the latest event, and the controls.
+const tlBox = document.createElement("div");
+tlBox.id = "tl";
+tlBox.hidden = true;
+tlBox.innerHTML = `<div class="yr"></div><div class="stats"></div><div class="cap"></div><div class="ctl"><button data-a="16">16×</button><button data-a="32">32×</button><button data-a="64">64×</button><button data-a="cam" class="on">${T("ui.tl.camera")}</button><button data-a="stop">${T("ui.tl.stop")}</button></div>`;
+document.body.append(tlBox);
+tlBox.addEventListener("click", (e) => {
+  const a = e.target.closest("button")?.dataset.a;
+  if (a === "cam") TL.auto = !TL.auto;
+  if (a === "stop") stopFast();
+  if (["16", "32", "64"].includes(a)) TL.speed = Number(a);
+  showTimelapse();
+});
+function showTimelapse() {
+  const btn = document.querySelector("#timelapse");
+  if (btn) btn.textContent = TL.on ? T("ui.tl.stop") : T("ui.tl.start");
+  if (!TL.on || !city) return;
+  tlBox.querySelector(".yr").textContent = `${T("ui.month." + Math.floor((4 + clock.t / DAY) % 12))} ${Math.floor(year())}`;
+  tlBox.querySelector(".stats").textContent = [T("ui.tl.days", { n: Math.floor(clock.t / DAY) + 1 }), T("ui.tl.built", { n: city.built }), T("ui.tl.works", { n: (city.worksDone || []).length })].join(" · ");
+  const cap = tlBox.querySelector(".cap");
+  cap.textContent = TL.caption;
+  cap.style.opacity = time - TL.captionAt < 8 ? 1 : 0.35;
+  tlBox.querySelector('[data-a="cam"]').classList.toggle("on", TL.auto);
+  for (const k of ["16", "32", "64"]) tlBox.querySelector(`[data-a="${k}"]`).classList.toggle("on", TL.speed === Number(k));
+}
+function startFast() {
+  TL.on = true;
+  TL.auto = true;
+  era.timelapse = true;
+  clock.paused = false;
+  tlBox.hidden = false;
+  showTimelapse();
+}
+function stopFast() {
+  // life goes on from here at the usual pace
+  TL.on = false;
+  era.timelapse = false;
+  tlBox.hidden = true;
+  showTimelapse();
+}
+// A new run: the city of May 1765 again, with a new seed.
+function newRun() {
+  hooks?.beforeJump?.();
+  clearSave();
+  const u = new URL(location.href);
+  for (const k of ["seed", "at", "z", "speed"]) u.searchParams.delete(k);
+  u.searchParams.set("reset", "");
+  location.href = u.href;
+}
+
+// One pointer drags the map; other buttons and extra fingers are ignored. A click without a drag picks a person.
+let drag = null,
+  following = false;
 canvas.addEventListener("pointerdown", (e) => {
   if (drag || e.button !== 0) return;
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
   if (!drag || e.pointerId !== drag.id) return;
-  const z = ZOOMS[cam.z];
-  cam.x = drag.cx - (e.clientX - drag.x) / z;
-  cam.y = drag.cy - (e.clientY - drag.y) / z;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+  if (!drag.moved) (drag.moved = true), (following = false), (TL.auto = false); // taking the camera off the tour
+  cam.x = drag.cx - (e.clientX - drag.x) / cam.zf;
+  cam.y = drag.cy - (e.clientY - drag.y) / cam.zf;
   clampCam();
 });
-const endDrag = (e) => drag && e.pointerId === drag.id && (drag = null);
+const endDrag = (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (!drag.moved && cam.zf >= FAR_Z) {
+    const v = view();
+    const p = personAt((e.clientX * devicePixelRatio - v.ox) / v.s, (e.clientY * devicePixelRatio - v.oy) / v.s);
+    select(p);
+    following = !!p;
+    updateLedger(selected);
+  }
+  drag = null;
+};
+
 canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
 let wheel = 0;
+function zoomTo(next, mx = 0, my = 0) {
+  next = Math.max(0, Math.min(ZOOMS.length - 1, next));
+  TL.auto = false;
+  cam.z = next;
+  cam.tz = ZOOMS[next];
+  // the whole city: to its middle, fitted to the window as it is now; otherwise keep the point under the
+  // cursor where it is
+  if (next === 0) fitCity(), (cam.tz = ZOOMS[0]), ([cam.x, cam.y] = cityCentre(cam.tz)), (cam.anchor = null), (following = false);
+  else cam.anchor = [mx, my];
+}
 canvas.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
     wheel += e.deltaY;
     if (Math.abs(wheel) < 60) return;
-    const next = Math.max(0, Math.min(ZOOMS.length - 1, cam.z + (wheel < 0 ? 1 : -1)));
+    zoomTo(cam.z + (wheel < 0 ? 1 : -1), e.clientX - innerWidth / 2, e.clientY - innerHeight / 2);
     wheel = 0;
-    if (next === cam.z) return;
-    // keep the point under the cursor fixed
-    const z0 = ZOOMS[cam.z],
-      z1 = ZOOMS[next];
-    const mx = e.clientX - innerWidth / 2,
-      my = e.clientY - innerHeight / 2;
-    cam.x += mx / z0 - mx / z1;
-    cam.y += my / z0 - my / z1;
-    cam.z = next;
-    clampCam();
     if (drag) Object.assign(drag, { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }); // keep a running drag in step with the new zoom
   },
   { passive: false },
 );
 addEventListener("keydown", (e) => {
-  const step = 120 / ZOOMS[cam.z];
+  if (e.target.closest?.("input,textarea,select")) return;
+  const step = 120 / cam.zf;
   const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-  if (d) (cam.x += d[0]), (cam.y += d[1]), clampCam();
-  if (e.key === "+" || e.key === "=") cam.z = Math.min(ZOOMS.length - 1, cam.z + 1);
-  if (e.key === "-") cam.z = Math.max(0, cam.z - 1);
+  if (d) (cam.x += d[0]), (cam.y += d[1]), clampCam(), (TL.auto = false);
+  if (e.key === "+" || e.key === "=") zoomTo(cam.z + 1);
+  if (e.key === "-") zoomTo(cam.z - 1);
+  if (e.key === "Escape") select(null), (following = false);
+  if (e.key === "f" && selected) following = true;
+  if (e.key === "t" || e.key === "T") TL.on ? stopFast() : startFast();
 });
 addEventListener("resize", resize);
+
+// The zoom selector: the whole city, then every level, the current one lit, and a step either way.
+const zoomBar = document.createElement("div");
+zoomBar.id = "zoom";
+const LABEL = ["", "½×", "1×", "1½×", "2×", "3×", "4×", "6×"];
+zoomBar.innerHTML = `<button data-step="-1" title="${T("ui.zoomOut")}">−</button><button data-z="0" title="${T("ui.zoomAllTip")}">${T("ui.zoomAll")}</button>${ZOOMS.slice(1)
+  .map((z, i) => `<button data-z="${i + 1}">${LABEL[i + 1]}</button>`)
+  .join("")}<button data-step="1" title="${T("ui.zoomIn")}">+</button>`;
+zoomBar.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  zoomTo(b.dataset.step ? cam.z + Number(b.dataset.step) : Number(b.dataset.z));
+});
+document.body.append(zoomBar);
+let shownZoom = -1;
+function showZoom() {
+  // the level the view is at (on the time-lapse's tour, whichever is nearest)
+  let z = 0;
+  ZOOMS.forEach((v, i) => Math.abs(Math.log(v / cam.tz)) < Math.abs(Math.log(ZOOMS[z] / cam.tz)) && (z = i));
+  if (shownZoom === z) return;
+  shownZoom = z;
+  if (TL.auto) cam.z = z;
+  for (const b of zoomBar.querySelectorAll("[data-z]")) b.classList.toggle("on", Number(b.dataset.z) === z);
+}
 
 resize();
 clampCam();
 requestAnimationFrame(() =>
   setTimeout(async () => {
     try {
-      await Promise.all([build(), loadSprites()]);
-      initLife();
+      loading(T("ui.load.city"), 0.02);
+      // the saved run, or a new one in May 1765
+      const resume = params.has("reset") ? (clearSave(), null) : loadSave();
+      const sites = makeSites();
+      if (resume) {
+        restoreSites(sites, resume.sites, resume.looks, resume.states, resume.aged);
+        Object.assign(clock, resume.clock);
+      }
+      buildShore();
+      loading(T("ui.load.buildings"), 0.05);
+      await Promise.all([
+        buildCity((f, all) => {
+          loading(T("ui.load.buildings"), 0.05 + f * 0.8);
+          document.querySelector("#ldthin").style.width = `${Math.round(f * 100)}%`;
+          if (all) setTimeout(() => (bar.querySelector(".thin").style.opacity = 0), 600), (overviewDirty = true);
+        }),
+        loadSprites(),
+      ]);
+      setShadowCasters(heights);
+      loading(T("ui.load.people"), 0.9);
+      city = createCity(sites);
+      if (resume) {
+        Object.assign(city, resume.city);
+        if (resume.decree) city.decree = { ...resume.decree, governor: governorFor(resume.decree.year), posted: true };
+      }
+      window.city = city;
+      window.people = people;
+      window.clock = clock;
+      hooks = {
+        onLot: (site) => rebuild(site.ci, !site.b), // (a house being built goes up stage by stage instead)
+        onBuild: (ci) => rebuild(ci),
+        saved: resume?.people,
+        count: 170,
+        onGround: (rect) => staleGround(rect),
+        focus: focusOn,
+        onWork: (s) => finishWork(s),
+        onRenovate: (s) => moveOut(s), // its people move out for the works
+        onMarket: () => marketMoved(),
+        onArcades: () => marketToArcades(),
+        onYard: () => moreShipwrights(),
+        onMonth: () => migrate(),
+      };
+      initLife(city, hooks);
+      for (const b of buildings) if (b.opened && b.state !== "plan") openPlot(b, true); // plots opened before today
+      for (const s of sites) if (s.state === "renovate") scaffold(s);
+      let jumping = false;
+      const keep = () => !jumping && !TL.on && writeSave({ clock, city, people, era });
+      setInterval(keep, 20000);
+      addEventListener("pagehide", keep);
+      hooks.beforeJump = () => (jumping = true);
+      // the works this run has built, and those under way, as they were left
+      for (const k of city.worksDone || []) {
+        const [kind, district, xy] = k.split(":");
+        finishWork(makeWork(kind, district, xy.split(",").map(Number)), true);
+      }
+      for (const [kind, district, x, y, phase, got, work] of resume?.works || []) {
+        const s = startWork(kind, district, [x, y], true);
+        if (s) Object.assign(s, { phase, got, work }), workPhase(s);
+      }
+      // ?market=arcades: the market under the arcades from the start, without waiting for a vote
+      if (new URLSearchParams(location.search).get("market") === "arcades") marketUnderArcades(true);
+      initGovernor(city, people, (d) => {
+        proclaim(d);
+        applyPlan(d);
+        // in Pombal's years the minister sometimes comes out to see for himself
+        if (["oeiras", "pombal"].includes(d.governor?.id) && (d.id === 1 || Math.random() < 0.35)) setTimeout(() => inspection(d), 4000);
+      });
+      initCouncil(city, {
+        people: () => people,
+        focus: focusOn,
+        onSession,
+        ballots,
+        onVoted: voted,
+        onVeto: vetoed,
+        askGovernor: soon,
+        // (a district's houses done up is a campaign, waiting its turn after any under way)
+        build: (w) => (w.kind.startsWith("renew") ? requestCampaign({ kind: "renovate", district: w.district, look: { renewPaint: "paint", renewTiles: "tiles", renewStorey: "storey" }[w.kind] }) : startWork(w.kind, w.district, w.at)),
+        room: () => room(),
+      });
+      initLedger(city, people, {
+        follow: (id) => {
+          const p = id && people.find((q) => q.id === id);
+          select(p || null);
+          following = !!p;
+        },
+        beforeJump: () => hooks.beforeJump(),
+        toArcades: () => marketUnderArcades(false),
+        governorKey: () => retryGovernor(),
+        timelapse: () => (TL.on ? stopFast() : startFast()),
+        newRun,
+        flyTo: (x, y, who) => {
+          [cam.x, cam.y] = toScreen(x, y);
+          if (cam.z < 4) (cam.z = 4), (cam.tz = ZOOMS[4]);
+          TL.auto = false;
+          clampCam();
+          const p = who && people.find((q) => q.id === Number(who));
+          if (p) select(p), (following = true);
+          else following = false;
+        },
+      });
+      document.querySelector("#hint").textContent = T("ui.hint");
+      showTimelapse();
+      // for poking at the scene from the console
+      window.view = (x, y, z = 2) => (([cam.x, cam.y] = toScreen(x, y)), (cam.z = Math.max(0, ZOOMS.indexOf(z))), (cam.zf = cam.tz = ZOOMS[cam.z]), (following = false), (TL.auto = false), clampCam());
+      window.follow = (id) => {
+        select(people.find((q) => q.id === id) || null);
+        following = true;
+      };
+      window.fast = (k = 32) => ((TL.speed = k), startFast());
     } catch (e) {
       status.textContent = `Lisbon could not be built: ${e.message}`;
+      status.hidden = false;
       throw e;
     }
     status.hidden = true;
+    bar.querySelector(".box").remove();
     window.ready = true;
     requestAnimationFrame((t) => ((last = t), frame(t)));
   }),

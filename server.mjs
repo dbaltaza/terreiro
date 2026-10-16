@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { extname, resolve } from "node:path";
+import { governorRoute, keyRoute, statusRoute } from "./governor-api.mjs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const port = Number(process.env.PORT || 4180);
@@ -9,8 +10,12 @@ const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".png": "image/png",
+  ".json": "application/json; charset=utf-8",
 };
 const server = createServer(async (req, res) => {
+  if (req.method === "POST" && req.url === "/api/governor") return governorRoute(req, res);
+  if (req.method === "POST" && req.url === "/api/governor/key") return keyRoute(req, res);
+  if (req.method === "GET" && req.url === "/api/governor/status") return statusRoute(req, res);
   if (!["GET", "HEAD"].includes(req.method)) {
     res.writeHead(405).end();
     return;
@@ -26,7 +31,7 @@ const server = createServer(async (req, res) => {
     );
     if (
       !file.startsWith(root) ||
-      parts.some((part) => part.startsWith(".") || part.includes("\\"))
+      parts.some((part) => part.startsWith(".") || part.includes("\\") || part === "node_modules")
     ) {
       res.writeHead(404).end();
       return;

@@ -1,7 +1,11 @@
-// The map: ground materials, building complexes and their lots. Lisbon, about 1765.
+// The map: ground materials, building complexes and their lots. The Terreiro do Paço and the streets
+// around it in 1765, ten years after the earthquake, drawn by hand: the square with its arcaded wings
+// and the arch begun at the head of the Rua Augusta, the royal shipyard of the Ribeira das Naus to the
+// west, the customs warehouses and the Casa dos Bicos to the east, and the new grid of the Baixa going
+// up to the north, house by house, among ruins and timber cages.
 import { rng, hex } from "./iso.js";
 
-export const R = 4; // ground cells per tile (1 m)
+export const R = 4; // ground cells per tile
 export const W = { x0: 0, x1: 152, y0: -36, y1: 92 };
 export const M = {
   WATER: 0,
@@ -16,6 +20,7 @@ export const M = {
   SITE: 9,
   PIER: 10,
   STEPS: 11,
+  VOID: 12, // (none on this map)
 };
 export const WATER_Z = -8;
 
@@ -28,12 +33,15 @@ export function matAt(x, y) {
     j = Math.floor((y - W.y0) * R);
   return i < 0 || j < 0 || i >= NX || j >= NY ? -1 : mat[j * NX + i];
 }
-
-function paint(m, x0, y0, x1, y1) {
-  for (let j = Math.max(0, (y0 - W.y0) * R); j < Math.min(NY, (y1 - W.y0) * R); j++)
-    for (let i = Math.max(0, (x0 - W.x0) * R); i < Math.min(NX, (x1 - W.x0) * R); i++)
-      mat[j * NX + i] = m;
+// What has changed, and how often: the workers that draw the ground keep a copy of it.
+export const version = { mat: 0, water: 0, shown: 0 };
+export function paint(m, x0, y0, x1, y1) {
+  version.mat++;
+  for (let j = Math.max(0, Math.round((y0 - W.y0) * R)); j < Math.min(NY, Math.round((y1 - W.y0) * R)); j++)
+    for (let i = Math.max(0, Math.round((x0 - W.x0) * R)); i < Math.min(NX, Math.round((x1 - W.x0) * R)); i++) mat[j * NX + i] = m;
 }
+// The river's edge runs along y = 0: the beach and the slipways go down into the water south of it.
+export const shoreY = () => 0;
 
 // Ground height in pixels. Water is a flat surface below the quays.
 export function groundH(x, y) {
@@ -54,31 +62,73 @@ export function groundH(x, y) {
   }
 }
 
-const r = rng(1765);
+const r = rng(1765); // the city of 1765 is the same in every run
 const pick = (a) => a[Math.floor(r() * a.length)];
 
 // Pombaline plaster colours, muted to sit with the Thronglets palette.
-const FACADES = ["#d6ae66", "#e0d0ab", "#d39a83", "#e4ddcb", "#b8bc97", "#a8b7b6", "#dbc08a", "#c98f6e"].map(hex);
+export const FACADES = ["#d6ae66", "#e0d0ab", "#d39a83", "#e4ddcb", "#b8bc97", "#a8b7b6", "#dbc08a", "#c98f6e"].map(hex);
 const OCHRE = hex("#dcae5c");
 const WHITE = hex("#e2dccb");
 const STONE = hex("#cfc6ae");
 
 export const complexes = [];
-export const empties = []; // lots cleared of ruins, waiting to be built
+export const empties = []; // (kept for old callers: cleared plots are buildings in the "plan" state)
+export const buildings = [];
 
-function complex(lots, opts = {}) {
-  const bbox = lots.reduce(
-    (b, l) => [Math.min(b[0], l.x0), Math.min(b[1], l.y0), Math.max(b[2], l.x1), Math.max(b[3], l.y1)],
-    [Infinity, Infinity, -Infinity, -Infinity],
-  );
-  const c = { lots, holes: opts.holes || [], bbox, parts: opts.parts || [bbox] };
-  complexes.push(c);
-  for (const l of lots) paint(M.LOT, l.x0, l.y0, l.x1, l.y1);
-  return c;
-}
+// The parts of the scene by name, for the edicts, the petitions and the news. All of it is on show.
+export const AREAS = [
+  { id: "terreiro", rect: [48, -36, 104, 47], next: [] }, // the square, its wings and the Cais da Pedra
+  { id: "ribeira", rect: [0, -36, 48, 47], next: [] }, // the Ribeira das Naus and the Arsenal behind it
+  { id: "alfandega", rect: [104, -36, 152, 47], next: [] }, // the customs quay, the warehouses, the Casa dos Bicos
+  { id: "baixa", rect: [0, 47, 152, 92], next: [] }, // the new grid north of the square
+];
+export const areaAt = (x, y) => AREAS.find((a) => x >= a.rect[0] && x < a.rect[2] && y >= a.rect[1] && y < a.rect[3]);
+export const zoneOf = (x, y) => (areaAt(x, y)?.id === "baixa" ? "baixa" : areaAt(x, y)?.id === "terreiro" ? "praca" : "other");
+export const opened = new Set(AREAS.map((a) => a.id));
+export const frontier = () => [];
+export const openArea = () => [];
+export const shown = new Uint8Array(NX * NY).fill(1);
+export function showAll() {}
 
 function lot(x0, y0, x1, y1, o) {
   return { x0, y0, x1, y1, eave: 52, slope: 9, cap: 17, roof: "tile", style: "pombal", state: "done", group: 0, ...o };
+}
+// A building of one or more lots, in the complex being laid out.
+function building(lots, o = {}) {
+  const bbox = lots.reduce((b, l) => [Math.min(b[0], l.x0), Math.min(b[1], l.y0), Math.max(b[2], l.x1), Math.max(b[3], l.y1)], [Infinity, Infinity, -Infinity, -Infinity]);
+  const b = {
+    id: buildings.length,
+    ci: complexes.length,
+    lis: [],
+    name: o.name || "",
+    style: lots[0].style,
+    state: lots[0].state,
+    state0: lots[0].state,
+    zone: zoneOf((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2),
+    x: (bbox[0] + bbox[2]) / 2,
+    y: (bbox[1] + bbox[3]) / 2,
+    bbox,
+    from: 1765,
+    levels: Math.round((lots[0].eave - 16) / 12) + 1,
+    landmark: !!o.landmark,
+    shown: true,
+  };
+  buildings.push(b);
+  return b;
+}
+// A complex: its buildings (each a list of lots), sorted for drawing in `parts`.
+function complex(groups, opts = {}) {
+  const lots = [];
+  for (const g of groups) {
+    const b = building(g.lots, g);
+    g.lots.forEach((l, k) => {
+      b.lis.push(lots.length);
+      lots.push({ ...l, b: b.id, group: g.lots.length > 1 ? b.id * 4 + k : b.id });
+    });
+  }
+  const bbox = lots.reduce((b, l) => [Math.min(b[0], l.x0), Math.min(b[1], l.y0), Math.max(b[2], l.x1), Math.max(b[3], l.y1)], [Infinity, Infinity, -Infinity, -Infinity]);
+  complexes.push({ lots, holes: opts.holes || [], bbox, parts: opts.parts || [bbox], shown: true });
+  for (const l of lots) paint(l.state === "plan" ? M.SITE : M.LOT, l.x0, l.y0, l.x1, l.y1);
 }
 
 function cuts(a, b, sizes = [2.5, 3, 3.5, 4]) {
@@ -93,29 +143,24 @@ function cuts(a, b, sizes = [2.5, 3, 3.5, 4]) {
   return out;
 }
 
+// What a house is in 1765: rebuilt, in its timber cage, a ruin, or a plot cleared and waiting.
 const STATE = {
   done: () => "done",
-  mixed: () => (r() < 0.62 ? "done" : r() < 0.6 ? "cage" : "empty"),
-  site: () => (r() < 0.25 ? "cage" : r() < 0.35 ? "ruin" : "empty"),
+  mixed: () => (r() < 0.55 ? "done" : r() < 0.45 ? "cage" : r() < 0.55 ? "ruin" : "plan"),
+  site: () => (r() < 0.3 ? "cage" : r() < 0.55 ? "ruin" : "plan"),
 };
 
-// A Pombaline block: lots around an inner courtyard.
+// A Pombaline block: lots around an inner courtyard. Cleared plots in it are walked into, so a block
+// with plots is sorted lot by lot, not as one box.
 function block(x0, y0, x1, y1, o = {}) {
   const d = 3.5,
     state = STATE[o.state || "done"],
-    out = [],
-    e0 = empties.length;
+    groups = [];
   const add = (a, b, c, e) => {
     const s = state();
-    if (s === "empty") return empties.push([a, b, c, e, r() < 0.5 ? M.SITE : M.GRASS]);
-    out.push(
-      lot(a, b, c, e, {
-        state: s,
-        eave: o.eave || pick([52, 52, 52, 52, 40, 64]),
-        color: o.color || pick(FACADES),
-        style: o.style || "pombal",
-      }),
-    );
+    groups.push({
+      lots: [lot(a, b, c, e, { state: s, eave: o.eave || pick([52, 52, 52, 52, 40, 64]), color: o.color || pick(FACADES), style: o.style || "pombal" })],
+    });
   };
   if (x1 - x0 >= 2 * d + 1.5 && y1 - y0 >= 2 * d + 1.5) {
     for (const [a, b] of cuts(x0, x1)) add(a, y1 - d, b, y1);
@@ -125,9 +170,8 @@ function block(x0, y0, x1, y1, o = {}) {
   } else if (x1 - x0 > y1 - y0) for (const [a, b] of cuts(x0, x1)) add(a, y0, b, y1);
   else for (const [a, b] of cuts(y0, y1)) add(x0, a, x1, b);
   paint(M.LOT, x0, y0, x1, y1);
-  for (const [a, b, c, e, m] of empties) if (a >= x0 && c <= x1 && b >= y0 && e <= y1) paint(m, a, b, c, e);
-  // People can walk into a cleared lot, so such a block is sorted lot by lot, not as one box.
-  if (out.length) complex(out, { parts: empties.length > e0 ? out.map((l) => [l.x0, l.y0, l.x1, l.y1]) : [[x0, y0, x1, y1]] });
+  const plots = groups.some((g) => g.lots[0].state === "plan");
+  complex(groups, { parts: plots ? groups.map((g) => [g.lots[0].x0, g.lots[0].y0, g.lots[0].x1, g.lots[0].y1]) : undefined });
 }
 
 // ---- Ground ----
@@ -135,9 +179,11 @@ paint(M.WATER, W.x0, W.y0, W.x1, 0);
 // Ribeira das Naus: the royal shipyard and its beach.
 paint(M.YARD, 0, 0, 47, 20);
 paint(M.BEACH, 0, -4, 44, 0);
-for (const x of [9, 21, 33]) paint(M.SLIP, x, -4, x + 4, 14);
+export const SLIPS = [9, 21, 33]; // the slipways running down into the river
+for (const x of SLIPS) paint(M.SLIP, x, -4, x + 4, 14);
 paint(M.QUAY, 44, 0, 152, 3.5);
-paint(M.SQUARE, 59, 3.5, 93, 36);
+export const PRACA = [59, 3.5, 93, 36];
+paint(M.SQUARE, ...PRACA);
 paint(M.STEPS, 72.5, -3, 79.5, 0); // Cais da Pedra
 paint(M.STEPS, 121, -3, 124, 0);
 paint(M.PIER, 112, -14, 114.5, 0);
@@ -145,11 +191,13 @@ paint(M.PIER, 112, -14, 114.5, 0);
 // ---- Terreiro do Paço: the arcaded wings around the square ----
 {
   const wing = { style: "praca", color: OCHRE, eave: 48 };
-  const lots = [];
-  for (const [a, b] of cuts(12.5, 45, [6, 7, 8])) lots.push(lot(50, a, 59, b, wing));
-  lots.push(lot(59, 36, 63.5, 45, wing), lot(66, 36, 75, 45, wing), lot(78, 36, 86.5, 45, wing), lot(89, 36, 93, 45, wing));
-  for (const [a, b] of cuts(12.5, 45, [6, 7, 8])) lots.push(lot(93, a, 102, b, { ...wing, state: b <= 25 ? "cage" : "done" }));
-  complex(lots, {
+  const groups = [];
+  // the west wing is the Paço, the King's ministries; the north wing stands either side of the arch;
+  // of the east wing only the north end is finished, the rest is still in its timber cage
+  for (const [a, b] of cuts(12.5, 45, [6, 7, 8])) groups.push({ name: "Paço da Ribeira", lots: [lot(50, a, 59, b, wing)] });
+  for (const [x0, x1] of [[59, 63.5], [66, 75], [78, 86.5], [89, 93]]) groups.push({ lots: [lot(x0, 36, x1, 45, wing)] });
+  for (const [a, b] of cuts(12.5, 45, [6, 7, 8])) groups.push({ lots: [lot(93, a, 102, b, { ...wing, state: b <= 25 ? "cage" : "done" })] });
+  complex(groups, {
     holes: [
       [53.5, 16, 55.5, 41.5],
       [55.5, 39.5, 62, 41.5],
@@ -169,14 +217,14 @@ paint(M.PIER, 112, -14, 114.5, 0);
   });
   // The two towers on the river front, with steep slate roofs.
   const tower = { ...wing, eave: 64, slope: 13, cap: 46, roof: "slate" };
-  complex([lot(50, 4, 59, 12.5, tower)]);
-  complex([lot(93, 4, 102, 12.5, { ...tower, state: "cage" })]);
+  complex([{ name: "Torreão do Paço", lots: [lot(50, 4, 59, 12.5, tower)] }]);
+  complex([{ name: "Torreão Oriental", lots: [lot(93, 4, 102, 12.5, { ...tower, state: "cage" })] }]);
 }
 
 // The Arco da Rua Augusta, begun but far from finished: a wide facade standing on the square in front of
-// the head of Rua Augusta. People walk under it, so it is sorted in four pieces: each pier,
-// the timber centering at its south face, and the vault.
-complex([lot(74, 35, 79, 36, { style: "arch", state: "building", color: STONE, eave: 70, cap: 0 })], {
+// the head of Rua Augusta. People walk under it, so it is sorted in four pieces: each pier, the timber
+// centering at its south face, and the vault.
+complex([{ name: "Arco do Triunfo da Rua Augusta", landmark: true, lots: [lot(74, 35, 79, 36, { style: "arch", state: "building", color: STONE, eave: 70, cap: 0, slope: 0, ab: [74, 35, 79, 36] })] }], {
   parts: [
     [74, 35, 75.5, 36],
     [75.5, 35, 77.5, 35.2],
@@ -184,8 +232,13 @@ complex([lot(74, 35, 79, 36, { style: "arch", state: "building", color: STONE, e
     [77.5, 35, 79, 36],
   ],
 });
-paint(M.STREET, 75.5, 35, 77.5, 36);
-for (const x of [75.75, 77.25]) paint(M.LOT, x, 35, x + 0.25, 35.5); // footings of the two centering posts
+// The street runs on through the arch's opening.
+function archOpening(b) {
+  if (b.style !== "arch") return;
+  paint(M.STREET, 75.5, 35, 77.5, 36);
+  if (b.state !== "done") for (const x of [75.75, 77.25]) paint(M.LOT, x, 35, x + 0.25, 35.5); // footings of the two centering posts
+}
+archOpening(buildings[buildings.length - 1]);
 
 // ---- Baixa: the new grid north of the square ----
 const cols = [[0, 11], [13, 24], [26, 37], [39, 47], [50, 63.5], [66, 75], [78, 86.5], [89, 102], [105, 116], [118, 129], [131, 142], [144, 150]];
@@ -197,26 +250,48 @@ for (const [y0, y1] of rows)
     block(x0, y0, x1, y1, { state: near ? "done" : pick(["done", "mixed", "mixed", "site"]) }); // most of the Baixa was still being built
   }
 
-// A rebuilt parish church with two bell towers.
+// The parish church of São Julião, rebuilt, with two bell towers.
 complex([
-  lot(79, 66, 85.5, 76, { style: "church", color: WHITE, eave: 56, slope: 10, cap: 22, group: 0 }),
-  lot(79, 63.5, 81.5, 66, { style: "church", color: WHITE, eave: 80, slope: 16, cap: 30, group: 1, roof: "slate" }),
-  lot(83, 63.5, 85.5, 66, { style: "church", color: WHITE, eave: 80, slope: 16, cap: 30, group: 2, roof: "slate" }),
+  {
+    name: "Igreja de São Julião",
+    landmark: true,
+    lots: [
+      lot(79, 66, 85.5, 76, { style: "church", color: WHITE, eave: 56, slope: 10, cap: 22 }),
+      lot(79, 63.5, 81.5, 66, { style: "church", color: WHITE, eave: 80, slope: 16, cap: 30, roof: "slate" }),
+      lot(83, 63.5, 85.5, 66, { style: "church", color: WHITE, eave: 80, slope: 16, cap: 30, roof: "slate" }),
+    ],
+  },
 ]);
 paint(M.LOT, 78, 63.5, 86.5, 77);
+paint(M.SQUARE, 81.5, 63.5, 83, 66); // the porch between the towers
 
 // ---- West: the Arsenal behind the shipyard ----
 for (const [y0, y1] of [[22.5, 33], [35.5, 45]])
   for (const [x0, x1] of [[0, 11], [13, 24], [26, 37], [39, 47]])
     block(x0, y0, x1, y1, { color: pick([WHITE, WHITE, STONE, FACADES[1]]), eave: pick([40, 52]) });
 // Open sheds where the timber is cut.
-for (const [x0, x1] of [[1, 8], [14.5, 20], [26.5, 32], [38.5, 46]])
-  complex([lot(x0, 15, x1, 19.5, { style: "shed", color: hex("#9a7a58"), eave: 20, slope: 8, cap: 14 })]);
+for (const [x0, x1] of [[1, 8], [14.5, 20], [26.5, 32], [38.5, 46]]) complex([{ name: "Telheiro do Arsenal", lots: [lot(x0, 15, x1, 19.5, { style: "shed", color: hex("#9a7a58"), eave: 20, slope: 8, cap: 14 })] }]);
 
 // ---- East: customs warehouses, Casa dos Bicos and the Alfândega blocks ----
-for (const [x0, x1] of [[105, 116], [118, 129], [144, 150]])
-  complex([lot(x0, 4.5, x1, 11, { style: "warehouse", color: pick([STONE, WHITE, FACADES[0]]), eave: 32, slope: 8 })]);
-complex([lot(131, 5, 142, 10.5, { style: "bicos", color: hex("#d9d2bf"), eave: 34, slope: 9 })]);
+for (const [x0, x1] of [[105, 116], [118, 129], [144, 150]]) complex([{ name: "Armazém da Alfândega", lots: [lot(x0, 4.5, x1, 11, { style: "warehouse", color: pick([STONE, WHITE, FACADES[0]]), eave: 32, slope: 8 })] }]);
+complex([{ name: "Casa dos Bicos", landmark: true, lots: [lot(131, 5, 142, 10.5, { style: "bicos", color: hex("#d9d2bf"), eave: 34, slope: 9 })] }]);
 for (const [y0, y1] of [[13.5, 28], [30.5, 45]])
-  for (const [x0, x1] of [[105, 116], [118, 129], [131, 142], [144, 150]])
-    block(x0, y0, x1, y1, { state: pick(["done", "mixed", "mixed", "site"]) });
+  for (const [x0, x1] of [[105, 116], [118, 129], [131, 142], [144, 150]]) block(x0, y0, x1, y1, { state: pick(["done", "mixed", "mixed", "site"]) });
+
+export function buildingLots(b) {
+  return b.lis.map((li) => complexes[b.ci].lots[li]);
+}
+// A building changes state: its lots, and the ground under them.
+export function setBuilding(b, state) {
+  b.state = state;
+  for (const l of buildingLots(b)) {
+    l.state = state;
+    paint(state === "plan" ? M.SITE : M.LOT, l.x0, l.y0, l.x1, l.y1);
+  }
+  archOpening(b);
+}
+export const findBuilding = (re) => buildings.find((b) => re.test(b.name));
+
+// The ground at (x, y), and whether it is water.
+export const groundAt = matAt;
+export const waterAt = (x, y) => matAt(x, y) === M.WATER;
