@@ -34,7 +34,7 @@ async function openGovernorKey() {
         <p class="muted">${T("ui.gov.about")}</p>
         <label>${T("ui.gov.provider")} <select name="provider"><option value="openai">OpenAI</option><option value="anthropic">Claude (Anthropic)</option></select></label>
         <label>${T("ui.gov.key")} <input name="key" type="password" autocomplete="off" placeholder="sk-…"></label>
-        <label class="model">${T("ui.gov.model")} <input name="model" placeholder="gpt-4o"></label>
+        <label class="model">${T("ui.gov.model")} <input name="model" placeholder="gpt-4.1-mini"></label>
         <label class="check"><input name="remember" type="checkbox"> ${T("ui.gov.remember")}</label>
         <p class="state muted"></p>
         <p class="buttons"><button type="button" class="ghost cancel">${T("ui.gov.close")}</button> <button type="submit">${T("ui.gov.save")}</button></p>

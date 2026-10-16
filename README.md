@@ -32,7 +32,7 @@ the page; tick *Remember it on this computer* to keep it in a `.env` file beside
 it). Or start the server with the key in the environment:
 
 ```sh
-OPENAI_API_KEY=sk-... npm start            # OpenAI (OPENAI_MODEL, default gpt-4o)
+OPENAI_API_KEY=sk-... npm start            # OpenAI (OPENAI_MODEL, default gpt-4.1-mini)
 npm install && ANTHROPIC_API_KEY=sk-ant-... npm start   # Claude (GOVERNOR_MODEL, default claude-opus-5-5)
 ```
 

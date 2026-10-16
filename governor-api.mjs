@@ -15,7 +15,7 @@ if (existsSync(ENV))
     if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
   }
 let provider = process.env.GOVERNOR_PROVIDER || (process.env.OPENAI_API_KEY && !process.env.ANTHROPIC_API_KEY ? "openai" : "anthropic");
-const OPENAI_MODEL = () => process.env.OPENAI_MODEL || "gpt-4o";
+const OPENAI_MODEL = () => process.env.OPENAI_MODEL || "gpt-4.1-mini"; // quick enough to keep up with a run at 8×
 const RES = ["grain", "fish", "wine", "oil", "cloth", "timber", "stone", "lime", "iron", "tiles"];
 // the parts of the scene: the square, the shipyard and Arsenal, the customs quay, the Baixa
 const DISTRICTS = ["terreiro", "ribeira", "alfandega", "baixa"];
