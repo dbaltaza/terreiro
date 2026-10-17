@@ -15,7 +15,7 @@ export function initEvents(c, h) {
   city = c;
   hooks = h;
   city.fires ||= [];
-  city.nextEvent ??= DAY * (0.3 + r() * 0.15); // the first on the first afternoon
+  city.nextEvent ??= clock.t + DAY * (0.3 + r() * 0.15); // the first on the first afternoon (or, a save from before it was kept, a while after it is opened)
 }
 
 export function stepEvents(dt) {

@@ -51,11 +51,11 @@ scene allows before it is applied; a refused or invalid reply falls back to the 
 | `Space`, 1× to 8× | pause and speed |
 | *Fast forward* | the same run at 16×, 32× or 64×, with the camera going wherever something happens |
 | *New run* | the city of May 1765 again, with a new seed |
-| *seed N* | copy a link that replays this run (`?seed=N`) |
+| *seed N* | copy a link that starts this run again (`?seed=N`): the same city, people and chances |
 | ★ and mood | the city's prestige (ships launched, works finished; fires and thefts take from it) and how its people feel |
 | `PT` / `EN` | Portuguese or English |
 
-The run is saved in the browser every 20 seconds. `?reset` starts a new run, `?seed=42` replays a given
+The run is saved in the browser every 20 seconds. `?reset` starts a new run, `?seed=42` starts a given
 seed, `?speed=4` sets the speed, `?lang=pt` the language and `?market=arcades` puts the market under the
 arcades from the start. `npm test` runs the tests.
 

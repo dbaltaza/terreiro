@@ -177,8 +177,9 @@ In the first ten years they voted for most of the one-off works; after that the 
 worn districts to the vote, and the fashion of the years shows: fresh paint until 1790, tiled fronts
 after.
 
-Proposals and votes follow from the seed and from what has happened in the run, so without a language
-model `?seed=N` replays the same city. (These five were run before the last fixes to how people walk
+Proposals and votes follow from the seed and from what has happened in the run. In the browser the
+simulation is stepped by the frame, so two runs of one seed start the same and drift apart within a
+minute or so; only stepped at a fixed rate, as here, does a seed replay its city. (These five were run before the last fixes to how people walk
 round each other and out of fenced-off corners; the same seeds now grow somewhat different cities.)
 
 ## How it looks
@@ -220,7 +221,7 @@ and went back to the starter's one place and one era to spend the time on minds 
   else. The houses wear faster than they are done up: by 1815 about 280 of them show their years in
   every run. Population settles at the scene's limit of 250.
 - **The rules-governor is formulaic;** a language model answers what actually happened far better, but
-  its replies vary, so a seed replays a run only without it.
+  its replies vary, so a seed replays a run (stepped at a fixed rate) only without it.
 
 ## Checking it
 

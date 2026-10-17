@@ -1473,9 +1473,11 @@ function bestFood(p) {
 function weigh(p) {
   const opts = [];
   cited = [];
-  const add = (key, u, label, why, run, keys = []) => {
+  // (`at`: what the work is on, a ship, a site or a hull, so the same work is known again once its
+  // stage, and so its label, has moved on)
+  const add = (key, u, label, why, run, keys = [], at = null) => {
     const k = [...new Set([...takeCited(), ...keys])];
-    if (u > 0.01) opts.push({ key, u: Math.round(u * 100) / 100, label, why: why.filter(Boolean), run, keys: k });
+    if (u > 0.01) opts.push({ key, u: Math.round(u * 100) / 100, label, why: why.filter(Boolean), run, keys: k, at });
   };
   const t = p.traits,
     h = hour();
@@ -1495,7 +1497,7 @@ function weigh(p) {
       const short = E.FOOD.some((g) => city.stock[g] < 20);
       const river = p.riverFear > clock.t; // since the wave, the quay frightens them
       add("work", (0.35 + 0.45 * t.diligence) * fit + (food && short ? 0.3 : 0) + (food && p.hunger > 0.6 ? 0.3 : 0) - (river ? 0.3 : 0), T("goal.unload", { ship: k.name }),
-        [said(p, "ship:" + b.id, "shipIn", "shipHeard", { ship: k.name, berth: T("berth." + b.id) }), food && short && T("mind.marketShort"), food && p.hunger > 0.6 && T("mind.bite"), river && T("mind.riverFear")], (p) => unload(p, b));
+        [said(p, "ship:" + b.id, "shipIn", "shipHeard", { ship: k.name, berth: T("berth." + b.id) }), food && short && T("mind.marketShort"), food && p.hunger > 0.6 && T("mind.bite"), river && T("mind.riverFear")], (p) => unload(p, b), [], b);
     } else if (p.kind === "galego" && FOUNTAINS.some(onShow)) add("work", (0.2 + 0.25 * t.diligence) * fit, T("goal.water"), [T("mind.noShip")], (p) => carryWater(p));
     else add("work", 0.12 + 0.1 * t.diligence, T("goal.waitShip"), [T("mind.noShip")], (p) => waitOnQuay(p));
   }
@@ -1506,11 +1508,11 @@ function weigh(p) {
       const first = c.prio && s.district === c.prio && T("mind.edictFirst", { district: districtName(s.district) });
       const king = s.job && T("mind.kingsWork");
       const district = districtName(s.district);
-      if (E.ready(s)) add("work", (0.4 + 0.45 * t.diligence) * fit + (first ? 0.12 : 0) + (king ? 0.08 : 0), T("goal.build", { district, phase: T("phase." + E.phaseOf(s).name) }), [T("mind.siteReady", { district, phase: T("phase." + E.phaseOf(s).name) }), first || king], (p) => buildAt(p, s, c.prio));
+      if (E.ready(s)) add("work", (0.4 + 0.45 * t.diligence) * fit + (first ? 0.12 : 0) + (king ? 0.08 : 0), T("goal.build", { district, phase: T("phase." + E.phaseOf(s).name) }), [T("mind.siteReady", { district, phase: T("phase." + E.phaseOf(s).name) }), first || king], (p) => buildAt(p, s, c.prio), [], s);
       else {
         const m = E.missing(s);
         const g = Object.keys(m).filter((g) => p.know["yard:" + g]?.v !== false).sort((a, b) => m[b] - m[a])[0];
-        if (g) add("work", (0.35 + 0.4 * t.diligence) * fit + (first ? 0.12 : 0), T("goal.fetch", { res: resName(g), district }), [T("mind.siteNeeds", { res: resName(g), district }), said(p, "yard:" + g, "yardSaw", "yardHeard", { res: resName(g) }) || T("mind.yardHope", { res: resName(g) }), first], (p) => buildAt(p, s, c.prio));
+        if (g) add("work", (0.35 + 0.4 * t.diligence) * fit + (first ? 0.12 : 0), T("goal.fetch", { res: resName(g), district }), [T("mind.siteNeeds", { res: resName(g), district }), said(p, "yard:" + g, "yardSaw", "yardHeard", { res: resName(g) }) || T("mind.yardHope", { res: resName(g) }), first], (p) => buildAt(p, s, c.prio), [], s);
         else {
           const g0 = Object.keys(m)[0];
           add("work", 0.12 + 0.1 * t.diligence, T("goal.waitGoods", { res: resName(g0) }), [said(p, "yard:" + g0, "yardOutSaw", "yardOutHeard", { res: resName(g0) })], (p) => waitForGoods(p, g0));
@@ -1520,7 +1522,7 @@ function weigh(p) {
   }
   if (p.role === "shipwright" && h <= 18.5) {
     const hull = (hooks.hulls || []).filter((q) => q.stage >= 0 && q.stage <= 2 && !q.launchAt).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
-    if (hull) add("work", (0.4 + 0.45 * t.diligence) * fit, T("goal.shipwork", { stage: T("hull." + hull.stage) }), [T("mind.hullStage", { stage: T("hull." + hull.stage), pct: pct(hull.work / (hooks.hullWork || 90)) })], (p) => shipwork(p, hull));
+    if (hull) add("work", (0.4 + 0.45 * t.diligence) * fit, T("goal.shipwork", { stage: T("hull." + hull.stage) }), [T("mind.hullStage", { stage: T("hull." + hull.stage), pct: pct(hull.work / (hooks.hullWork || 90)) })], (p) => shipwork(p, hull), [], hull);
   }
   if (p.role === "varina") {
     if (p.fish > 0) add("work", 0.5 + 0.35 * t.diligence, T("goal.sell"), [T("mind.basket")], (p) => cryFish(p));
@@ -1656,7 +1658,7 @@ function deliberate(p) {
   opts.sort((a, b) => b.s - a.s);
   const best = opts[0];
   p.mind = { t: clock.t, opts: opts.slice(0, 4).map(({ key, u, label, why, keys }) => ({ key, u, label, why, keys })) };
-  p.goal = { key: best.key, label: best.label, u: best.u };
+  p.goal = { key: best.key, label: best.label, u: best.u, at: best.at };
   p.rethinkT = 4 + r() * 3;
   if (best.key !== "work") p.berth = null;
   best.run(p);
@@ -1667,10 +1669,12 @@ function rethink(p) {
   p.rethink = false;
   p.rethinkT = 4 + r() * 3;
   const opts = weigh(p);
-  const now = opts.find((o) => o.label === p.goal.label)?.u ?? 0;
+  // the plan in hand, as it stands now (the same work on the same ship, site or hull, whatever its stage)
+  const same = (o) => o.label === p.goal.label || (o.at && o.at === p.goal.at && o.key === p.goal.key);
+  const now = opts.find(same)?.u ?? 0;
   const best = opts.sort((a, b) => b.u - a.u)[0];
   // a clear gain, and not twice in half an hour: people do not dither
-  if (!best || best.label === p.goal.label || best.u < now + 0.25 || (p.changedT != null && clock.t < p.changedT + 30)) return;
+  if (!best || same(best) || best.u < now + 0.25 || (p.changedT != null && clock.t < p.changedT + 30)) return;
   p.changedT = clock.t;
   // giving up a real plan is a change of mind, remembered and shown; leaving off a stroll is not
   const real = !IDLE_GOALS.has(p.goal.key);
@@ -1681,7 +1685,7 @@ function rethink(p) {
   p.waitedAt = null;
   if (real) bubble(p, ICON.ASK, 1.5);
   p.mind = { t: clock.t, opts: opts.slice(0, 4).map(({ key, u, label, why, keys }) => ({ key, u, label, why, keys })), changed: real }; // (leaving off a stroll is no change of mind)
-  p.goal = { key: best.key, label: best.label, u: best.u };
+  p.goal = { key: best.key, label: best.label, u: best.u, at: best.at };
   best.run(p);
 }
 

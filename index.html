@@ -855,11 +855,12 @@
         justify-content: center;
         margin-top: 8px;
       }
-      /* above the zoom selector when there is no room beside it */
-      @media (max-width: 1400px) {
-        #tl {
-          bottom: 84px;
-        }
+      /* above the zoom selector and the hint (which run 700px into the screen in Portuguese) */
+      #tl {
+        bottom: 84px;
+      }
+      #tl .ctl {
+        flex-wrap: wrap;
       }
       /* the zoom selector, bottom left above the hint */
       #zoom {
@@ -943,7 +944,7 @@
       /* the inspector sits above the zoom bar, never under it, and scrolls thinly */
       #who {
         bottom: 84px;
-        max-height: calc(100vh - 84px - 72px);
+        max-height: calc(100vh - 84px - 72px - 26px); /* (its padding and border come on top) */
         z-index: 5;
         scrollbar-width: thin;
       }
@@ -1005,6 +1006,15 @@
           left: calc((376px + 100vw - 436px) / 2);
           /* (on a narrow screen, a little over the ledger's edge rather than a column one word wide) */
           width: max(320px, min(560px, calc(100vw - 376px - 436px - 16px)));
+        }
+        /* and so is the fast-forward panel, which would otherwise sit under the person's panel */
+        body:has(#who:not([hidden])) #tl {
+          left: calc((376px + 100vw - 16px) / 2);
+          width: min(560px, calc(100vw - 376px - 16px - 16px));
+        }
+        body:has(#who:not([hidden])):has(#ledger:not([hidden])) #tl {
+          left: calc((376px + 100vw - 436px) / 2);
+          width: max(360px, min(560px, calc(100vw - 376px - 436px - 16px)));
         }
       }
       #zoom .pick { margin-left: 8px; }
