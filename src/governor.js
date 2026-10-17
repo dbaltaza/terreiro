@@ -67,6 +67,12 @@ export async function issue() {
   let d = null;
   try {
     if (Date.now() < offlineUntil) throw new Error(status.error || "offline");
+    // no key on the server: the rules decide, without asking (and without an error in the console)
+    const ready = await fetch("/api/governor/status").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (ready?.ready && !ready.ready[ready.provider === "openai" ? "openai" : "anthropic"]) {
+      offlineUntil = Date.now() + 5 * 60e3;
+      throw new Error("no key set; the governor follows his rules");
+    }
     askedAt = Date.now();
     const res = await fetch("/api/governor", {
       method: "POST",
