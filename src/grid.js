@@ -19,6 +19,7 @@ export const walkState = { v: 0 };
 // cells closed only because nothing on show led to them: a district opening next door may reach them again
 const cut = new Uint8Array(walk.length);
 export function openWalk(x0, y0, x1, y1) {
+  walkState.v++;
   for (let n = 0; n < walk.length; n++) if (cut[n]) (walk[n] = 1), (cut[n] = 0);
   // every cell touching the rectangle (its edges need not fall on a cell's)
   const i0 = Math.max(0, Math.floor((x0 - W.x0) * N) - 1),
@@ -139,20 +140,35 @@ function popHeap(h) {
   return top;
 }
 
-// Close off walkable pockets that cannot be reached from the square.
-export function keepReachable() {
-  walkState.v++;
-  // from the open ground of the square (several points, in case one is fenced off by works)
-  const seenR = new Uint8Array(walk.length),
-    q = [[76, 26], [69, 30], [84, 24], [66, 10], [86, 30], [64, 20]].map(([x, y]) => cellAt(x, y)).filter((c) => walk[c]);
-  for (const c of q) seenR[c] = 1;
+// The cells that can be walked to from the open ground of the square (several points, in case one is
+// fenced off by works).
+function flood(into) {
+  into.fill(0);
+  const q = [[76, 26], [69, 30], [84, 24], [66, 10], [86, 30], [64, 20]].map(([x, y]) => cellAt(x, y)).filter((c) => walk[c]);
+  for (const c of q) into[c] = 1;
   for (let h = 0; h < q.length; h++) {
     const n = q[h],
       x = n % GX;
     for (const m of [x > 0 ? n - 1 : -1, x < GX - 1 ? n + 1 : -1, n - GX, n + GX])
-      if (m >= 0 && m < walk.length && walk[m] && !seenR[m]) (seenR[m] = 1), q.push(m);
+      if (m >= 0 && m < walk.length && walk[m] && !into[m]) (into[m] = 1), q.push(m);
   }
+  return into;
+}
+// Close off walkable pockets that cannot be reached from the square.
+export function keepReachable() {
+  walkState.v++;
+  const seenR = flood(new Uint8Array(walk.length));
   for (let n = 0; n < walk.length; n++) if (!seenR[n] && walk[n]) (walk[n] = 0), (cut[n] = 1);
+}
+// Whether a cell can be walked to from the square as the city stands now: a lot fenced off, a statue or
+// a fountain put up where someone stood, can leave them on a cell nobody can walk out of. Worked out
+// again only when the walk has changed.
+const reach = new Uint8Array(walk.length);
+let reachV = -1;
+export function reachable(c) {
+  if (c < 0 || c >= walk.length) return false;
+  if (reachV !== walkState.v) flood(reach), (reachV = walkState.v);
+  return reach[c] === 1;
 }
 
 // Cells someone is heading for or standing on. A cell is free only if a figure standing there
@@ -171,8 +187,9 @@ export function free(c, loose = false) {
   return true;
 }
 
-// The free walkable cell nearest to (x, y), searched ring by ring.
-export function nearestFree(x, y, maxR = 8, loose = false) {
+// The free walkable cell nearest to (x, y), searched ring by ring (`reached`: one that can be walked to
+// from the square).
+export function nearestFree(x, y, maxR = 8, loose = false, reached = false) {
   const c0 = cellAt(x, y);
   if (c0 < 0) return -1;
   const cx = c0 % GX,
@@ -187,7 +204,7 @@ export function nearestFree(x, y, maxR = 8, loose = false) {
           yy = cy + dy;
         if (xx < 0 || yy < 0 || xx >= GX || yy >= GY) continue;
         const m = yy * GX + xx;
-        if (!free(m, loose)) continue;
+        if (!free(m, loose) || (reached && !reachable(m))) continue;
         const d = dx * dx + dy * dy;
         if (d < bd) (bd = d), (best = m);
       }

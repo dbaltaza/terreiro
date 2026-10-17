@@ -110,6 +110,12 @@ test("with an OpenAI key set from the page, the edict is asked of OpenAI in the 
     return r;
   };
   const before = { k: process.env.OPENAI_API_KEY, m: process.env.OPENAI_MODEL };
+  // a key with a line of its own in it is not a key (it would add that line to .env)
+  const bad = res(),
+    model = process.env.GOVERNOR_MODEL;
+  await api.keyRoute(req({ provider: "openai", key: "sk-test\nGOVERNOR_MODEL=x", remember: false }), bad);
+  assert.equal(bad.code, 400);
+  assert.equal(process.env.GOVERNOR_MODEL, model);
   const set = res();
   await api.keyRoute(req({ provider: "openai", key: "sk-test-not-real", model: "gpt-4o", remember: false }), set);
   assert.equal(set.code, 200);

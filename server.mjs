@@ -12,7 +12,19 @@ const types = {
   ".png": "image/png",
   ".json": "application/json; charset=utf-8",
 };
+// The governor's routes answer the page alone: not another site open in the same browser (a form or a
+// script there could otherwise post to them, spending the key or changing it), nor a name made to point
+// at this machine. JSON from the page's own origin only; a cross-site JSON post needs a preflight this
+// server never grants.
+const LOCAL = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
+function fromPage(req) {
+  if (!LOCAL.has(req.headers.host)) return false;
+  const origin = req.headers.origin;
+  if (origin && !LOCAL.has(origin.replace(/^https?:\/\//, ""))) return false;
+  return req.method === "GET" || /^application\/json\b/.test(req.headers["content-type"] || "");
+}
 const server = createServer(async (req, res) => {
+  if (req.url.startsWith("/api/") && !fromPage(req)) return void res.writeHead(403).end();
   if (req.method === "POST" && req.url === "/api/governor") return governorRoute(req, res);
   if (req.method === "POST" && req.url === "/api/governor/key") return keyRoute(req, res);
   if (req.method === "GET" && req.url === "/api/governor/status") return statusRoute(req, res);

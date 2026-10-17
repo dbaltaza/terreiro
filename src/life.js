@@ -7,7 +7,7 @@ import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
 import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree } from "./solids.js";
-import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits } from "./agents.js";
+import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim } from "./time.js";
 import { seeded } from "./run.js";
@@ -381,10 +381,7 @@ export function openPlot(b, quiet = false) {
     blockRect(l.x0, l.y0, l.x1 - 0.25, l.y1 - 0.25);
     for (const p of people) {
       if (p.inside || p.x < l.x0 - 0.3 || p.x > l.x1 + 0.3 || p.y < l.y0 - 0.3 || p.y > l.y1 + 0.3) continue;
-      const c = nearestWalk(p.x, p.y, 8);
-      if (c >= 0) [p.x, p.y] = cellXY(c);
-      p.path = null;
-      p.task = null;
+      stepAside(p);
     }
   }
   if (!quiet) hooksRef?.onLot?.({ ci: b.ci });
@@ -1020,11 +1017,18 @@ function fenceOff(x0, y0, x1, y1) {
   blockRect(x0, y0, x1 - 0.25, y1 - 0.25);
   for (const p of people) {
     if (p.inside || p.x < x0 - 0.3 || p.x > x1 + 0.3 || p.y < y0 - 0.3 || p.y > y1 + 0.3) continue;
+    stepAside(p);
+  }
+}
+// Someone standing where walkers are now kept off steps out, to open ground that leads somewhere (not
+// into a corner the new fence has just shut in), and thinks again about where they were going.
+function stepAside(p) {
+  if (!stepOut(p)) {
     const c = nearestWalk(p.x, p.y, 8);
     if (c >= 0) [p.x, p.y] = cellXY(c);
-    p.path = null;
-    p.task = null;
   }
+  p.path = null;
+  p.task = null;
 }
 export function finishWork(s, quiet = false) {
   unscaffold(s);

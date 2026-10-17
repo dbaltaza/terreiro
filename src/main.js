@@ -929,6 +929,7 @@ requestAnimationFrame(() =>
       if (resume) {
         restoreSites(sites, resume.sites, resume.looks, resume.states, resume.aged);
         Object.assign(clock, resume.clock);
+        if ([1, 2, 4, 8].includes(speed)) clock.speed = speed; // (?speed= over the speed it was saved at)
       }
       buildShore();
       loading(T("ui.load.buildings"), 0.05);

@@ -8,7 +8,7 @@
 // as the walk goes on: when a belief changes, the plan can change.
 import { toScreen, rng, hash } from "./iso.js";
 import { M, matAt } from "./world.js";
-import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walkState } from "./grid.js";
+import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walkState, reachable } from "./grid.js";
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
 import { T, workName, res as resName, stallName, districtName, nameFor, gist } from "./text.js";
@@ -111,7 +111,7 @@ function look(p) {
   // a soldier hears a cry of thief and drops what he was doing
   if (p.role === "guard" && !p.inside && !p.chasing && (city.thefts || []).some((t) => !t.guard && clock.t - t.t < 30 && Math.hypot(t.x - p.x, t.y - p.y) < 28)) {
     drop(p);
-    p.act = null;
+    interrupt(p);
     answerTheft(p);
   }
   for (const f of city.fires || []) if (Math.abs(f.x - p.x) < 16 && Math.abs(f.y - p.y) < 16 && learn(p, "fire:" + f.bid, true) && !p.inside) bubble(p, ICON.ALERT, 2);
@@ -275,12 +275,31 @@ function go(p, x, y, key, vars, arrive, o = {}) {
 }
 // Stay put for t seconds; tick(p, dt) runs meanwhile and may end the stay by returning false.
 function stay(p, t, key, vars, o = {}) {
+  interrupt(p);
   if (key) why(p, key, vars);
   p.act = { t, tick: o.tick, end: o.end, face: o.face, icon: o.icon, kind: o.kind || key, anim: o.anim };
   if (o.icon !== undefined) bubble(p, o.icon, Math.min(t, o.iconT ?? t));
 }
 function bubble(p, icon, t = 2.5) {
   p.bubble = { icon, t };
+}
+// Whatever they were doing is broken off: the stay ends without its reward, and lets go of what it held
+// (a place at a building site, a soldier's post at a fire).
+function interrupt(p) {
+  const a = p.act;
+  p.act = null;
+  a?.cancel?.(p);
+}
+// Somewhere nobody can walk out of (a lot fenced off round them, a statue or a fountain put up where they
+// stood): they step out to the nearest open ground that leads somewhere.
+export function stepOut(p) {
+  const c = nearestFree(p.x, p.y, 12, true, true);
+  if (c < 0) return false;
+  taken.delete(p.cell);
+  taken.add((p.cell = c));
+  [p.x, p.y] = cellXY(c);
+  p.path = null;
+  return true;
 }
 function drop(p) {
   // give up the current plan and free the cell it was heading for
@@ -506,7 +525,7 @@ function quarrel(p, s) {
   if (!q) return;
   for (const [a, b] of [[p, q], [q, p]]) {
     relate(a, b, -2, "quarrel");
-    a.act = null;
+    interrupt(a);
     a.anger *= 0.6;
     a.calmUntil = clock.t + 45;
     a.sour = { stall: s.id, until: clock.t + DAY * 0.5 };
@@ -788,11 +807,7 @@ function fetchGoods(p, s, g) {
 // Two builders carry a beam: the helper drops what he was doing and walks at the other end.
 function beam(p, q, s, carry) {
   drop(q);
-  if (q.act) {
-    const a = q.act;
-    q.act = null;
-    a.cancel?.(q);
-  }
+  interrupt(q);
   q.carry = { res: "timber", n: 0, next: () => {} };
   why(q, "helpBeam", { who: p.name });
   q.follow = p;
@@ -818,6 +833,7 @@ function waitForGoods(p, g) {
     const ruin = city.sites.filter((s) => !s.done && s.b?.shown !== false && s.state === "ruin" && E.phaseOf(s).name === "clear" && doorsOf(s).length).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
     if (ruin) {
       why(p, "giveUp", { res: resName(g) });
+      p.site = ruin;
       return go(p, ...siteDoor(ruin, p), "work", { district: districtName(ruin.district), phase: T("phase.clear") }, (p) => workAt(p, ruin), { loose: true, near: 3 });
     }
     return stroll(p);
@@ -921,7 +937,7 @@ function answerFight(p) {
       for (const q of [f.a, f.b]) {
         q.anger *= 0.2;
         relate(q, p, -1, "guard");
-        if (q.act?.kind === "quarrel" || q.act?.kind === "queue") (q.act = null), goHome(q, true);
+        if (q.act?.kind === "quarrel" || q.act?.kind === "queue") interrupt(q), goHome(q, true);
       }
       city.unrest = Math.max(0, city.unrest - 0.05);
       f.done = true;
@@ -1078,7 +1094,7 @@ export function inspection(decree) {
     go(p, s[0], s[1], "inspect", { place: T("insp." + s[2]) }, (p) => {
       stay(p, 6, null, null, { icon: ICON.SCROLL, iconT: 2 });
       // builders idling in sight of the minister find something to do
-      for (const q of around(p, 7)) if (q.role === "builder" && q.act?.kind === "idle") (q.act = null), bubble(q, ICON.HAMMER, 1.5);
+      for (const q of around(p, 7)) if (q.role === "builder" && q.act?.kind === "idle") interrupt(q), bubble(q, ICON.HAMMER, 1.5);
     }, { loose: true, near: 4 });
   };
 }
@@ -1088,18 +1104,14 @@ export function nudge(list) {
   for (const p of list) {
     if (p.carry || p.follow || p.role === "crier" || p.role === "marques") continue;
     bubble(p, ICON.ALERT, 1);
-    if (p.act && p.act.kind !== "work") {
-      const a = p.act;
-      p.act = null;
-      a.cancel?.(p);
-    }
+    if (p.act && p.act.kind !== "work") interrupt(p);
     if (!p.task) stroll(p);
   }
 }
 
 // ---- spawning ----
 function spawnAt(kind, x, y, o = {}) {
-  const c = nearestFree(x, y, 6);
+  const c = nearestFree(x, y, 6, false, true);
   if (c < 0) return null;
   return makePerson(kind, c, o);
 }
@@ -1112,7 +1124,8 @@ function makePerson(kind, cell, o = {}) {
     kind,
     role: o.role || ROLE[kind] || "resident",
     name: nameFor(kind, r),
-    born: Math.floor(year()) - (o.young ? 16 + Math.floor(r() * 10) : kind === "crier" ? 30 : 16 + Math.floor(r() * 44)),
+    // (an elder is old, newcomer or not: sixty to eighty)
+    born: Math.floor(year()) - (kind === "elder" ? 60 + Math.floor(r() * 20) : o.young ? 16 + Math.floor(r() * 10) : kind === "crier" ? 30 : 16 + Math.floor(r() * 44)),
     look: (seed % 24) * 7919 + 13,
     x: cx,
     y: cy,
@@ -1178,20 +1191,20 @@ function findHomes() {
 }
 // The shipyard grows: a few more of the labourers are taken on as shipwrights.
 export function moreShipwrights(n = 3) {
-  for (const p of people.filter((q) => q.kind === "labourer" && q.role === "builder" && !q.inside && !q.carry).slice(0, n)) (p.role = "shipwright"), (p.act = null), drop(p);
+  for (const p of people.filter((q) => q.kind === "labourer" && q.role === "builder" && !q.inside && !q.carry).slice(0, n)) (p.role = "shipwright"), (p.site = null), interrupt(p), drop(p);
 }
 // The market moves under the arcade: the stallholders take their goods to their arches, and those waiting
 // at the old stalls go and find where it has gone.
 export function marketToArcades() {
   for (const p of people) {
     if (p.inside) continue;
-    if (p.role === "seller" || (p.act?.kind === "queue" && String(p.waitedAt).startsWith("stall-"))) (p.act = null), drop(p), (p.waitedAt = null);
+    if (p.role === "seller" || (p.act?.kind === "queue" && String(p.waitedAt).startsWith("stall-"))) interrupt(p), drop(p), (p.waitedAt = null);
     for (const s of STALLS) if (p.know["stall:" + s.id] && dist(p, { x: 76, y: 34 }) < 14) learn(p, "stall:" + s.id, p.know["stall:" + s.id].v); // the news goes round the square
   }
 }
 // The market moves indoors in 1882: the stallholders of the Ribeira Velha go back to being townsfolk.
 export function marketMoved() {
-  for (const p of people) if (p.role === "seller") (p.role = "resident"), (p.act = null), (p.task = null);
+  for (const p of people) if (p.role === "seller") (p.role = "resident"), interrupt(p), drop(p);
 }
 
 export function initPeople(c, h, count = 420, saved = null) {
@@ -1229,7 +1242,7 @@ export function initPeople(c, h, count = 420, saved = null) {
 // The same people as last time, where they were, with what they remembered.
 function restorePeople(saved) {
   for (const s of saved) {
-    const c = nearestFree(s.x, s.y, 6);
+    const c = nearestFree(s.x, s.y, 6, false, true);
     if (c < 0) continue;
     const p = makePerson(s.kind, c, { role: s.role });
     Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, hist: s.hist || [], rel: new Map(s.rel || []) });
@@ -1252,8 +1265,8 @@ function turnover(dt) {
     const kind = p.role === "seller" ? p.kind : pickKind(r, fashionOf(y));
     // the young one takes the home over; if its door can no longer be reached, another home
     let home = p.home,
-      c = home ? nearestFree(...home, 4) : -1;
-    if (c < 0 && homes.length) (home = pick(homes)), (c = nearestFree(...home, 4));
+      c = home ? nearestFree(...home, 4, false, true) : -1;
+    if (c < 0 && homes.length) (home = pick(homes)), (c = nearestFree(...home, 4, false, true));
     const was = p.inside;
     remove(p);
     if (c < 0) continue;
@@ -1301,7 +1314,7 @@ export function migrate() {
   lean = hungry > 0.3 || city.unrest > 0.6 ? lean + 1 : 0;
   if (lean >= 2 && here.length > people0 * 0.75) {
     const go = here.filter((p) => p.role === "resident" && !p.inside && r() < 0.05).slice(0, 2);
-    for (const p of go) (p.role = "leaving"), (p.leaveTo = [77.5, -2]), (p.act = null), drop(p), remember(p, T("told.emigrate"));
+    for (const p of go) (p.role = "leaving"), (p.leaveTo = [77.5, -2]), interrupt(p), drop(p), remember(p, T("told.emigrate"));
     if (go.length) E.note(city, "sailed", T("ev.emigrate", { n: go.length }), { at: [77.5, -2] });
   } else if (free > 0 && hungry < 0.2 && city.unrest < 0.45 && (city.prestige || 0) > 20) {
     const n = Math.min(free, 1 + Math.floor(r() * 3));
@@ -1638,7 +1651,7 @@ function rethink(p) {
   if (real) remember(p, T("mind.changed", { now: best.label, was: p.goal.label, because: best.why[0] || "" }));
   city.counts[real ? "changed" : "drifted"] = (city.counts[real ? "changed" : "drifted"] || 0) + 1;
   drop(p);
-  if (p.act) (p.act.cancel?.(p), (p.act = null));
+  interrupt(p);
   p.waitedAt = null;
   if (real) bubble(p, ICON.ASK, 1.5);
   p.mind = { t: clock.t, opts: opts.slice(0, 4).map(({ key, u, label, why, keys }) => ({ key, u, label, why, keys })), changed: true };
@@ -1795,7 +1808,7 @@ function bolt(p) {
   if (p.follow || p.inside || ["crier", "marques", "preacher", "leaving"].includes(p.role)) return;
   const was = p.goal;
   drop(p);
-  if (p.act) (p.act.cancel?.(p), (p.act = null));
+  interrupt(p);
   p.waitedAt = null;
   p.rethink = false;
   deliberate(p);
@@ -1817,7 +1830,7 @@ export function hurtAt(s) {
   p.wasHurt = true;
   city.hurtCount = (city.hurtCount || 0) + 1;
   drop(p);
-  if (p.act) (p.act.cancel?.(p), (p.act = null));
+  interrupt(p);
   commit(p, "hurt");
   stay(p, 5, "hurt", {}, { icon: ICON.ALERT, kind: "hurt" });
   remember(p, T("told.hurt", { district: districtName(s.district) }));
@@ -1837,7 +1850,7 @@ function takeToChurch(p, q) {
     if (!injured(q) || q.inside) return;
     const church = careDoor();
     drop(q);
-    if (q.act) q.act = null;
+    interrupt(q);
     commit(q, "ledToChurch", { who: p.name });
     go(q, church[0] + 0.8, church[1] - 0.8, "ledToChurch", { who: p.name }, (q) => (heal(q), stay(q, 30, "tended", {}, { icon: ICON.CROSS, iconT: 3, kind: "rest" })), { near: 3 });
     go(p, church[0] - 0.8, church[1] - 0.8, "helpFriend", { who: q.name }, (p) => stay(p, 5, null, null, { face: [q.x, q.y], kind: "idle" }), { near: 3 });
@@ -1856,7 +1869,7 @@ function fightFire(p, f) {
   const s = city.sites.find((q) => q.bid === f.bid);
   const at = s ? siteDoor(s, p) : [f.x, f.y];
   // the nearest water: a fountain, or the river from the quay
-  const water = [...FOUNTAINS.map(([x, y]) => [x + 1.2, y - 1.2]), landing(Math.min(150, Math.max(46, at[0])), -3)].reduce((a, b) => (Math.hypot(a[0] - at[0], a[1] - at[1]) < Math.hypot(b[0] - at[0], b[1] - at[1]) ? a : b));
+  const water = [...FOUNTAINS.filter(onShow).map(([x, y]) => [x + 1.2, y - 1.2]), landing(Math.min(150, Math.max(46, at[0])), -3)].reduce((a, b) => (Math.hypot(a[0] - at[0], a[1] - at[1]) < Math.hypot(b[0] - at[0], b[1] - at[1]) ? a : b));
   const burning = () => city.fires.includes(f);
   go(p, ...water, "fetchWater", { district: districtName(f.district) }, (p) =>
     stay(p, 1.5, null, null, {
@@ -1927,7 +1940,7 @@ export function removePreacher(id, how) {
   if (!p) return;
   p.role = "leaving";
   drop(p);
-  p.act = null;
+  interrupt(p);
   for (const q of people) {
     if (!q.know.preacher || q === p) continue;
     if (how === "silenced") {
@@ -2033,7 +2046,7 @@ function arrest(p, q) {
   p.chasing = false;
   q.jailed = clock.t + DAY * 0.5;
   drop(q);
-  if (q.act) q.act = null;
+  interrupt(q);
   commit(q, "arrested", { who: p.name });
   relate(q, p, -1.5, "arrest");
   remember(q, T("told.arrested", { who: p.name }));
@@ -2253,7 +2266,7 @@ export function moveOut(s) {
     if (p.inside || p.carry || !NEIGHBOURS.has(p.role)) continue;
     // out and about: back to the house for their things, then to where they will sleep
     drop(p);
-    p.act = null;
+    interrupt(p);
     commit(p, "packUp");
     go(p, ...p.displaced.home, "packUp", {}, (p) =>
       stay(p, 2.5, null, null, {
@@ -2285,7 +2298,7 @@ function moveBack(s) {
     if (host) relate(p, host, 0.5, "tookIn"), remember(host, T("told.guestLeft", { who: p.name }));
     if (p.inside || p.carry || !NEIGHBOURS.has(p.role) || isNight()) continue;
     drop(p);
-    p.act = null;
+    interrupt(p);
     commit(p, "goBack", { look: T("look." + look) });
     go(p, ...p.home, "goBack", { look: T("look." + look) }, (p) => stay(p, 4, null, null, { icon: ICON.HEART, iconT: 2, face: [s.x, s.y], kind: "idle" }), { near: 4 });
   }
@@ -2317,7 +2330,7 @@ function annoyed(p, s) {
   p.dustT = clock.t + DAY * 0.5;
   p.anger = Math.min(1, p.anger + 0.12);
   drop(p);
-  p.act = null;
+  interrupt(p);
   const district = districtName(s.district);
   commit(p, "complain", { district });
   if (r() < 0.15 + 0.6 * p.traits.pride)
@@ -2448,7 +2461,7 @@ export function stepPeople(dt) {
     if (p.inside) {
       // out of the house again in the morning, a few at a time
       if (!isNight() && hour() < 19 && r() < dt * 0.3) {
-        const c = nearestFree(p.x, p.y, 3);
+        const c = nearestFree(p.x, p.y, 3, false, true);
         if (c >= 0) {
           p.inside = false;
           p.cell = c;
@@ -2513,7 +2526,7 @@ function talk(p, q) {
   for (const [a, b] of [[p, q], [q, p]]) {
     drop(a);
     const prev = a.act;
-    a.act = null;
+    interrupt(a);
     stay(a, 3.5, "talk", { who: b.name }, {
       icon: ICON.TALK,
       iconT: 2.5,
@@ -2619,13 +2632,15 @@ function step(p, dt) {
     budget--;
     p.needPath = false;
     const t = p.task;
-    const to = nearestFree(t.x, t.y, t.near, t.loose);
+    const to = nearestFree(t.x, t.y, t.near, t.loose, true);
     taken.delete(p.cell);
     p.path = to < 0 ? null : path(cellAt(p.x, p.y), to);
     if (!p.path) {
       taken.add(p.cell);
       p.task = null;
       p.thinkT = 1 + r() * 2;
+      // no way from where they stand: out to open ground first, then to wherever they were going
+      if (!reachable(cellAt(p.x, p.y))) stepOut(p);
       return;
     }
     taken.add((p.cell = to));
@@ -2683,15 +2698,24 @@ function moveAlong(p, dt) {
     }
   }
   p.moving = true;
-  // step aside from anyone closer than half a tile
+  // step aside from anyone closer than half a tile: to the side, never back the way they came (pushed
+  // back harder than they walk, someone coming up behind a person standing in the way would stand there
+  // for good)
+  const dd = Math.hypot(dx, dy) || 1,
+    fx = dx / dd,
+    fy = dy / dd;
   for (const q of around(p, 0.5)) {
     if (q === p || q.follow === p || p.follow === q) continue;
     const ox = p.x - q.x,
       oy = p.y - q.y,
       o = Math.hypot(ox, oy);
     if (o < 1e-6) continue;
-    const nx = p.x + (ox / o) * (0.5 - o) * dt * 2,
-      ny = p.y + (oy / o) * (0.5 - o) * dt * 2;
+    let px = (ox / o) * (0.5 - o) * dt * 2,
+      py = (oy / o) * (0.5 - o) * dt * 2;
+    const back = px * fx + py * fy;
+    if (back < 0) (px -= back * fx), (py -= back * fy);
+    const nx = p.x + px,
+      ny = p.y + py;
     if (walk[cellAt(nx, ny)]) (p.walked += Math.hypot(nx - p.x, ny - p.y)), (p.x = nx), (p.y = ny);
   }
   // which way they face: along the path a cell ahead (not the small sideways offset of each step), and

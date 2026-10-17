@@ -72,6 +72,8 @@ export async function issue() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ summary: sum, governor: gov.id, lang: LANG, medium }),
+      // (a reply that never comes must not hold up every edict after it: the rules decide this one)
+      signal: AbortSignal.timeout(45e3),
     });
     if (res.ok) {
       const j = await res.json();
@@ -151,7 +153,10 @@ export function rulePlan(sum, d) {
   // a fright or a thief: soldiers too, and bread for the frightened poor
   if (sum.fear > 0.3 || sum.thefts) (d.guard = true), (d.alms = d.alms || sum.fear > 0.3);
   // the council proposes most of the works now; the governor orders one of his own only now and then
-  if (!sum.worksUnderWay.length && sum.worksPossible.length && rand() < 0.12) d.works = pick(sum.worksPossible.filter((w) => !w.kind.startsWith("fate")) || sum.worksPossible);
+  if (!sum.worksUnderWay.length && sum.worksPossible.length && rand() < 0.12) {
+    const own = sum.worksPossible.filter((w) => !w.kind.startsWith("fate"));
+    d.works = pick(own.length ? own : sum.worksPossible);
+  }
   if (!sum.campaign) {
     const asked = Object.entries(sum.petitions).filter(([k, v]) => sum.districts[k] && (v.renovate || 0) >= 2).sort((a, b) => b[1].renovate - a[1].renovate)[0];
     const ruined = Object.entries(sum.districts).filter(([, v]) => v.ruins >= 6).sort((a, b) => b[1].ruins - a[1].ruins)[0];

@@ -136,7 +136,10 @@ export async function keyRoute(req, res) {
   }
   const name = { openai: "OPENAI_API_KEY", anthropic: "ANTHROPIC_API_KEY" }[b?.provider];
   if (!name) return sendJSON(res, 400, { error: "unknown provider" });
-  if (typeof b.key === "string" && b.key.trim()) process.env[name] = b.key.trim();
+  // (a key is one word of printable characters: nothing that could add a line of its own to .env)
+  const key = typeof b.key === "string" ? b.key.trim() : "";
+  if (key && !/^[\x21-\x7e]{8,400}$/.test(key)) return sendJSON(res, 400, { error: "not a key" });
+  if (key) process.env[name] = key;
   if (b.provider === "openai" && typeof b.model === "string" && /^[\w.:-]{2,60}$/.test(b.model)) process.env.OPENAI_MODEL = b.model;
   provider = b.provider;
   client = null;
@@ -191,7 +194,7 @@ export async function governorRoute(req, res) {
     return send(400, { error: "not JSON" });
   }
   const persona = PERSONAS[body?.governor];
-  if (!persona || typeof body.summary !== "object") return send(400, { error: "unknown governor or no summary" });
+  if (!persona || !body.summary || typeof body.summary !== "object") return send(400, { error: "unknown governor or no summary" });
   const lang = body.lang === "pt" ? "European Portuguese of the period" : "English (with Portuguese names and titles kept)";
 
   if (provider === "openai") {

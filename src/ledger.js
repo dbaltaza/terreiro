@@ -152,14 +152,17 @@ const bar = (v, max, cls = "") => `<span class="bar ${cls}"><i style="width:${Ma
 function whyChain(p) {
   const o = p.mind?.opts?.[0];
   if (!o?.keys?.length) return "";
-  const at = (t) => hhmm((((t / DAY) * 24 + 6.5) % 24 + 24) % 24);
+  // (what they knew when the scene opened was seen before it: before daybreak)
+  const at = (t) => (t < 0 ? T("ui.why.early") : T("ui.why.at", { t: hhmm((((t / DAY) * 24 + 6.5) % 24 + 24) % 24) }));
   const who = (name, id) => (id != null ? `<a data-person="${id}">${esc(name)}</a>` : esc(name));
   const rows = o.keys
     .map((k) => {
       const b = p.know[k];
       if (!b) return "";
       const steps = b.chain ? b.chain.map((c) => (c.saw !== undefined ? T("ui.why.sawBy", { who: who(c.saw, c.id), t: at(c.t) }) : T("ui.why.told", { who: who(c.who, c.id), t: at(c.t) }))) : [T("ui.why.saw", { t: at(b.t) })];
-      return `<li><b>${esc(newsLine(k, b.v) || T("ui.why.news"))}</b><small>${steps.join(" ← ")}</small></li>`;
+      // the belief as the Knows list puts it: the stall and whether it has goods, the yard and its timber
+      const [what, val] = belief(k, b);
+      return `<li><b>${esc(val === null ? what : `${what}: ${val}`)}</b><small>${steps.join(" ← ")}</small></li>`;
     })
     .join("");
   return `<h3>${T("ui.why.title")}</h3><p class="because">${esc(o.label)}</p><ul class="chain">${rows}</ul>`;

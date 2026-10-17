@@ -285,3 +285,28 @@ test("at the council each person leans their own way, and a friend can talk them
   city.council = null;
   devout.ballot = curious.ballot = null;
 });
+
+test("someone shut in where they stood steps out to open ground that leads to the square", async () => {
+  const { blockRect, rewalk, reachable, cellAt: at, walk: open } = await import("../src/grid.js");
+  const { stepOut } = await import("../src/agents.js");
+  const p = calm(residents[40]);
+  Object.assign(p, { inside: false, x: 76.25, y: 22.25 });
+  // a fence put up round them on the open square: their own cell and everything about it closed
+  blockRect(74.5, 20.5, 78, 24);
+  assert.ok(!reachable(at(p.x, p.y)), "nobody can walk out of where they stand");
+  assert.ok(stepOut(p));
+  const c = at(p.x, p.y);
+  assert.ok(open[c] && reachable(c), "out on ground that leads somewhere");
+  rewalk(74.5, 20.5, 78, 24);
+});
+
+test("whatever breaks off someone's work lets go of their place at the site", async () => {
+  const { moreShipwrights } = await import("../src/agents.js");
+  const p = people.find((q) => q.kind === "labourer" && q.role === "builder");
+  const s = { workers: 1, done: false };
+  Object.assign(p, { inside: false, carry: null, site: s, act: { t: 10, kind: "work", cancel: () => s.workers-- } });
+  moreShipwrights(people.length); // taken on at the Arsenal in the middle of it
+  assert.equal(p.role, "shipwright");
+  assert.equal(s.workers, 0, "the site no longer counts him");
+  assert.equal(p.site, null);
+});
