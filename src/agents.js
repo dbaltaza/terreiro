@@ -1591,8 +1591,11 @@ function weigh(p) {
     const rumour = p.know.rumour && (cite("rumour"), p.know.rumour.from ? T("mind.rumourHeard", { who: p.know.rumour.from }) : T("mind.rumourOwn"));
     // by the river while the ground still shakes, getting away outweighs anything else
     const panic = !open && shaking();
-    // and once inland, they stay there until it is over
-    add("fear", fearOf(p) * 1.1 + (panic ? 1 : open ? (shaking() ? 0.6 : -0.3) : 0), T(open ? "goal.stayOpen" : "goal.flee"), [T("mind.afraid", { n: pct(fearOf(p)) }), panic && T("mind.shaking"), rumour], (p) => flee(p));
+    // and once inland, they stay there until it is over; still badly shaken once it is, they keep to the
+    // open crossings a while longer, and by the river they will not stay, whatever the work
+    const shaken = !panic && fearOf(p) > 0.45;
+    const pull = panic ? 1 : open ? (shaking() ? 0.6 : fearOf(p) > 0.55 ? 0.1 : -0.3) : shaken ? 0.9 * (fearOf(p) - 0.45) : 0;
+    add("fear", fearOf(p) * 1.1 + pull, T(open ? "goal.stayOpen" : "goal.flee"), [T("mind.afraid", { n: pct(fearOf(p)) }), panic && T("mind.shaking"), !open && shaken && T("mind.stillShaken"), rumour], (p) => flee(p));
     if (t.piety > 0.55) add("pray", fearOf(p) * t.piety, T("goal.pray"), [T("mind.afraid", { n: pct(fearOf(p)) }), T("mind.devotion")], (p) => pray(p));
   }
   // a fire they know of: fetch water, keep away, or (a soldier) take charge
@@ -1821,7 +1824,7 @@ export function feelQuake(strong) {
     bubble(p, ICON.ALERT, 2.5);
     if (p.fear > 0.8 && r() < 0.25) learn(p, "rumour", "quake");
     if (p.y < INLAND) bolt(p);
-    else p.rethink = true;
+    else (p.rethink = true), (p.changedT = null); // (a tremor overrides the half hour's grace against dithering)
   }
 }
 // By the river when the ground shakes nobody finishes what they were doing first: they put it down and
@@ -1835,7 +1838,7 @@ function bolt(p) {
   p.waitedAt = null;
   p.rethink = false;
   deliberate(p);
-  if (p.whyKey === "flee" && aloud() < 0.15) say(p, city.wave && !city.wave.hit ? "wave" : "run", {}, true, aloud() * 0.8);
+  if (p.whyKey === "flee" && aloud() < 0.3) say(p, city.wave && !city.wave.hit ? "wave" : "run" + ["", "2", "3", "4"][Math.floor(aloud() * 4)], {}, true, aloud() * 0.8);
   if (was && p.goal.key !== was.key && !IDLE_GOALS.has(was.key)) {
     remember(p, T("mind.changed", { now: p.goal.label, was: was.label, because: p.mind.opts[0]?.why[0] || "" }));
     p.mind.changed = true;
@@ -2501,7 +2504,7 @@ export function stepPeople(dt) {
     anger += p.anger;
     if (p.act?.kind === "queue" || p.act?.kind === "quarrel") city.queue++;
     if (p.act?.kind === "noMat") city.idleNow++;
-    if ((p.seeT -= dt) <= 0) (p.seeT = 0.5), look(p), meet(p);
+    if ((p.seeT -= dt) <= 0) (p.seeT = 0.5), look(p), meet(p), mutter(p);
     step(p, dt);
   }
   city.hungry = hungry;
@@ -2514,6 +2517,18 @@ export function stepPeople(dt) {
   const mood = awake ? Math.max(0, (anger / awake) * 3 + (hungry / awake) * 0.6 + Math.min(0.4, city.queue / 40) - city.pride * 0.4) : 0;
   city.unrest += (Math.min(1, mood) - city.unrest) * Math.min(1, dt * 0.05);
   city.fights = city.fights.filter((f) => !f.done && clock.t - f.t < 40);
+}
+
+// The badly frightened mutter to themselves: a prayer, or what they fear. (For the watcher only: no more
+// than one in a second and a half across the scene, in real time, so a fright is heard but not a din.)
+let mutterAt = 0;
+function mutter(p) {
+  if (fearOf(p) < 0.5 || p.inside || p.act?.kind === "talk" || ["crier", "marques", "preacher"].includes(p.role)) return;
+  const now = performance.now() / 1000;
+  if (now < mutterAt + 1.5 || (p.say && p.say.until > now - 5) || aloud() > 0.08) return;
+  mutterAt = now;
+  const lines = p.traits.piety > 0.6 ? ["alone", "alone3", "alone2"] : ["alone2", "alone4", "alone5", ...(p.y < INLAND ? ["alone6"] : [])];
+  say(p, lines[Math.floor(aloud() * lines.length)]);
 }
 
 // Conversations: two people at leisure who meet stop to talk, and the news passes between them.
@@ -2576,7 +2591,10 @@ function smallTalk(p, q) {
   const s = session(),
     mine = s && opinion(p, s)[0];
   // one of the ways of saying it
-  const way = (key, n) => key + ["", "2", "3"][Math.floor(aloud() * n)];
+  const way = (key, n) => {
+    const k = Math.floor(aloud() * n);
+    return key + (k ? k + 1 : "");
+  };
   const trade = { porter: "porter", builder: "builder", friar: "friar", guard: "guard", sailor: "sailor", shipwright: "shipwright", water: "galego" }[p.role];
   const kindTalk = { fisherman: "fisherman", elder: "elder", beggar: "beggar", nun: "nun", maid: "maid", gentleman: "gentleman", lady: "lady", galego: "galego" }[p.kind] || trade;
   const friend = [...p.rel.entries()].find(([id, o]) => o.n > 1 && id !== q.id),
@@ -2585,7 +2603,7 @@ function smallTalk(p, q) {
   const dear = ["grain", "fish"].find((g) => (city.price[g] || 1) > 1.4);
   const h = hour();
   const said = [
-    [fearOf(p) > 0.3, way("afraid", 3)],
+    [fearOf(p) > 0.3, way("afraid", 6)],
     [p.hunger > 0.5, way("hungry", 3)],
     [p.anger > 0.3, way("angry", 3)],
     [mine, way("leaning", 2), { what: mine && workName(mine.o) }],
@@ -2608,6 +2626,9 @@ function smallTalk(p, q) {
   const greeting = said[1] === "morning" || said[1] === "evening";
   const feel = q.rel.get(p.id)?.n || 0;
   if (greeting) say(q, said[1], {}, false, 1.2);
+  // a fright told: the frightened share it, the steady talk them down
+  else if (said[1].startsWith("afraid") && fearOf(q) > 0.4) say(q, way("afraidToo", 2), {}, false, 1.5);
+  else if (said[1].startsWith("afraid") && q.traits.patience > 0.5 && feel > -0.5) say(q, way("calm", 2), {}, false, 1.5);
   else if (feel < -0.5) say(q, "hmph", {}, false, 1.4);
   else if (feel > 0.5 || aloud() < 0.3) say(q, q.traits.piety > 0.6 ? way("godWilling", 2) : way("agree", 3), {}, false, 1.6);
 }

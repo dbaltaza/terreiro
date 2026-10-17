@@ -93,11 +93,14 @@ word loses its weight across the square.
 *Manuel Teixeira, a hungry porter, came to the bread stall because Frei Tomás said it had bread; it has
 none, and he says so aloud. **Follow someone interesting** found him; the reason heads his panel.*
 
-**A tremor.** Everyone by the river runs inland, as in 1755, porters with their sacks, builders from their
-posts, and they stay inland until the ground is still. Work in hand may come down and hurt a builder; a
-friend carries him to the friars. Rumours of a worse one frighten others, as far as their teller is
-trusted. A great tremor sends the river over the steps and the quay: those on it are soaked or hurt,
-and for days the porters are slow to go back to the ships. Those it caught vote for an embankment.
+**A tremor.** Everyone by the river runs inland, as in 1755, porters with their sacks, builders from
+their posts, crying to each other to leave it and run, and they stay inland until the ground is still.
+Those still badly shaken keep to the open crossings a while longer and will not go back to the quay,
+whatever the work; they mutter prayers, tell each other their fright, and the steady talk them down. Work
+in hand may come down and hurt a builder; a friend carries him to the friars. Rumours of a worse one
+frighten others, as far as their teller is trusted. A great tremor sends the river over the steps and the
+quay: those on it are soaked or hurt, and for days the porters are slow to go back to the ships. Those it
+caught vote for an embankment.
 
 **A fire** in a timber cage: some fetch buckets from the fountains and the river, some keep away, a soldier
 calls for more. Enough water beats it back; too little and the cage burns to a ruin. Those who fought it
