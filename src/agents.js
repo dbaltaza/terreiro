@@ -2864,7 +2864,7 @@ export function interesting() {
       o = fresh && p.mind.opts?.[0];
     let s = 0,
       w = "";
-    if (p.misledT > clock.t - 60) (s = 10), (w = "misled");
+    if (p.misledT > clock.t - 60) (s = 14), (w = "misled"); // (the rarest, and always first)
     else if (fresh && p.mind.changed) (s = 8), (w = "changed");
     else if (o?.keys?.some((k) => p.know[k]?.from)) (s = 5 + Math.max(...o.keys.map((k) => p.know[k]?.chain?.length || 0))), (w = "heard");
     else if (CAUGHT_UP.has(p.whyKey)) (s = 4), (w = "event");
