@@ -14,7 +14,7 @@ the Count of Oeiras (a language model, or his own rules), sanctions or vetoes. E
 five run for fifty years became five different cities.
 
 See [WRITEUP.md](WRITEUP.md) for how the people think, what happens between them, and where it breaks.
-The recording is [`docs/demo.webm`](docs/demo.webm) (under two minutes).
+The recording is [`docs/demo.mp4`](docs/demo.mp4) (under two minutes).
 
 ![The scene](docs/img/scene.png)
 
