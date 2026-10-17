@@ -434,7 +434,7 @@ function inspector(p) {
   const html = `<button class="close" title="Esc">×</button>
     <canvas class="portrait" width="48" height="72"></canvas>
     <h2>${esc(p.name)}</h2>
-    <p class="role">${T("role." + (["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller" ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""} · ${T("ui.age")} ${ageOf(p)}</p>
+    <p class="role">${T("role." + ((["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller") || (p.kind === "lady" && p.role === "resident") ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""} · ${T("ui.age")} ${ageOf(p)}</p>
     <p class="doing">${esc(p.why || "…")}</p>
     <div class="needs"><span>${T("ui.hunger")} ${bar(p.hunger, 1, p.hunger > 0.8 ? "bad" : p.hunger > 0.55 ? "warn" : "")}</span><span>${T("ui.energy")} ${bar(p.energy ?? 1, 1, p.energy < 0.3 ? "bad" : p.energy < 0.55 ? "warn" : "")}</span><span>${T("ui.company")} ${bar(1 - (p.lonely ?? 0), 1, p.lonely > 0.7 ? "warn" : "")}</span><span>${T("ui.temper")} ${bar(p.anger, 1, p.anger > 0.55 ? "bad" : "")}</span>${p.fear > 0.05 ? `<span>${T("ui.fear")} ${bar(p.fear, 1, p.fear > 0.5 ? "bad" : "warn")}</span>` : ""}${p.proud > 0.05 ? `<span>${T("ui.proud")} ${bar(p.proud, 1, "")}</span>` : ""}</div>
     ${mind ? `<h3>${T("ui.weighing")} <small>${ago(p.mind.t)}</small></h3><ul class="mind">${mind}</ul>` : ""}

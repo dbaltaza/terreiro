@@ -981,6 +981,16 @@
           max-height: 30vh;
         }
       }
+      /* a screen too narrow for the bar beside the open ledger: the ledger starts below the bar, and the
+         bar keeps to one line instead of leaving its last buttons alone on a second */
+      @media (min-width: 761px) and (max-width: 1560px) {
+        #ledger {
+          top: 62px;
+        }
+        body:has(#ledger:not([hidden])) #bar {
+          max-width: calc(100vw - 32px);
+        }
+      }
       #who .because { margin: 2px 0 4px; font-style: italic; color: var(--ink); }
       #who ul.chain li small { display: block; color: var(--dim); }
       #who ul.chain a { color: var(--ochre); cursor: pointer; text-decoration: underline dotted; }
