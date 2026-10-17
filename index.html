@@ -1003,7 +1003,8 @@
         }
         body:has(#who:not([hidden])):has(#ledger:not([hidden])) #toasts {
           left: calc((376px + 100vw - 436px) / 2);
-          width: min(560px, calc(100vw - 376px - 436px - 16px));
+          /* (on a narrow screen, a little over the ledger's edge rather than a column one word wide) */
+          width: max(320px, min(560px, calc(100vw - 376px - 436px - 16px)));
         }
       }
       #zoom .pick { margin-left: 8px; }

@@ -55,9 +55,9 @@ mind, acting on what they were told (the longer the chain, the better), or caugh
 happening. It does not offer the same person twice in a row of ten.
 
 ![Following one person: what she weighed, and why, followed back through two people to whoever saw it](docs/img/why.png)
-*Francisca Ribeiro, hungry, sets off for the bread stall although she has just seen the fish stall
-empty. She has it from D. Catarina Fernandes, who told her at 15:20; D. Catarina had it from Rosa
-Vieira at 08:15, and Rosa saw it herself at 07:39. Each name is a link to that person.*
+*D. Maria Ribeiro, devout, goes to hear a Jesuit preaching doom on the square. She has it from D.
+Bárbara Martins, who told her at 16:50; D. Bárbara had it from Sr. Luís Ribeiro at 15:31, and he saw
+the preacher himself at 15:21. Each name is a link to that person.*
 
 What passes between two people is also said aloud, in a balloon: the news itself ("Fire in the Baixa!"),
 "I don't believe a word, Domingos", or, with nothing new to tell, whatever weighs on them most; and the
@@ -65,8 +65,9 @@ listener answers as they feel about the speaker. The balloons are drawn from the
 acts on.
 
 ![A great tremor: the inspector shows why this shipwright left the slipway](docs/img/aftershock.png)
-*A great tremor. The shipwright Brás Vieira drops the ship he was framing: afraid, and sure a worse one
-is coming, "get away from the river, inland" now outweighs his work, his prayers and the new edict.*
+*A great tremor. The shipwright Pedro de Sousa drops the ship he was planking: with the ground shaking
+and the river close, "get away from the river, inland" now outweighs his work and his prayers. Around
+him the square empties towards the Baixa: "Away from the river!"*
 
 ## What happens after
 
@@ -88,6 +89,10 @@ As they pass the truth on, they say whose word it was ("Nothing at the fish stal
 says"), and whoever had it from the same man thinks a little less of him too, so a careless teller's
 word loses its weight across the square.
 
+![Sent to an empty stall on a friar's word: "Frei Tomás told me there was food here!"](docs/img/misled.png)
+*Manuel Teixeira, a hungry porter, came to the bread stall because Frei Tomás said it had bread; it has
+none, and he says so aloud. **Follow someone interesting** found him; the reason heads his panel.*
+
 **A tremor.** Everyone by the river runs inland, as in 1755, porters with their sacks, builders from their
 posts, and they stay inland until the ground is still. Work in hand may come down and hurt a builder; a
 friend carries him to the friars. Rumours of a worse one frighten others, as far as their teller is
@@ -107,7 +112,7 @@ buildings; the shipyard itself grows, a slipway, a sail loft, a mast crane.
 | | |
 | --- | --- |
 | ![The river over the quay after a great tremor](docs/img/wave.png) | ![Buckets at a burning timber cage](docs/img/fire.png) |
-| *The wave: the river over the quay and the steps.* | *A fire: some carry water, some keep away.* |
+| *The wave: the river over the quay and the steps.* | *A fire: some carry water, some keep away; the edict in the ledger beside it.* |
 
 ![A ship on the stocks, from her frames to her launch](docs/img/hull.png)
 *A ship on the stocks: her frames held by battens, the planking rising, finished with her wales and
