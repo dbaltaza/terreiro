@@ -453,6 +453,7 @@ function inspector(p) {
   if (html !== lastHTML || shown !== p) {
     el.innerHTML = html;
     lastHTML = html;
+    if (shown !== p) el.scrollTop = 0; // someone new: their panel from the top, their name first
     shown = p;
   }
   for (const a of el.querySelectorAll(".ago")) {
