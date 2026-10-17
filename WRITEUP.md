@@ -9,7 +9,7 @@ they believe. Everything else (queues, quarrels, flights from the river, fires f
 built and launched, the works the city votes for, what the square becomes over fifty years) follows from
 those choices and from what they do to each other.
 
-**The recording:** [`docs/demo.webm`](docs/demo.webm) (1 min 40 s, 1080p). Open it in Chrome, Firefox or Safari;
+**The recording:** [`docs/demo.webm`](docs/demo.webm) (1 min 42 s, 1080p). Open it in Chrome, Firefox or Safari;
 QuickTime does not play WebM. The tremor, the fire and the launch are cued so that all three fit in two
 minutes; in a normal run they come by chance. What people do in response is their own. To run it:
 `npm start` and open http://localhost:4180 (see the [README](README.md)).
