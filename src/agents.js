@@ -2852,6 +2852,7 @@ export function personAt(mx, my) {
 // (the longer the chain, the better), or is caught up in what is happening; not the same few again.
 const CAUGHT_UP = new Set(["fetchWater", "throwWater", "fireGuard", "fleeFire", "chase", "snatch", "runAway", "robbed", "flee", "helpFriend", "ledToChurch", "toFriars", "hurt", "vote", "persuade", "listenPreacher", "silence", "guardFight", "angry", "askFriend", "complain", "petition", "arrested"]);
 const pickedLately = [];
+const OPEN_GROUND = new Set([M.SQUARE, M.QUAY, M.YARD, M.SLIP, M.PIER, M.STEPS, M.BEACH, M.GRASS]);
 export function interesting() {
   let best = null,
     bs = 0,
@@ -2869,6 +2870,8 @@ export function interesting() {
     else if (CAUGHT_UP.has(p.whyKey)) (s = 4), (w = "event");
     else if (p.say && p.say.from <= now && p.say.until > now) (s = 2), (w = "talking");
     if (!s) continue;
+    // on open ground they can be seen; in a street of the Baixa the houses stand in front of them
+    if (OPEN_GROUND.has(matAt(p.x, p.y))) s += 1.5;
     s += aloud() * 0.8; // (for the watcher only: no draw on the run's seed)
     if (s > bs) (bs = s), (best = p), (why = w);
   }
