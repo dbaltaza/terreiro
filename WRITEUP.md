@@ -44,10 +44,15 @@ weighing: they drop what they hold and run inland.
 **Seeing it.** Click anyone and the inspector shows:
 - what they are doing, and what they **weighed** to choose it, with the reasons for each option
   ("hungry (64%) · Domingos said the bread stall has food");
-- **why**, followed back to its source: "went to the fish stall ← Domingos told them at 10:02 ← Maria
-  told him at 9:40 ← Maria saw the falua come in at 9:15", each name a link to that person;
+- **why**, followed back to its source: "fish stall: has goods ← Domingos told them at 10:02 ← Maria
+  told Domingos at 09:40 ← Maria saw it at 09:15", each name a link to that person;
 - what they know and from whom, their friends and enemies and why, what they remember ("changed plans:
   get away from the river instead of carry water to the fire, afraid 74%"), how they would vote.
+
+![Following one person: what she weighed, and why, followed back through two people to whoever saw it](docs/img/why.png)
+*Francisca Ribeiro, hungry, sets off for the bread stall although she has just seen the fish stall
+empty. She has it from D. Catarina Fernandes, who told her at 15:20; D. Catarina had it from Rosa
+Vieira at 08:15, and Rosa saw it herself at 07:39. Each name is a link to that person.*
 
 What passes between two people is also said aloud, in a balloon: the news itself ("Fire in the Baixa!"),
 "I don't believe a word, Domingos", or, with nothing new to tell, whatever weighs on them most; and the
@@ -153,7 +158,8 @@ worn districts to the vote, and the fashion of the years shows: fresh paint unti
 after.
 
 Proposals and votes follow from the seed and from what has happened in the run, so without a language
-model `?seed=N` replays the same city.
+model `?seed=N` replays the same city. (These five were run before the last fixes to how people walk
+round each other and out of fenced-off corners; the same seeds now grow somewhat different cities.)
 
 ## How it looks
 
@@ -179,6 +185,9 @@ and went back to the starter's one place and one era to spend the time on minds 
   not be taken literally.
 - **Few ways out.** After a tremor everyone makes for the same few streets inland, which crowd; those
   indoors stay there.
+- **Word of mouth is rare as a reason.** People mostly act on what they saw themselves; a choice that
+  rests on news passed through two or more people comes up only a few times a day. The recording shows
+  a belief its holder saw; the picture above was taken by letting a run go until such a choice came up.
 - **Rumours only fade.** Nobody argues a frightened stranger's word away, and false news does not exist.
 - **Theft is not followed through.** A thief who escapes is not looked for later.
 - **Relationships are a number and their last reason,** not their whole history.

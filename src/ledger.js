@@ -159,7 +159,9 @@ function whyChain(p) {
     .map((k) => {
       const b = p.know[k];
       if (!b) return "";
-      const steps = b.chain ? b.chain.map((c) => (c.saw !== undefined ? T("ui.why.sawBy", { who: who(c.saw, c.id), t: at(c.t) }) : T("ui.why.told", { who: who(c.who, c.id), t: at(c.t) }))) : [T("ui.why.saw", { t: at(b.t) })];
+      // (further back, each says whom they told: "Maria told Domingos at 09:40")
+      const told = (c, i) => (i ? T("ui.why.toldTo", { who: who(c.who, c.id), to: esc(b.chain[i - 1].who), t: at(c.t) }) : T("ui.why.told", { who: who(c.who, c.id), t: at(c.t) }));
+      const steps = b.chain ? b.chain.map((c, i) => (c.saw !== undefined ? T("ui.why.sawBy", { who: who(c.saw, c.id), t: at(c.t) }) : told(c, i))) : [T("ui.why.saw", { t: at(b.t) })];
       // the belief as the Knows list puts it: the stall and whether it has goods, the yard and its timber
       const [what, val] = belief(k, b);
       return `<li><b>${esc(val === null ? what : `${what}: ${val}`)}</b><small>${steps.join(" ← ")}</small></li>`;
