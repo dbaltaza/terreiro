@@ -4,11 +4,11 @@ import { buildShore, setShadowCasters, CHUNK, paving } from "./ground.js";
 import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
 import { venue } from "./places.js";
 import { possibleWorks, makeWork } from "./works.js";
-import { people, selected, select, personAt, proclaim, inspection, marketMoved, marketToArcades, moreShipwrights, migrate, room, moveOut, onSession, ballots, voted, vetoed } from "./agents.js";
+import { people, selected, select, personAt, proclaim, inspection, marketMoved, marketToArcades, moreShipwrights, migrate, room, moveOut, onSession, ballots, voted, vetoed, interesting } from "./agents.js";
 import { makeSites, createCity, note } from "./economy.js";
 import { initGovernor, stepGovernor, soon, retryGovernor } from "./governor.js";
 import { initCouncil, stepCouncil } from "./council.js";
-import { initLedger, updateLedger } from "./ledger.js";
+import { initLedger, updateLedger, picked } from "./ledger.js";
 import { clock, advance, darkness, year, DAY, anim } from "./time.js";
 import { T } from "./text.js";
 import { governorFor } from "./eras.js";
@@ -890,7 +890,22 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape") select(null), (following = false);
   if (e.key === "f" && selected) following = true;
   if (e.key === "t" || e.key === "T") TL.on ? stopFast() : startFast();
+  if (e.key === "n" || e.key === "N") followSomeone();
 });
+// Someone worth following (who has just changed their mind, is acting on what they were told, is caught up
+// in what is happening), for a watcher who does not know whom to click: the camera goes to them.
+function followSomeone() {
+  const r = city && interesting();
+  if (!r) return;
+  [cam.x, cam.y] = toScreen(r.p.x, r.p.y);
+  if (cam.z < 4) (cam.z = 4), (cam.tz = ZOOMS[4]);
+  TL.auto = false;
+  clampCam();
+  select(r.p);
+  following = true;
+  picked(r.p.id, r.why);
+  updateLedger(selected);
+}
 addEventListener("resize", resize);
 
 // The zoom selector: the whole city, then every level, the current one lit, and a step either way.
@@ -899,10 +914,11 @@ zoomBar.id = "zoom";
 const LABEL = ["", "½×", "1×", "1½×", "2×", "3×", "4×", "6×"];
 zoomBar.innerHTML = `<button data-step="-1" title="${T("ui.zoomOut")}">−</button><button data-z="0" title="${T("ui.zoomAllTip")}">${T("ui.zoomAll")}</button>${ZOOMS.slice(1)
   .map((z, i) => `<button data-z="${i + 1}">${LABEL[i + 1]}</button>`)
-  .join("")}<button data-step="1" title="${T("ui.zoomIn")}">+</button>`;
+  .join("")}<button data-step="1" title="${T("ui.zoomIn")}">+</button><button data-a="pick" class="pick" title="N">${T("ui.pick.button")}</button>`;
 zoomBar.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
+  if (b.dataset.a === "pick") return followSomeone();
   zoomTo(b.dataset.step ? cam.z + Number(b.dataset.step) : Number(b.dataset.z));
 });
 document.body.append(zoomBar);

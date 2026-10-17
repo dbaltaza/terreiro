@@ -310,3 +310,30 @@ test("whatever breaks off someone's work lets go of their place at the site", as
   assert.equal(s.workers, 0, "the site no longer counts him");
   assert.equal(p.site, null);
 });
+
+test("sent to an empty stall on someone's word, they blame the teller, say so, and set others right", async () => {
+  const { interesting } = await import("../src/agents.js");
+  const [teller, p, other] = residents.slice(44, 47).map(calm);
+  for (const q of [teller, p, other]) q.inside = false;
+  learn(teller, "stall:fish", true); // the teller saw fish this morning
+  learn(p, "stall:fish", true, teller); // and told p, and other
+  learn(other, "stall:fish", true, teller);
+  const s = shops.find((q) => q.stall && q.id === "fish");
+  learn(p, "stall:fish", false); // p goes, and finds it empty
+  mind.misled(p, { name: teller.name, id: teller.id }, s);
+  assert.ok(p.rel.get(teller.id).n < 0 && p.rel.get(teller.id).why === "misled", "thinks the less of the teller");
+  assert.ok(p.hist[0].text.includes(teller.name), "and remembers whose word it was");
+  assert.ok(p.say?.text.includes(teller.name), "and says so aloud");
+  // twice, and the teller is no longer believed
+  mind.misled(p, { name: teller.name, id: teller.id }, s);
+  assert.ok(mind.trust(p, teller.id) < 0.5);
+  // passing it on: the other, who had it from the same teller, is set right and thinks the less of him too
+  p.know["stall:fish"].t = other.know["stall:fish"].t + 10;
+  exchange(p, other);
+  assert.equal(other.know["stall:fish"].v, false);
+  assert.ok((other.rel.get(teller.id)?.n || 0) < 0);
+  // and whoever wants someone worth following is pointed to the one sent on a fool's errand
+  const r = interesting();
+  assert.equal(r.p, p);
+  assert.equal(r.why, "misled");
+});

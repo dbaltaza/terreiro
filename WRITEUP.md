@@ -49,6 +49,11 @@ weighing: they drop what they hold and run inland.
 - what they know and from whom, their friends and enemies and why, what they remember ("changed plans:
   get away from the river instead of carry water to the fire, afraid 74%"), how they would vote.
 
+Not sure whom to click? **Follow someone interesting** (or `N`) takes the camera to someone worth
+following at that moment, and says why: just sent to an empty stall on someone's word, just changed their
+mind, acting on what they were told (the longer the chain, the better), or caught up in what is
+happening. It does not offer the same person twice in a row of ten.
+
 ![Following one person: what she weighed, and why, followed back through two people to whoever saw it](docs/img/why.png)
 *Francisca Ribeiro, hungry, sets off for the bread stall although she has just seen the fish stall
 empty. She has it from D. Catarina Fernandes, who told her at 15:20; D. Catarina had it from Rosa
@@ -75,6 +80,13 @@ believes there is no food anywhere snatches a porter's sack; whoever saw it know
 soldier in earshot gives chase. The governor caps prices, orders grain, sends friars out with alms; a
 grain ship comes in and the news goes round. After hungry months, some families take ship for Brazil; in
 good ones, families come in from the provinces.
+
+**Wrong news.** Word goes stale: a stall said to have bread may be empty by the time someone gets there.
+Whoever went on a neighbour's word blames the neighbour, not the hour: they say so on the spot ("Domingos
+told me there was food here!"), think the less of him, and the second time stop believing him at all.
+As they pass the truth on, they say whose word it was ("Nothing at the fish stall, whatever Domingos
+says"), and whoever had it from the same man thinks a little less of him too, so a careless teller's
+word loses its weight across the square.
 
 **A tremor.** Everyone by the river runs inland, as in 1755, porters with their sacks, builders from their
 posts, and they stay inland until the ground is still. Work in hand may come down and hurt a builder; a
@@ -186,9 +198,10 @@ and went back to the starter's one place and one era to spend the time on minds 
 - **Few ways out.** After a tremor everyone makes for the same few streets inland, which crowd; those
   indoors stay there.
 - **Word of mouth is rare as a reason.** People mostly act on what they saw themselves; a choice that
-  rests on news passed through two or more people comes up only a few times a day. The recording shows
-  a belief its holder saw; the picture above was taken by letting a run go until such a choice came up.
-- **Rumours only fade.** Nobody argues a frightened stranger's word away, and false news does not exist.
+  rests on news passed through two or more people comes up only a few times a day; the picture above was
+  taken by letting a run go until one came up, and *Follow someone interesting* finds one when there is.
+- **Nobody lies.** News is wrong only because it is stale, and a rumour of a worse tremor only fades:
+  nobody argues a frightened stranger's word away.
 - **Theft is not followed through.** A thief who escapes is not looked for later.
 - **Relationships are a number and their last reason,** not their whole history.
 - **The arcade is painted, not built.** The market's buyers queue in front of the arches, not under them.
@@ -203,12 +216,13 @@ and went back to the starter's one place and one era to spend the time on minds 
 
 ## Checking it
 
-`npm test` (45 tests): the map (every place reachable, no lots overlapping); the works and the governor
+`npm test` (46 tests): the map (every place reachable, no lots overlapping); the works and the governor
 (the same seed gives the same plans and proposals; a model's reply, from Claude or OpenAI, is checked and
 applied, an invalid one falls back to the rules); and the people (characters differ; the hungry go where
 they believe food is; a friend's word outweighs an enemy's; news changes a plan and is remembered; a
 choice can be followed back to whoever saw it; a tremor sends everyone by the river inland at once;
-buckets put out a fire; a thief is caught; someone fenced in by new works steps out to open ground; work
-broken off lets go of its place at the site; a friend helps the hurt; opinions differ and can be swayed;
-only those who come are counted; a veto leaves resentment; worn districts are put to the vote). Long runs
-were checked headless over several seeds: no errors, no deadlock, hunger that comes and goes.
+buckets put out a fire; a thief is caught; someone fenced in by new works steps out to open ground; a
+teller whose word sent someone to an empty stall is blamed for it, and the blame goes round; work broken
+off lets go of its place at the site; a friend helps the hurt; opinions differ and can be swayed; only
+those who come are counted; a veto leaves resentment; worn districts are put to the vote). Long runs were
+checked headless over several seeds: no errors, no deadlock, hunger that comes and goes.

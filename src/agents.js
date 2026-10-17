@@ -152,6 +152,8 @@ function exchange(a, b) {
       }
       const changed = learn(y, k, kv.v, x);
       y.know[k].t = kv.t; // news is as old as when it was seen, not when it was heard
+      // set right: they had it from the very one who sent the teller to an empty stall
+      if (kv.contra && yv?.v && yv.fromId === kv.contra.id && y.id !== kv.contra.id) relate(y, people.find((q) => q.id === kv.contra.id) || { id: kv.contra.id, name: kv.contra.who }, -0.3, "misled");
       if (changed) {
         const line = newsLine(k, kv.v);
         if (line) told.push([y, x, line, false, k, kv.v]);
@@ -167,13 +169,13 @@ function exchange(a, b) {
   for (const [y, x, line, own] of told) remember(y, own ? line : `${x.name}: ${line}`);
   // aloud, each says the most pressing of what they told (or that they do not believe a word)
   for (const x of [a, b]) {
-    const best = told.filter(([y, t]) => t === x && !y.inside).map(([y, , , own, k, v]) => (own ? { rank: 0, key: "distrust", vars: { who: x.name }, sayer: y } : { ...sayNews(k, v), sayer: x })).filter((o) => o.key).sort((m, n) => m.rank - n.rank)[0];
+    const best = told.filter(([y, t]) => t === x && !y.inside).map(([y, , , own, k, v]) => (own ? { rank: 0, key: "distrust", vars: { who: x.name }, sayer: y } : { ...sayNews(k, v, x), sayer: x })).filter((o) => o.key).sort((m, n) => m.rank - n.rank)[0];
     if (best) say(best.sayer, best.key, best.vars, best.rank <= 2);
   }
   return told.length;
 }
 // News as it is said, most pressing first: a fire, a worse tremor coming, a thief, someone hurt, food.
-function sayNews(k, v) {
+function sayNews(k, v, teller) {
   if (k.startsWith("fire:") && v) {
     const b = buildings[+k.slice(5)];
     return { rank: 1, key: "fire", vars: { district: districtName(E.districtOf(b.x, b.y)) } };
@@ -184,6 +186,9 @@ function sayNews(k, v) {
   if (k.startsWith("hurt:")) return { rank: 4, key: "hurt", vars: { who: v } };
   if (k.startsWith("stall:")) {
     const st = STALLS.find((q) => "stall:" + q.id === k);
+    // the one who went on a false word says whose word it was
+    const contra = !v && teller?.know[k]?.contra;
+    if (contra) return { rank: 4, key: "contradict", vars: { stall: stallName(st.id), who: contra.who } };
     return v ? { rank: 5, key: "hasFood", vars: { stall: stallName(st.id), res: st.goods.map(resName).join(", ") } } : { rank: 5, key: "noBread", vars: { stall: stallName(st.id) } };
   }
   if (k.startsWith("ship:") && v) return { rank: 5, key: "ship", vars: { res: v.goods.map(resName).join(", ") } };
@@ -380,7 +385,10 @@ function goVarina(p, v) {
 }
 function goBuy(p, target, heard) {
   const vars = { stall: stallName(target), res: target.goods.map(resName).join(", "), who: heard };
-  go(p, ...front(target), heard ? "buyHeard" : "buy", vars, (p) => atStall(p, target, "food"), {
+  // going on someone's word that it has food: should it have none, they will know whom they have to thank
+  const k = p.know["stall:" + target.id];
+  const tip = k?.v && k.from && k.fromId != null ? { name: k.from, id: k.fromId } : null;
+  go(p, ...front(target), heard ? "buyHeard" : "buy", vars, (p) => atStall(p, target, "food", undefined, tip), {
     loose: true,
     near: 4,
     // turn back if word comes that the stall is empty, and try the other one
@@ -419,7 +427,7 @@ function buyHome(p) {
   return true;
 }
 
-function atStall(p, s, what, want) {
+function atStall(p, s, what, want, tip) {
   // scaffolding over the door: the shop is shut for the works. They will know next time, and say so.
   if (shut(s)) {
     learn(p, "shut:" + s.key, true);
@@ -427,6 +435,7 @@ function atStall(p, s, what, want) {
   }
   const goods = s.goods.filter((g) => city.stock[g] >= 1);
   learn(p, "stall:" + s.id, goods.length > 0);
+  if (!goods.length && tip) misled(p, tip, s);
   const seller = (s.stall || s.arcade) && people.find((q) => q.role === "seller" && q.stall === s.id);
   if (goods.length) {
     const g = want && goods.includes(want) ? want : pick(goods);
@@ -460,6 +469,20 @@ function atStall(p, s, what, want) {
   }
   const patience = (what === "food" ? (hope ? 50 : 22) + r() * 15 : 6) * (0.6 + 0.8 * p.traits.patience);
   queue(p, s, what, want, patience);
+}
+
+// Sent to an empty stall on someone's word. The news was only stale, but it is the teller they blame:
+// they think the less of him (twice, and they stop believing him), say so there and then, and set others
+// right as they pass the truth on.
+function misled(p, tip, s) {
+  const q = people.find((x) => x.id === tip.id) || { id: tip.id, name: tip.name };
+  relate(p, q, -0.8, "misled");
+  p.know["stall:" + s.id].contra = { who: tip.name, id: tip.id };
+  p.misledT = clock.t;
+  remember(p, T("told.misled", { who: tip.name, stall: stallName(s) }));
+  say(p, "misled", { who: tip.name }, true);
+  bubble(p, ICON.EMPTY, 2);
+  E.note(city, "misled", T("ev.misled", { who: p.name, teller: tip.name, stall: stallName(s) }), { at: [p.x, p.y], who: [p.id, tip.id] });
 }
 
 // The place of the k-th in a queue: a line out from the counter, or from the front of a stall into the
@@ -1654,7 +1677,7 @@ function rethink(p) {
   interrupt(p);
   p.waitedAt = null;
   if (real) bubble(p, ICON.ASK, 1.5);
-  p.mind = { t: clock.t, opts: opts.slice(0, 4).map(({ key, u, label, why, keys }) => ({ key, u, label, why, keys })), changed: true };
+  p.mind = { t: clock.t, opts: opts.slice(0, 4).map(({ key, u, label, why, keys }) => ({ key, u, label, why, keys })), changed: real }; // (leaving off a stroll is no change of mind)
   p.goal = { key: best.key, label: best.label, u: best.u };
   best.run(p);
 }
@@ -2824,9 +2847,45 @@ export function personAt(mx, my) {
   return best;
 }
 
+// Someone worth following just now, for a watcher who does not know whom to click: whoever has just been
+// sent to an empty stall on someone's word, has just changed their mind, is acting on what they were told
+// (the longer the chain, the better), or is caught up in what is happening; not the same few again.
+const CAUGHT_UP = new Set(["fetchWater", "throwWater", "fireGuard", "fleeFire", "chase", "snatch", "runAway", "robbed", "flee", "helpFriend", "ledToChurch", "toFriars", "hurt", "vote", "persuade", "listenPreacher", "silence", "guardFight", "angry", "askFriend", "complain", "petition", "arrested"]);
+const pickedLately = [];
+export function interesting() {
+  let best = null,
+    bs = 0,
+    why = "busy";
+  const now = performance.now() / 1000;
+  for (const p of people) {
+    if (p.inside || ["crier", "marques", "leaving"].includes(p.role) || pickedLately.includes(p.id)) continue;
+    const fresh = p.mind && clock.t - p.mind.t < 45,
+      o = fresh && p.mind.opts?.[0];
+    let s = 0,
+      w = "";
+    if (p.misledT > clock.t - 60) (s = 10), (w = "misled");
+    else if (fresh && p.mind.changed) (s = 8), (w = "changed");
+    else if (o?.keys?.some((k) => p.know[k]?.from)) (s = 5 + Math.max(...o.keys.map((k) => p.know[k]?.chain?.length || 0))), (w = "heard");
+    else if (CAUGHT_UP.has(p.whyKey)) (s = 4), (w = "event");
+    else if (p.say && p.say.from <= now && p.say.until > now) (s = 2), (w = "talking");
+    if (!s) continue;
+    s += aloud() * 0.8; // (for the watcher only: no draw on the run's seed)
+    if (s > bs) (bs = s), (best = p), (why = w);
+  }
+  // nobody stands out (or nobody has decided anything yet): anyone out and about
+  if (!best) {
+    const out = people.filter((p) => !p.inside && !["crier", "marques", "leaving"].includes(p.role) && !pickedLately.includes(p.id));
+    best = out[Math.floor(aloud() * out.length)] || null;
+  }
+  if (!best) return null;
+  pickedLately.push(best.id);
+  if (pickedLately.length > 10) pickedLately.shift();
+  return { p: best, why };
+}
+
 export function ageOf(p) {
   return Math.floor(year()) - p.born;
 }
 export { why as setWhy, remember, exchange, learn, newsLine };
 // the workings of a mind, for the tests and for poking at from the console
-export const mind = { opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch };
+export const mind = { opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled };

@@ -992,6 +992,21 @@
         }
       }
       #who .because { margin: 2px 0 4px; font-style: italic; color: var(--ink); }
+      #who .picked { margin: -2px 0 6px; font: italic 14px var(--fell); color: var(--ochre); }
+      /* with someone followed, the news is centred in the room between their panel and the ledger, not over
+         the panel */
+      @media (min-width: 900px) {
+        /* (the panel ends at 366px, the ledger begins 426px from the right; 10px clear of each) */
+        body:has(#who:not([hidden])) #toasts {
+          left: calc((376px + 100vw - 16px) / 2);
+          width: min(560px, calc(100vw - 376px - 16px - 16px));
+        }
+        body:has(#who:not([hidden])):has(#ledger:not([hidden])) #toasts {
+          left: calc((376px + 100vw - 436px) / 2);
+          width: min(560px, calc(100vw - 376px - 436px - 16px));
+        }
+      }
+      #zoom .pick { margin-left: 8px; }
       #who ul.chain li small { display: block; color: var(--dim); }
       #who ul.chain a { color: var(--ochre); cursor: pointer; text-decoration: underline dotted; }
       /* the governor's key */

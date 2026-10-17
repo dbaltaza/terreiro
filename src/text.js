@@ -139,6 +139,8 @@ const S = {
     say: {
       hasFood: "The {stall} has {res} again!",
       noBread: "Nothing left at the {stall}.",
+      misled: "{who} told me there was food here!",
+      contradict: "Nothing at the {stall}, whatever {who} says.",
       ship: "A ship's in, with {res}!",
       decree: "There's a new edict on the board!",
       noMat: "The yard's out of {res}.",
@@ -241,6 +243,7 @@ const S = {
     },
     told: {
       noBread: "the {stall} has nothing left",
+      misled: "{who} said the {stall} had food; it had none",
       hasFood: "the {stall} has {res} again",
       ship: "a ship has come in with {res}",
       decree: "there is a new edict: {gist}",
@@ -337,6 +340,7 @@ const S = {
       movedBack: "{who} goes home in {district} after the works: {look}.",
       hired: "{who} asks for work at the yard and is taken on.",
       shared: "{who} shares food with {to}.",
+      misled: "{who} goes to the {stall} on {teller}'s word, and finds it empty.",
       hull: "The ship on the slipways of the Ribeira das Naus moves on to {stage}.",
       launchSoon: "The {ship} is finished on the slipway: she will be launched within the hour, and the city comes down to see.",
       launch: "The {ship} slides down the slipway of the Ribeira das Naus into the Tagus, to cheers.",
@@ -456,7 +460,8 @@ const S = {
       wouldVote: "would vote for {what}",
       votedFor: "has voted for {what}",
       recent: "Lately",
-      hint: "Drag to move · Scroll to zoom · Click someone to follow · L ledger · Space pause",
+      hint: "Drag to move · Scroll to zoom · Click someone to follow · N someone interesting · L ledger · Space pause",
+      pick: { button: "Follow someone interesting", misled: "Sent to an empty stall on someone's word", changed: "Has just changed their mind", heard: "Acting on what they were told", event: "Caught up in what is happening", talking: "Talking with someone", busy: "Going about their day" },
       zoomIn: "Zoom in (+)",
       zoomOut: "Zoom out (−)",
       area: {
@@ -530,7 +535,7 @@ const S = {
       today: "today",
       restart: "start over",
     },
-    rel: { quarrel: "quarrelled in the queue", beam: "carried a beam together", alms: "gave bread", talk: "talked", fish: "sold fish", guard: "was moved on by", tookIn: "took them in during the works", shared: "shared food", refused: "would not share", helped: "helped when hurt", fire: "fought a fire together", silenced: "took the preacher away", theft: "stole", arrest: "arrested", agree: "think alike", argued: "argued over the vote" },
+    rel: { quarrel: "quarrelled in the queue", beam: "carried a beam together", alms: "gave bread", talk: "talked", fish: "sold fish", guard: "was moved on by", tookIn: "took them in during the works", shared: "shared food", refused: "would not share", helped: "helped when hurt", fire: "fought a fire together", silenced: "took the preacher away", theft: "stole", arrest: "arrested", agree: "think alike", argued: "argued over the vote", misled: "sent them to an empty stall" },
     trait: { diligence: "Diligence", sociability: "Sociability", curiosity: "Curiosity", patience: "Patience", piety: "Piety", pride: "Pride" },
     goal: {
       eatStall: "buy food at the {stall}", eatVarina: "buy fish from {who}", eatBasket: "eat a fish from the basket", eatAlms: "eat an alms loaf", eatConvent: "have the friars' soup",
@@ -699,6 +704,8 @@ const S = {
     say: {
       hasFood: "A {stall} já tem {res}!",
       noBread: "Já não há nada na {stall}.",
+      misled: "{who} disse-me que aqui havia comida!",
+      contradict: "Na {stall} não há nada, diga {who} o que disser.",
       ship: "Chegou um navio com {res}!",
       decree: "Há edital novo no quadro!",
       noMat: "O estaleiro já não tem {res}.",
@@ -799,6 +806,7 @@ const S = {
     },
     told: {
       noBread: "a {stall} já não tem nada",
+      misled: "{who} disse que a {stall} tinha comida; não tinha nada",
       hasFood: "a {stall} voltou a ter {res}",
       ship: "chegou um navio com {res}",
       decree: "há edital novo: {gist}",
@@ -895,6 +903,7 @@ const S = {
       movedBack: "{who} volta para casa em {district} depois das obras: {look}.",
       hired: "{who} pede trabalho no estaleiro e é aceite.",
       shared: "{who} reparte a comida com {to}.",
+      misled: "{who} vai à {stall} pela palavra de {teller}, e encontra-a vazia.",
       hull: "A nau nas carreiras da Ribeira das Naus passa para {stage}.",
       launchSoon: "A {ship} está acabada na carreira: vai à água daqui a pouco, e a cidade desce para ver.",
       launch: "A {ship} desce a carreira da Ribeira das Naus e entra no Tejo, entre vivas.",
@@ -1014,7 +1023,8 @@ const S = {
       wouldVote: "votaria em {what}",
       votedFor: "votou em {what}",
       recent: "Antes",
-      hint: "Arrastar move · Roda faz zoom · Clique em alguém para o seguir · L livro · Espaço pausa",
+      hint: "Arrastar move · Roda faz zoom · Clique em alguém para o seguir · N alguém interessante · L livro · Espaço pausa",
+      pick: { button: "Seguir alguém interessante", misled: "Foi a uma banca vazia pela palavra de alguém", changed: "Acabou de mudar de ideias", heard: "Age pelo que lhe disseram", event: "Apanhado no que está a acontecer", talking: "Está a conversar", busy: "Segue o seu dia" },
       zoomIn: "Aproximar (+)",
       zoomOut: "Afastar (−)",
       area: {
@@ -1088,7 +1098,7 @@ const S = {
       today: "hoje",
       restart: "recomeçar",
     },
-    rel: { quarrel: "discutiram na fila", beam: "carregaram uma viga juntos", alms: "deu-lhe pão", talk: "conversaram", fish: "vendeu-lhe peixe", guard: "mandou-o embora", tookIn: "deu-lhe abrigo durante as obras", shared: "repartiu a comida", refused: "não quis repartir", helped: "ajudou quando se feriu", fire: "apagaram um fogo juntos", silenced: "levou o pregador", theft: "roubou", arrest: "prendeu", agree: "pensam igual", argued: "discutiram por causa do voto" },
+    rel: { quarrel: "discutiram na fila", beam: "carregaram uma viga juntos", alms: "deu-lhe pão", talk: "conversaram", fish: "vendeu-lhe peixe", guard: "mandou-o embora", tookIn: "deu-lhe abrigo durante as obras", shared: "repartiu a comida", refused: "não quis repartir", helped: "ajudou quando se feriu", fire: "apagaram um fogo juntos", silenced: "levou o pregador", theft: "roubou", arrest: "prendeu", agree: "pensam igual", argued: "discutiram por causa do voto", misled: "mandou-o a uma banca vazia" },
     trait: { diligence: "Brio", sociability: "Convívio", curiosity: "Curiosidade", patience: "Paciência", piety: "Devoção", pride: "Orgulho" },
     goal: {
       eatStall: "comprar comida na {stall}", eatVarina: "comprar peixe a {who}", eatBasket: "comer um peixe do cesto", eatAlms: "comer um pão da esmola", eatConvent: "comer a sopa dos frades",
