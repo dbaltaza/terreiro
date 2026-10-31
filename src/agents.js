@@ -1295,7 +1295,9 @@ function restorePeople(saved) {
   for (const s of saved) {
     const c = nearestFree(s.x, s.y, 6, false, true);
     if (c < 0) continue;
-    const p = makePerson(s.kind, c, { role: s.role });
+    // (a preacher the city no longer counts as preaching, kept by a save from before it counted him, would
+    // stand at the statue for ever: he goes)
+    const p = makePerson(s.kind, c, { role: s.role === "preacher" && city.preacher?.id !== s.id ? "leaving" : s.role });
     Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, fearWhy: s.fearWhy || null, proud: s.proud || 0, proudWhy: s.proudWhy || null, hist: s.hist || [], rel: new Map(s.rel || []) });
     if (s.inside) (p.inside = true), taken.delete(p.cell);
     nextId = Math.max(nextId, p.id + 1);
