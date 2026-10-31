@@ -109,21 +109,38 @@ export const ROSSIO_AREA = [0, 0, 0, 0]; // (no Rossio in this scene)
 const within = (a, x, y) => x >= a[0] && x < a[2] && y >= a[1] && y < a[3];
 const STATUE_AT = [76, 20];
 const P = {
-  limestone: [hex("#e6e0d0"), hex("#dcd5c3"), hex("#ece7da")],
-  basalt: [hex("#57524c"), hex("#4b4742"), hex("#5e5953")],
-  joint: hex("#cfc7b4"),
   asphalt: [hex("#8d8a84"), hex("#85827c")],
   stripe: hex("#e9e5da"),
   lioz: [hex("#d9d3c4"), hex("#d2cbbb"), hex("#ded8ca")],
   liozLine: hex("#b4ab98"),
+  wear: hex("#a39a8a"),
 };
-// small square setts, about 1 m, each a shade of its stone, with sandy joints
-function setts(x, y, stones) {
+// The calçada's stones, about half a metre, in staggered rows: each its own shade of its stone, lit on one
+// edge and shaded on the other so that it stands out, between dark joints.
+const CALCADA = {
+  white: { stone: [hex("#ebe5d6"), hex("#e2dbc9"), hex("#eee9dd"), hex("#d9d1be")], joint: hex("#b3a78e") },
+  black: { stone: [hex("#55504a"), hex("#4a4641"), hex("#5d5852"), hex("#433f3a")], joint: hex("#36322e") },
+  grey: { stone: [hex("#9a948a"), hex("#8f897f"), hex("#a39d93"), hex("#878177")], joint: hex("#6f6a62") },
+};
+function stones(x, y, pal) {
+  const row = Math.floor(y * 2),
+    u = x * 2 + (row & 1) * 0.5 + hash(row, 7, 37) * 0.3,
+    col = Math.floor(u),
+    fx = u - col,
+    fy = y * 2 - row;
+  if (fx < 0.1 || fy < 0.13) return pal.joint;
+  const c = pal.stone[Math.floor(hash(col, row, 38) * pal.stone.length)];
+  if (fx < 0.22) return shade(c, 1.05);
+  if (fx > 0.88 || fy > 0.87) return shade(c, 0.91);
+  return c;
+}
+// small square setts (the car park's), each a shade of its stone, with darker joints
+function setts(x, y, pal) {
   const row = Math.floor(y * 3),
     cx = x * 3 + (row & 1) * 0.5;
-  if (frac(cx) < 0.1 || frac(y * 3) < 0.1) return stones === P.basalt ? shade(P.basalt[0], 1.15) : P.joint;
+  if (frac(cx) < 0.1 || frac(y * 3) < 0.1) return shade(pal[0], 0.88);
   const v = hash(Math.floor(cx), row, 31);
-  return stones[v < 0.6 ? 0 : v < 0.85 ? 1 : 2] || stones[0];
+  return pal[v < 0.6 ? 0 : v < 0.85 ? 1 : 2] || pal[0];
 }
 function praca(x, y) {
   const [sx, sy] = STATUE_AT;
@@ -131,11 +148,12 @@ function praca(x, y) {
   const laid = paving.praca === "earth" && paving.laid > 0 && Math.hypot(x - PAVE_AT[0], y - PAVE_AT[1]) < paving.laid * 34;
   switch (laid ? "calcada" : paving.praca) {
     case "calcada": {
-      // white setts; a black frame inside the edges, a ring round the statue and the cross of the
-      // two axes, from the arch to the quay and from wing to wing
-      const frame = Math.min(x - PRACA_AREA[0], PRACA_AREA[2] - x, y - PRACA_AREA[1], PRACA_AREA[3] - y);
-      const ink = (frame > 1.5 && frame < 2.1 && y > -64) || Math.abs(d - 6) < 0.35 || (d > 6 && (Math.abs(x - sx) < 0.3 || Math.abs(y - sy) < 0.3));
-      return setts(x, y, ink ? P.basalt : P.limestone);
+      // white stones, and drawn in black ones: a double frame inside the edges, a double ring round the
+      // statue with a compass rose in it, and the two axes, from the arch to the quay and from wing to
+      // wing, as a fine line with a lozenge every four metres; greyer where the most feet go
+      const ink = calcadaInk(x, y, sx, sy, d);
+      const c = stones(x, y, ink ? CALCADA[ink] : CALCADA.white);
+      return !ink && trodden(x, y, sx) ? mix(c, P.wear, 0.22) : c;
     }
     case "parking": {
       // grey setts worn dark, the white lines of the bays in rows
@@ -155,19 +173,56 @@ function praca(x, y) {
       return P.lioz[Math.floor(hash(Math.floor(ux / 2), Math.floor(uy / 2), 33) * 3)];
     }
   }
-  // the Terreiro: fine trodden earth, and the paths worn into it by carts and feet, from the Rua
-  // Augusta down to the quay and across from the Alfândega to the Paço
-  const g = hash(Math.floor(x * 4), Math.floor(y * 4), 21);
-  let c = g < 0.04 ? C.sand[1] : g > 0.975 ? C.sand[2] : C.sand[0];
+  // the Terreiro: trodden earth in broad soft patches, a pebble here and there, and the paths worn into it
+  // by carts and feet, from the Rua Augusta down to the quay and across from the Alfândega to the Paço,
+  // with the ruts of the cart wheels along them
+  let c = patches(x, y, 24, C.sand[0], C.sand[1], C.sand[2]);
+  if (hash(Math.floor(x * 12), Math.floor(y * 12), 25) > 0.997) return shade(c, 0.82);
   const wob = (noise(x * 0.25, y * 0.25, 23) - 0.5) * 1.6;
-  if (Math.abs(x - sx + wob) < 1.3 || Math.abs(y - 26 + wob) < 1) c = shade(c, 0.94);
+  const ns = x - sx + wob,
+    ew = y - 26 + wob;
+  if (Math.abs(ns) < 1.3 || Math.abs(ew) < 1) {
+    c = shade(c, 0.94);
+    if (Math.abs(Math.abs(ns) - 0.55) < 0.09 || Math.abs(Math.abs(ew) - 0.5) < 0.09) c = shade(c, 0.9);
+  }
   return c;
+}
+// where the most feet go on the square: the same two ways as the paths worn into its earth
+function trodden(x, y, sx) {
+  const wob = (noise(x * 0.25, y * 0.25, 23) - 0.5) * 1.6;
+  return Math.abs(x - sx + wob) < 1.1 || Math.abs(y - 26 + wob) < 0.8;
+}
+// Whether a point of the paved square is in its design, and in which stone: "black" or "grey" (false: white).
+function calcadaInk(x, y, sx, sy, d) {
+  const frame = Math.min(x - PRACA_AREA[0], PRACA_AREA[2] - x, y - PRACA_AREA[1], PRACA_AREA[3] - y);
+  if ((frame > 1.4 && frame < 1.75) || (frame > 2.15 && frame < 2.5)) return "black";
+  if ((d > 5.5 && d < 5.85) || (d > 6.25 && d < 6.6)) return "black";
+  if (d < 5.5) {
+    // the compass rose: eight points, the four great ones longer; each point half black and half grey
+    const a = Math.atan2(y - sy, x - sx),
+      seg = Math.PI / 4,
+      k = Math.round(a / seg),
+      off = a - k * seg,
+      tip = k % 2 === 0 ? 5.1 : 3.6,
+      edge = tip + (1.9 - tip) * Math.min(1, Math.abs(off) / (seg / 2));
+    if (d < 0.55) return "black";
+    return d < edge && (off > 0 ? "black" : "grey");
+  }
+  // the axes beyond the rings, with a lozenge every four metres
+  if (frame > 2.5 && d > 6.6) {
+    const ax = Math.abs(x - sx),
+      ay = Math.abs(y - sy);
+    if (ax < 0.16 || ay < 0.16) return "black";
+    const lz = (along, across) => Math.abs(frac(along / 4 + 0.5) - 0.5) * 4 + across < 0.42;
+    if (lz(y - sy, ax) || lz(x - sx, ay)) return "black";
+  }
+  return false;
 }
 // The Rossio's waves: bands of black and white setts that swell across the square.
 function rossio(x, y) {
   if (paving.rossio !== "waves") return null;
   const wave = y + Math.sin(x * 1.05) * 0.55;
-  return setts(x, y, frac(wave / 1.5) < 0.5 ? P.basalt : P.limestone);
+  return stones(x, y, frac(wave / 1.5) < 0.5 ? CALCADA.black : CALCADA.white);
 }
 
 function top(m, x, y) {
@@ -176,7 +231,7 @@ function top(m, x, y) {
       if (within(PRACA_AREA, x, y)) return praca(x, y);
       if (within(ROSSIO_AREA, x, y)) return rossio(x, y) || C.sand[0];
       // the other squares: trodden earth, then from 1849 the white calçada
-      if (paving.squares === "calcada") return setts(x, y, P.limestone);
+      if (paving.squares === "calcada") return stones(x, y, CALCADA.white);
       return noise(x * 0.12, y * 0.12, 1) < 0.28 ? C.sand[1] : C.sand[0];
     case M.STREET: {
       // irregular cobbles: offset rows of stones about 1 m wide
