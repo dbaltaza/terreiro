@@ -1909,7 +1909,7 @@ export function drawMarks(ctx, v, t, zoom, cut) {
   drawBelievers(ctx);
   drawThread(ctx, zoom, cut);
   drawSpeech(ctx, zoom, speechNow);
-  drawHops(ctx, speechNow); // (over the balloons: those talking are saying something too)
+  drawHops(ctx, zoom, speechNow); // (over the balloons: those talking are saying something too)
 }
 
 // From the person in the world to the screen's own pixels (where the marks are drawn, at the screen's size):
@@ -1925,10 +1925,12 @@ const falseOf = (cache, key, v, p) => {
   return cache.get(ck);
 };
 
-// Word passing, as it passes: a dot from the teller's head over to the one told, and a ripple at their feet
-// where it lands; red when the word is false. Two seconds each, the newest forty on screen.
+// Word passing, as it passes: a small dot from the teller's head over to the one told, and a ripple at their
+// feet where it lands; red when the word is false. Two seconds each, one for each pair of people talking,
+// the newest twelve on screen; none from far off, where they would be specks.
 const HOP = 2;
-function drawHops(ctx, now) {
+function drawHops(ctx, zoom, now) {
+  if (zoom < 1) return;
   let i = hops.length;
   while (i > 0 && now - hops[i - 1].at < HOP) i--;
   if (i === hops.length) return;
@@ -1942,11 +1944,14 @@ function drawHops(ctx, now) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.lineCap = "round";
   let n = 0;
-  for (let j = hops.length - 1; j >= i && n < 40; j--) {
+  const pairs = new Set();
+  for (let j = hops.length - 1; j >= i && n < 12; j--) {
     const h = hops[j],
       a = byId.get(h.from),
-      b = byId.get(h.to);
-    if (!a || !b || a.inside || b.inside) continue;
+      b = byId.get(h.to),
+      pair = Math.min(h.from, h.to) + ":" + Math.max(h.from, h.to);
+    if (!a || !b || a.inside || b.inside || pairs.has(pair)) continue;
+    pairs.add(pair);
     const p0 = onScreen(m, a, HEAD),
       p1 = onScreen(m, b, HEAD);
     if (Math.max(p0[0], p1[0]) < -20 || Math.min(p0[0], p1[0]) > W + 20 || Math.max(p0[1], p1[1]) < -20 || Math.min(p0[1], p1[1]) > H + 20) continue;
@@ -1955,38 +1960,29 @@ function drawHops(ctx, now) {
     const f = (now - h.at) / HOP;
     // over the top of their heads, a little higher the further apart they are
     const cx = (p0[0] + p1[0]) / 2,
-      cy = (p0[1] + p1[1]) / 2 - Math.max(36 * k, Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 0.5);
+      cy = (p0[1] + p1[1]) / 2 - Math.max(18 * k, Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 0.3);
     if (f < 0.65) {
       const u = f / 0.65,
         e = u * u * (3 - 2 * u);
-      ctx.globalAlpha = 0.45;
-      ctx.strokeStyle = colour;
-      ctx.lineWidth = 1.5 * k;
-      ctx.setLineDash([1 * k, 3.5 * k]);
-      ctx.beginPath();
-      ctx.moveTo(p0[0], p0[1]);
-      ctx.quadraticCurveTo(cx, cy, p1[0], p1[1]);
-      ctx.stroke();
-      ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       const x = (1 - e) ** 2 * p0[0] + 2 * (1 - e) * e * cx + e * e * p1[0],
         y = (1 - e) ** 2 * p0[1] + 2 * (1 - e) * e * cy + e * e * p1[1];
       ctx.fillStyle = TILE;
       ctx.beginPath();
-      ctx.arc(x, y, 6.5 * k, 0, Math.PI * 2);
+      ctx.arc(x, y, 4 * k, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = colour;
       ctx.beginPath();
-      ctx.arc(x, y, 4.5 * k, 0, Math.PI * 2);
+      ctx.arc(x, y, 2.75 * k, 0, Math.PI * 2);
       ctx.fill();
     } else {
       const u = (f - 0.65) / 0.35,
         [fx, fy] = onScreen(m, b);
       ctx.globalAlpha = 1 - u;
       ctx.strokeStyle = colour;
-      ctx.lineWidth = 2.5 * k;
+      ctx.lineWidth = 1.5 * k;
       ctx.beginPath();
-      ctx.ellipse(fx, fy, (6 + u * 18) * k, (6 + u * 18) * k * 0.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(fx, fy, (4 + u * 9) * k, (4 + u * 9) * k * 0.5, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
@@ -2175,6 +2171,8 @@ function drawThread(ctx, zoom, cut) {
 
 // What people say aloud, in a balloon over their head: drawn at the screen's own size so it can be read
 // at any zoom, a few at a time (the one followed first, then alarms, then the newest), none over another.
+// A line already said in a balloon on screen is not written out again: the others saying it show a small
+// balloon with "…" in it.
 let speechFont = null;
 function drawSpeech(ctx, zoom, now) {
   const talking = people.filter((p) => !p.inside && p.say && p.say.from <= now && p.say.until > now && (zoom >= 1 || p === selected));
@@ -2187,7 +2185,8 @@ function drawSpeech(ctx, zoom, now) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.font = `${Math.round(12.5 * k)}px ${speechFont}`;
   ctx.textBaseline = "top";
-  const placed = [];
+  const placed = [],
+    said = new Set();
   const lineH = Math.round(15 * k),
     pad = Math.round(6 * k),
     maxW = 190 * k;
@@ -2197,6 +2196,10 @@ function drawSpeech(ctx, zoom, now) {
     const X = m.a * sx + m.e,
       Y = m.d * (sy - HEAD - 1) + m.f;
     if (X < -100 || X > ctx.canvas.width + 100 || Y < 0 || Y > ctx.canvas.height + 40) continue;
+    if (p !== selected && said.has(p.say.text)) {
+      echo(ctx, X, Y, k, p.say.alarm, Math.max(0, Math.min(1, (now - p.say.from) / 0.15, (p.say.until - now) / 0.5)));
+      continue;
+    }
     // wrapped to a few words a line
     const lines = [];
     for (const w of p.say.text.split(" ")) {
@@ -2210,6 +2213,7 @@ function drawSpeech(ctx, zoom, now) {
       y0 = Math.round(Y - h - 7 * k);
     if (p !== selected && placed.some((q) => x0 < q[0] + q[2] && x0 + w > q[0] && y0 < q[1] + q[3] && y0 + h > q[1])) continue;
     placed.push([x0, y0, w, h]);
+    said.add(p.say.text);
     ctx.globalAlpha = Math.max(0, Math.min(1, (now - p.say.from) / 0.15, (p.say.until - now) / 0.5));
     const t = Math.round(k);
     ctx.fillStyle = "#2a1e1f";
@@ -2230,4 +2234,20 @@ function drawSpeech(ctx, zoom, now) {
     lines.forEach((l, i) => ctx.fillText(l, x0 + pad, y0 + pad - Math.round(1 * k) + i * lineH));
   }
   ctx.restore();
+}
+// someone saying what another balloon on screen already says: a small balloon with "…" in it
+function echo(ctx, X, Y, k, alarm, alpha) {
+  const w = Math.round(16 * k),
+    h = Math.round(9 * k),
+    t = Math.round(k),
+    x0 = Math.round(X - w / 2),
+    y0 = Math.round(Y - h - 5 * k);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = "#2a1e1f";
+  ctx.fillRect(x0 - t, y0 - t, w + 2 * t, h + 2 * t);
+  ctx.fillRect(Math.round(X - t), y0 + h, 2 * t, Math.round(3 * k));
+  ctx.fillStyle = alarm ? "#f7d9cf" : "#f6f1e3";
+  ctx.fillRect(x0, y0, w, h);
+  ctx.fillStyle = "#2a1e1f";
+  for (let i = -1; i <= 1; i++) ctx.fillRect(Math.round(X + i * 4 * k - t), Math.round(y0 + h / 2 - t), 2 * t, 2 * t);
 }
