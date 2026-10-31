@@ -337,3 +337,38 @@ test("sent to an empty stall on someone's word, they blame the teller, say so, a
   assert.equal(r.p, p);
   assert.equal(r.why, "misled");
 });
+
+// What they have lived through, said where it weighs: whom they believe and why, what frightened them,
+// what made them proud.
+test("a friend's word comes with the friendship, an enemy's with the grudge", () => {
+  const [p, friend, enemy] = residents.slice(31, 34).map(calm);
+  p.hunger = 0.95;
+  p.rel.set(friend.id, { n: 2, name: friend.name, why: "beam" });
+  learn(p, "stall:bread", true, friend);
+  const eat = mind.weigh(p).find((o) => o.key === "eat");
+  assert.ok(eat.why.some((w) => w.includes(friend.name) && /carried a beam together|carregaram uma viga juntos/.test(w)), eat.why.join(" | "));
+  calm(p).hunger = 0.95;
+  p.rel.set(enemy.id, { n: -2, name: enemy.name, why: "misled" });
+  learn(p, "stall:bread", true, enemy);
+  const doubt = mind.weigh(p).find((o) => o.key === "eat");
+  assert.ok(doubt.why.some((w) => w.includes(enemy.name) && /sent them to an empty stall|mandou-o a uma banca vazia/.test(w)), doubt.why.join(" | "));
+});
+
+test("the frightened say what frightened them", () => {
+  const p = calm(residents[34]);
+  p.traits.patience = 0.1;
+  feelQuake();
+  const fear = mind.weigh(p).find((o) => o.key === "fear");
+  assert.ok(fear.why.some((w) => /since the tremor|desde o sismo/.test(w)), fear.why.join(" | "));
+  for (const q of people) (q.fear = 0), (q.fearWhy = null);
+});
+
+test("pride in the city after a launch shows in the reasons for working", () => {
+  const p = calm(residents[35]);
+  Object.assign(p, { x: 20, y: 10, inside: false, role: "varina", fish: 0 });
+  learn(p, "falua", true);
+  launchSeen({ x: 23, y: 5, name: "Santa Clara" });
+  const work = mind.weigh(p).find((o) => o.key === "work");
+  assert.ok(work.why.some((w) => w.includes("Santa Clara")), work.why.join(" | "));
+  Object.assign(p, { role: "resident", proud: 0, proudWhy: null });
+});

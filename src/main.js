@@ -82,7 +82,7 @@ const heights = new Float32Array(NX * NY);
 const bar = document.createElement("div");
 bar.id = "loading";
 status.hidden = true;
-bar.innerHTML = `<div class="box"><b>Lisboa · 1765</b><span id="ldtext"></span><div class="track"><i id="ldbar"></i></div></div><div class="thin"><i id="ldthin"></i></div>`;
+bar.innerHTML = `<div class="cover"><div class="box"><small>${T("ui.load.place")}</small><b>Lisboa · 1765</b><span class="rule">❦</span><em id="ldtext"></em><div class="track"><i id="ldbar"></i></div><p>${T("ui.load.line")}</p></div></div><div class="thin"><i id="ldthin"></i></div>`;
 document.body.append(bar);
 const loading = (text, f) => {
   if (!document.querySelector("#ldtext")) return; // the scene is open; only the thin line still fills
@@ -494,7 +494,7 @@ function frame(now) {
   night();
   if (!far && darkness() > 0) glowing(), lampLight(darkness());
   if (!far) windowLights(v), drawLights(ctx, v, darkness());
-  drawMarks(ctx, v, anim.t, cam.zf);
+  drawMarks(ctx, v, anim.t, cam.zf, cutByScene);
   showZoom();
 }
 
@@ -580,6 +580,22 @@ function lampLight(dark) {
     ctx.drawImage(lampCanvas, x0, y0);
     ctx.restore();
   }
+}
+// Cut out of g, a canvas laid over the screen from device pixel (x0, y0), whatever of the scene is drawn
+// there (m: the scene's transform): for what lies on the ground, the line to where someone is going, to
+// pass behind the houses in front of it. (Whatever covers a point of the ground in this view stands in
+// front of it.)
+function cutByScene(g, m, x0, y0, w, h) {
+  const wx0 = (x0 - m.e) / m.a,
+    wy0 = (y0 - m.f) / m.d,
+    wx1 = wx0 + w / m.a,
+    wy1 = wy0 + h / m.d;
+  g.save();
+  g.setTransform(m.a, 0, 0, m.d, m.e - x0, m.f - y0);
+  g.globalCompositeOperation = "destination-out";
+  g.imageSmoothingEnabled = false;
+  for (const o of drawn) if (o.sx < wx1 && o.sx + o.w > wx0 && o.sy < wy1 && o.sy + o.h > wy0) blit(o, g);
+  g.restore();
 }
 function glowing() {
   for (const d of drawn) {
@@ -908,17 +924,13 @@ function followSomeone() {
 }
 addEventListener("resize", resize);
 
-// The zoom selector: the whole city, then every level, the current one lit, and a step either way.
+// The zoom: a step in, a step out, and the whole city (the keys + and - step through every level).
 const zoomBar = document.createElement("div");
 zoomBar.id = "zoom";
-const LABEL = ["", "½×", "1×", "1½×", "2×", "3×", "4×", "6×"];
-zoomBar.innerHTML = `<button data-step="-1" title="${T("ui.zoomOut")}">−</button><button data-z="0" title="${T("ui.zoomAllTip")}">${T("ui.zoomAll")}</button>${ZOOMS.slice(1)
-  .map((z, i) => `<button data-z="${i + 1}">${LABEL[i + 1]}</button>`)
-  .join("")}<button data-step="1" title="${T("ui.zoomIn")}">+</button><button data-a="pick" class="pick" title="N">${T("ui.pick.button")}</button>`;
+zoomBar.innerHTML = `<button data-step="1" title="${T("ui.zoomIn")}">+</button><button data-step="-1" title="${T("ui.zoomOut")}">−</button><button data-z="0" title="${T("ui.zoomAllTip")}">${T("ui.zoomAll")}</button>`;
 zoomBar.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.a === "pick") return followSomeone();
   zoomTo(b.dataset.step ? cam.z + Number(b.dataset.step) : Number(b.dataset.z));
 });
 document.body.append(zoomBar);
@@ -1028,6 +1040,7 @@ requestAnimationFrame(() =>
         toArcades: () => marketUnderArcades(false),
         governorKey: () => retryGovernor(),
         timelapse: () => (TL.on ? stopFast() : startFast()),
+        pick: () => followSomeone(),
         newRun,
         flyTo: (x, y, who) => {
           [cam.x, cam.y] = toScreen(x, y);
@@ -1039,7 +1052,12 @@ requestAnimationFrame(() =>
           else following = false;
         },
       });
-      document.querySelector("#hint").textContent = T("ui.hint");
+      // the hint, each part apart, its key (N, L, Space) as a key cap
+      document.querySelector("#hint").innerHTML = T("ui.hint")
+        .split(" · ")
+        .map((part) => `<span>${part.replace(/^(N|L|Space|Espaço) /, "<kbd>$1</kbd> ")}</span>`)
+        .join(" "); // (the spaces between, for the line to wrap on a narrow screen)
+      setTimeout(() => document.querySelector("#hint").classList.add("gone"), 60000); // the hint, for the first minute only
       showTimelapse();
       // for poking at the scene from the console
       window.view = (x, y, z = 2) => (([cam.x, cam.y] = toScreen(x, y)), (cam.z = Math.max(0, ZOOMS.indexOf(z))), (cam.zf = cam.tz = ZOOMS[cam.z]), (following = false), (TL.auto = false), clampCam());
@@ -1049,12 +1067,17 @@ requestAnimationFrame(() =>
       };
       window.fast = (k = 32) => ((TL.speed = k), startFast());
     } catch (e) {
-      status.textContent = `Lisbon could not be built: ${e.message}`;
-      status.hidden = false;
+      const why = document.querySelector("#ldtext"); // (said on the loading screen, which stays up)
+      if (why) (why.textContent = `${T("ui.load.failed")} ${e.message}`), why.classList.add("failed"), (document.querySelector("#ldbar").style.width = "0");
+      else (status.textContent = `Lisbon could not be built: ${e.message}`), (status.hidden = false);
       throw e;
     }
     status.hidden = true;
-    bar.querySelector(".box").remove();
+    // the loading screen fades into the scene
+    loading(T("ui.load.people"), 1);
+    const cover = bar.querySelector(".cover");
+    cover.classList.add("gone");
+    setTimeout(() => cover.remove(), 900);
     window.ready = true;
     requestAnimationFrame((t) => ((last = t), frame(t)));
   }),

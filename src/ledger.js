@@ -8,6 +8,7 @@ import { AREAS } from "./world.js";
 import { status } from "./governor.js";
 import { ageOf, newsLine, portrait, opinion } from "./agents.js";
 import { RUN } from "./run.js";
+import { whenSaid } from "./thread.js";
 
 const $ = (s) => document.querySelector(s);
 const TABS = ["edict", "council", "market", "port", "city", "news"];
@@ -72,16 +73,21 @@ export function initLedger(c, ppl, h) {
   document.body.insertAdjacentHTML(
     "beforeend",
     `<header id="bar">
-      <div class="when"><b id="clock"></b><span id="cal"></span></div>
-      <div class="speed" role="group" aria-label="speed">
+      <div class="speed tile" role="group" aria-label="speed">
         <button data-s="0" title="Pause (Space)">❚❚</button><button data-s="1">1×</button><button data-s="2">2×</button><button data-s="4">4×</button><button data-s="8">8×</button>
       </div>
-      <div class="standing"><span id="prestige" title="${T("ui.prestigeTip")}"></span><span id="mood"></span></div>
-      <button id="timelapse" title="T">${T("ui.tl.start")}</button>
-      <button id="seed" title="${T("ui.seedTip")}">${T("ui.seed", { n: RUN.seed })}</button>
-      <button id="newrun" title="${T("ui.newRunTip")}">${T("ui.newRun")}</button>
-      <button id="lang" title="Language">${LANG === "pt" ? "EN" : "PT"}</button>
-      <button id="toggle" title="L">${T("ui.ledger")}</button>
+      <div class="cartouche tile"><b class="when" id="clock"></b><span class="sub"><span id="cal"></span> · <span id="prestige" title="${T("ui.prestigeTip")}"></span> · <span id="mood"></span></span></div>
+      <div class="acts tile">
+        <button id="pick" class="primary" title="N">${T("ui.pick.button")}<kbd>N</kbd></button>
+        <button id="toggle" title="L">${T("ui.ledger")}<kbd>L</kbd></button>
+        <button id="more" title="${T("ui.moreMenu")}" aria-haspopup="true" aria-expanded="false">⋯</button>
+        <div id="menu" class="tile" hidden>
+          <button id="timelapse" title="T">${T("ui.tl.start")}</button>
+          <button id="newrun" title="${T("ui.newRunTip")}">${T("ui.newRun")}</button>
+          <button id="seed" title="${T("ui.seedTip")}">${T("ui.seed", { n: RUN.seed })}</button>
+          <button id="lang" title="Language">${LANG === "pt" ? "English" : "Português"}</button>
+        </div>
+      </div>
     </header>
     <aside id="ledger" ${innerWidth < 760 ? "hidden" : ""}>
       <h1>${T("ui.ledger")}</h1>
@@ -98,6 +104,16 @@ export function initLedger(c, ppl, h) {
     else (clock.speed = Number(s)), (clock.paused = false);
   });
   $("#toggle").addEventListener("click", () => ($("#ledger").hidden = !$("#ledger").hidden));
+  $("#pick").addEventListener("click", () => hooks.pick?.());
+  const menu = (open) => {
+    $("#menu").hidden = !open;
+    $("#more").setAttribute("aria-expanded", String(open));
+    $("#more").classList.toggle("on", open);
+  };
+  $("#more").addEventListener("click", () => menu($("#menu").hidden));
+  $("#menu").addEventListener("click", (e) => e.target.closest("button") && e.target.id !== "seed" && menu(false));
+  addEventListener("click", (e) => !e.target.closest("#bar .acts") && menu(false));
+  addEventListener("keydown", (e) => e.key === "Escape" && menu(false));
   $("#timelapse").addEventListener("click", () => hooks.timelapse?.());
   // the run's seed: a link that replays this city (the people's choices are the seed's; Claude's are his own)
   $("#seed").addEventListener("click", () => {
@@ -134,6 +150,18 @@ export function initLedger(c, ppl, h) {
     const li = e.target.closest("li[data-at]");
     if (li) hooks.flyTo(...li.dataset.at.split(",").map(Number), li.dataset.who);
   });
+  // ("toggle" does not bubble: caught on its way down)
+  $("#who").addEventListener(
+    "toggle",
+    (e) => {
+      if (!e.target.matches?.("details.more")) return;
+      moreOpen = e.target.open;
+      try {
+        localStorage.setItem("terreiro.more", moreOpen ? "1" : "0");
+      } catch {}
+    },
+    true,
+  );
   $("#who").addEventListener("click", (e) => {
     const a = e.target.closest("[data-person]");
     if (a) hooks.follow(Number(a.dataset.person));
@@ -152,8 +180,7 @@ const bar = (v, max, cls = "") => `<span class="bar ${cls}"><i style="width:${Ma
 function whyChain(p) {
   const o = p.mind?.opts?.[0];
   if (!o?.keys?.length) return "";
-  // (what they knew when the scene opened was seen before it: before daybreak)
-  const at = (t) => (t < 0 ? T("ui.why.early") : T("ui.why.at", { t: hhmm((((t / DAY) * 24 + 6.5) % 24 + 24) % 24) }));
+  const at = whenSaid;
   const who = (name, id) => (id != null ? `<a data-person="${id}">${esc(name)}</a>` : esc(name));
   const rows = o.keys
     .map((k) => {
@@ -167,8 +194,42 @@ function whyChain(p) {
       return `<li><b>${esc(val === null ? what : `${what}: ${val}`)}</b><small>${steps.join(" ← ")}</small></li>`;
     })
     .join("");
-  return `<h3>${T("ui.why.title")}</h3><p class="because">${esc(o.label)}</p><ul class="chain">${rows}</ul>`;
+  return rows ? `<ul class="chain">${rows}</ul>` : "";
 }
+// What they chose and why, said first: the choice with its reasons and where each belief came from, the
+// plan it took the place of if they changed their mind, then what it won over, the losers' bars on the
+// same scale as the winner's.
+function whyFirst(p) {
+  const [o, ...rest] = p.mind?.opts || [];
+  if (!o) return "";
+  const alt = rest
+    .slice(0, 2)
+    .map((a) => `<li><span class="u">${bar(a.u, 1.2, "dim")}</span> ${esc(a.label)}</li>`)
+    .join("");
+  return `<h3>${T("ui.why.title")} <small>${ago(p.mind.t)}</small></h3>
+    <p class="because"><span class="u">${bar(o.u, 1.2)}</span> <b>${esc(o.label)}</b>${o.why.length ? `<small>${o.why.map(esc).join(" · ")}</small>` : ""}</p>
+    ${whyChain(p)}
+    ${p.mind.was ? `<p class="was">${T("ui.was", { was: esc(p.mind.was) })}</p>` : ""}
+    ${alt ? `<h3>${T("ui.instead")}</h3><ul class="mind">${alt}</ul>` : ""}`;
+}
+// The one or two traits that stand out, in words ("devout · impatient"); the middling ones go unsaid.
+function standout(p) {
+  if (!p.traits) return "";
+  return Object.entries(p.traits)
+    .filter(([, v]) => Math.abs(v - 0.5) >= 0.25)
+    .sort((a, b) => Math.abs(b[1] - 0.5) - Math.abs(a[1] - 0.5))
+    .slice(0, 2)
+    .map(([k, v]) => T(`traitWord.${v > 0.5 ? "hi" : "lo"}.${k}`))
+    .join(" · ");
+}
+// whether "More" is open: kept from one person to the next, and from one visit to the next
+let moreOpen = (() => {
+  try {
+    return localStorage.getItem("terreiro.more") === "1";
+  } catch {
+    return false;
+  }
+})();
 const hhmm = (h) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`;
 const agoText = (t) => {
   const s = Math.max(0, Math.round(clock.t - t));
@@ -182,7 +243,7 @@ export function updateLedger(selected) {
   const h = hour();
   $("#clock").textContent = `${T("ui.month." + month())} ${Math.floor(year())} · ${hhmm(h)}`;
   const gov = governorFor(year());
-  $("#cal").textContent = ` ${T("ui.day")} ${dayNo() + 1} · ${gov.short[LANG]}`;
+  $("#cal").textContent = `${T("ui.day")} ${dayNo() + 1} · ${gov.short[LANG]}`;
   for (const b of document.querySelectorAll("#bar .speed button")) b.classList.toggle("on", b.dataset.s === "0" ? clock.paused : !clock.paused && Number(b.dataset.s) === clock.speed);
   // the city's standing and its mood
   $("#prestige").textContent = `★ ${Math.round(city.prestige || 0)}`;
@@ -423,10 +484,6 @@ function inspector(p) {
     .slice(0, 4)
     .map(([id, o]) => `<li><a data-person="${id}">${esc(o.name)}</a> <span class="${o.n > 0 ? "good" : "bad"}">${o.n > 0 ? "♥" : "✕"}</span> <small>${T("rel." + o.why)}</small></li>`)
     .join("");
-  // what they weighed last time they decided, best first: the chosen one marked, each with its reasons
-  const mind = (p.mind?.opts || [])
-    .map((o, i) => `<li class="${i === 0 ? "chosen" : ""}"><span class="u">${bar(o.u, 1.2, i === 0 ? "" : "dim")}</span> ${esc(o.label)}${o.why.length ? `<small>${o.why.map(esc).join(" · ")}</small>` : ""}</li>`)
-    .join("");
   const traits = p.traits
     ? Object.entries(p.traits)
         .map(([k, v]) => `<span>${T("trait." + k)} ${bar(v, 1, "dim")}</span>`)
@@ -436,20 +493,24 @@ function inspector(p) {
     .slice(1, 6)
     .map((h) => `<li><small>${ago(h.t)}</small> ${esc(h.text)}</li>`)
     .join("");
+  const marks = standout(p);
+  // the story first (what they are doing, why, and what it won over); the rest of them under "More"
   const html = `<button class="close" title="Esc">×</button>
     <canvas class="portrait" width="48" height="72"></canvas>
     <h2>${esc(p.name)}</h2>
     ${pick?.id === p.id ? `<p class="picked">${T("ui.pick." + pick.why)}</p>` : ""}
-    <p class="role">${T("role." + ((["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller") || (p.kind === "lady" && p.role === "resident") ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""} · ${T("ui.age")} ${ageOf(p)}</p>
+    <p class="role">${T("role." + ((["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller") || (p.kind === "lady" && p.role === "resident") ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""} · ${T("ui.age")} ${ageOf(p)}${marks ? `<span class="marks">${esc(marks)}</span>` : ""}</p>
     <p class="doing">${esc(p.why || "…")}</p>
-    <div class="needs"><span>${T("ui.hunger")} ${bar(p.hunger, 1, p.hunger > 0.8 ? "bad" : p.hunger > 0.55 ? "warn" : "")}</span><span>${T("ui.energy")} ${bar(p.energy ?? 1, 1, p.energy < 0.3 ? "bad" : p.energy < 0.55 ? "warn" : "")}</span><span>${T("ui.company")} ${bar(1 - (p.lonely ?? 0), 1, p.lonely > 0.7 ? "warn" : "")}</span><span>${T("ui.temper")} ${bar(p.anger, 1, p.anger > 0.55 ? "bad" : "")}</span>${p.fear > 0.05 ? `<span>${T("ui.fear")} ${bar(p.fear, 1, p.fear > 0.5 ? "bad" : "warn")}</span>` : ""}${p.proud > 0.05 ? `<span>${T("ui.proud")} ${bar(p.proud, 1, "")}</span>` : ""}</div>
-    ${mind ? `<h3>${T("ui.weighing")} <small>${ago(p.mind.t)}</small></h3><ul class="mind">${mind}</ul>` : ""}
-    ${whyChain(p)}
+    ${whyFirst(p)}
     ${voteLine(p)}
+    <details class="more" ${moreOpen ? "open" : ""}><summary>${T("ui.more")}</summary>
+    <h3>${T("ui.feeling")}</h3>
+    <div class="needs"><span>${T("ui.hunger")} ${bar(p.hunger, 1, p.hunger > 0.8 ? "bad" : p.hunger > 0.55 ? "warn" : "")}</span><span>${T("ui.energy")} ${bar(p.energy ?? 1, 1, p.energy < 0.3 ? "bad" : p.energy < 0.55 ? "warn" : "")}</span><span>${T("ui.company")} ${bar(1 - (p.lonely ?? 0), 1, p.lonely > 0.7 ? "warn" : "")}</span><span>${T("ui.temper")} ${bar(p.anger, 1, p.anger > 0.55 ? "bad" : "")}</span>${p.fear > 0.05 ? `<span>${T("ui.fear")} ${bar(p.fear, 1, p.fear > 0.5 ? "bad" : "warn")}</span>` : ""}${p.proud > 0.05 ? `<span>${T("ui.proud")} ${bar(p.proud, 1, "")}</span>` : ""}</div>
     ${traits ? `<h3>${T("ui.character")}</h3><div class="traits">${traits}</div>` : ""}
     ${knows ? `<h3>${T("ui.knows")}</h3><ul>${knows}</ul>` : ""}
     ${rel ? `<h3>${T("ui.memory")}</h3><ul>${rel}</ul>` : ""}
-    ${hist ? `<h3>${T("ui.recent")}</h3><ul class="hist">${hist}</ul>` : ""}`;
+    ${hist ? `<h3>${T("ui.recent")}</h3><ul class="hist">${hist}</ul>` : ""}
+    </details>`;
   if (html !== lastHTML || shown !== p) {
     el.innerHTML = html;
     lastHTML = html;

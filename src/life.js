@@ -11,6 +11,7 @@ import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQu
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim } from "./time.js";
 import { seeded } from "./run.js";
+import { threadFor } from "./thread.js";
 import * as E from "./economy.js";
 import { T, res as resName, districtName } from "./text.js";
 import { STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
@@ -1842,7 +1843,7 @@ function drawMoorings(ctx, v) {
   }
 }
 // Thought bubbles over heads, and the marker over the person being followed. Drawn last, above the night.
-export function drawMarks(ctx, v, t, zoom) {
+export function drawMarks(ctx, v, t, zoom, cut) {
   const icons = img.icons;
   const speechNow = performance.now() / 1000;
   for (const p of people) {
@@ -1885,7 +1886,150 @@ export function drawMarks(ctx, v, t, zoom) {
       ctx.fillRect(X - 1, Y - 5 + bob, 3, 1);
     }
   }
+  drawThread(ctx, zoom, cut);
   drawSpeech(ctx, zoom, speechNow);
+}
+
+// The why of the person followed, on the map (see thread.js): a ring at their feet, a dotted line to
+// where they are going, a tag at each place their choice rests on saying what they believe is there
+// (and, framed in red, what is there when it is not so), and fine threads from whoever told them. Drawn
+// at the screen's own size, like the balloons, and under them; from far away, the ring and the line only.
+// The line lies on the ground, so the houses in front of it hide it (cut out by main.js's `cut`); what
+// they hide shows faintly through them, so that the way behind a block can still be followed.
+const COBALT = "#2a4f9a",
+  TILE = "#f4f0e4",
+  routeCanvas = typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1, 1),
+  INK = "#1d2f5a",
+  DIM = "#5d6a86",
+  RED = "#b23a2a";
+let threadOf = null,
+  threadT = 0;
+function drawThread(ctx, zoom, cut) {
+  const p = selected;
+  if (!p || p.inside) return (threadOf = null);
+  // someone new: their thread comes in over a quarter of a second
+  if (threadOf !== p) (threadOf = p), (threadT = performance.now());
+  const fade = Math.min(1, (performance.now() - threadT) / 250);
+  const t = threadFor(p);
+  const m = ctx.getTransform();
+  const k = devicePixelRatio || 1;
+  const at = ([x, y]) => {
+    const [sx, sy] = toScreen(x, y);
+    return [m.a * sx + m.e, m.d * sy + m.f];
+  };
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = fade;
+  ctx.strokeStyle = COBALT;
+  ctx.fillStyle = COBALT;
+  ctx.lineCap = "round";
+  const ring = ([x, y], r, w) => {
+    ctx.setLineDash([]);
+    ctx.lineWidth = w * k;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * m.a, (r / 2) * m.a, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  };
+  // a line bowed a little to one side, as a thread lies
+  const bow = ([x0, y0], [x1, y1], b) => {
+    const cx = (x0 + x1) / 2 - (y1 - y0) * b,
+      cy = (y0 + y1) / 2 + (x1 - x0) * b;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(cx, cy, x1, y1);
+    ctx.stroke();
+    return Math.atan2(y1 - cy, x1 - cx);
+  };
+  const me = at(t.from);
+  // who told them, and who told that one
+  ctx.lineWidth = 1.5 * k;
+  ctx.setLineDash([1 * k, 4 * k]);
+  t.tellers.forEach((u, i) => {
+    ctx.globalAlpha = fade * (0.8 - i * 0.15);
+    bow(at(u.at), at(u.to), 0.18);
+    ring(at(u.at), 6, 1.5);
+    ctx.setLineDash([1 * k, 4 * k]);
+  });
+  ctx.globalAlpha = fade;
+  // where they are going, along the streets they will walk
+  if (t.route && routeCanvas) {
+    const pts = t.route.map(at),
+      end = pts[pts.length - 1],
+      last = pts[pts.length - 2];
+    // on a canvas of its own, just big enough
+    const pad = 14 * k,
+      x0 = Math.floor(Math.min(...pts.map((q) => q[0])) - pad),
+      y0 = Math.floor(Math.min(...pts.map((q) => q[1])) - pad),
+      w = Math.ceil(Math.max(...pts.map((q) => q[0])) + pad) - x0,
+      h = Math.ceil(Math.max(...pts.map((q) => q[1])) + pad) - y0;
+    if (routeCanvas.width < w || routeCanvas.height < h) (routeCanvas.width = Math.max(w, routeCanvas.width)), (routeCanvas.height = Math.max(h, routeCanvas.height));
+    const g = routeCanvas.getContext("2d");
+    g.globalCompositeOperation = "source-over";
+    g.clearRect(0, 0, routeCanvas.width, routeCanvas.height);
+    g.strokeStyle = g.fillStyle = COBALT;
+    g.lineCap = g.lineJoin = "round";
+    g.lineWidth = 3 * k;
+    g.setLineDash([2 * k, 7 * k]);
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x - x0, y - y0) : g.moveTo(x - x0, y - y0)));
+    g.stroke();
+    const a = Math.atan2(end[1] - last[1], end[0] - last[0]);
+    g.setLineDash([]);
+    g.beginPath();
+    g.moveTo(end[0] - x0, end[1] - y0);
+    g.lineTo(end[0] - x0 - Math.cos(a - 0.45) * 11 * k, end[1] - y0 - Math.sin(a - 0.45) * 11 * k);
+    g.lineTo(end[0] - x0 - Math.cos(a + 0.45) * 11 * k, end[1] - y0 - Math.sin(a + 0.45) * 11 * k);
+    g.fill();
+    // faintly through the houses, then plainly where nothing stands in front of it
+    ctx.globalAlpha = fade * 0.4;
+    ctx.drawImage(routeCanvas, 0, 0, w, h, x0, y0, w, h);
+    ctx.globalAlpha = fade;
+    cut?.(g, m, x0, y0, w, h);
+    ctx.drawImage(routeCanvas, 0, 0, w, h, x0, y0, w, h);
+  }
+  ring(me, 8, 2.5);
+  if (zoom >= 1) {
+    // a tag framed as a tile: a double cobalt rule (red for the truth); moved down, out of the way of
+    // any tag already placed
+    const placed = [];
+    // (kept clear of the panels over the map: the ledger on the right, the person's own on the left)
+    const ledger = document.querySelector("#ledger"),
+      who = document.querySelector("#who");
+    const right = ledger && !ledger.hidden ? ledger.getBoundingClientRect().left * k - 8 * k : ctx.canvas.width - 4;
+    const left = who && !who.hidden ? who.getBoundingClientRect().right * k + 8 * k : 4;
+    const tag = (x, y, lines, frame) => {
+      const pad = 6 * k,
+        lh = 15 * k;
+      ctx.setLineDash([]);
+      const w = Math.ceil(Math.max(...lines.map(([font, s]) => ((ctx.font = font), ctx.measureText(s).width)))) + pad * 2,
+        h = lines.length * lh + pad;
+      const x0 = Math.round(Math.min(right - w, Math.max(left, x)));
+      let y0 = Math.round(y);
+      while (placed.some(([a, b, c, d]) => x0 < a + c && x0 + w > a && y0 < b + d && y0 + h > b)) y0 += 4 * k;
+      placed.push([x0, y0, w, h]);
+      ctx.fillStyle = TILE;
+      ctx.fillRect(x0, y0, w, h);
+      ctx.strokeStyle = frame;
+      ctx.lineWidth = 1.5 * k;
+      ctx.strokeRect(x0 + 0.75 * k, y0 + 0.75 * k, w - 1.5 * k, h - 1.5 * k);
+      ctx.lineWidth = 0.75 * k;
+      ctx.strokeRect(x0 + 3 * k, y0 + 3 * k, w - 6 * k, h - 6 * k);
+      ctx.textBaseline = "top";
+      lines.forEach(([font, s, colour], i) => ((ctx.font = font), (ctx.fillStyle = colour), ctx.fillText(s, x0 + pad, y0 + pad - 1 * k + i * lh)));
+      return h;
+    };
+    const sans = (wgt, px) => `${wgt} ${Math.round(px * k)}px "Alegreya Sans", sans-serif`;
+    for (const b of t.beliefs) {
+      const [x, y] = at(b.at);
+      const h = tag(x + 14 * k, y + 4 * k, [[sans(700, 13), b.label, INK], [sans(400, 12), b.believes, DIM]], COBALT);
+      if (b.truth) tag(x + 14 * k, y - h - 22 * k, [[sans(700, 13), b.truth, RED]], RED);
+    }
+    for (const u of t.tellers) {
+      const [x, y] = at(u.at);
+      tag(x - 20 * k, y + 8 * k, [[sans(500, 12.5), u.label, INK]], COBALT);
+    }
+  }
+  ctx.restore();
 }
 
 // What people say aloud, in a balloon over their head: drawn at the screen's own size so it can be read

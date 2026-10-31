@@ -136,6 +136,28 @@ function shipSeen(berth) {
   const goods = Object.keys(s.cargo).filter((k) => s.cargo[k] > 0);
   return goods.length ? { name: s.name, goods } : null;
 }
+// Where in the world a belief is about, and what is there: the same that someone would see who went and
+// looked (for the map, which shows the watcher what the person followed cannot know). Null for beliefs
+// that have no place (the edict, a rumour).
+export function beliefAt(key, p) {
+  const [kind, id] = key.split(":");
+  if (kind === "stall") {
+    // the one they are going to, if they are going to one; else the one they would go to
+    const s = p.task ? nearestShop(id, p.task.x, p.task.y) : nearestShop(id, p.x, p.y);
+    return s && { at: s.door, truth: stallHas(s) };
+  }
+  if (kind === "ship") {
+    const b = BERTHS.find((q) => q.id === id);
+    return b && { at: [b.x, b.y], truth: shipSeen(b.id) };
+  }
+  if (kind === "yard") return { at: [depot.x, depot.y], truth: city.stock[id] >= E.UNIT };
+  if (kind === "falua") return { at: [FISH_LANDING.x, FISH_LANDING.y], truth: !!(city.falua && city.falua.state === "docked" && city.falua.fish > 0) };
+  if (kind === "fire") {
+    const f = (city.fires || []).find((q) => String(q.bid) === id);
+    return f && { at: [f.x, f.y], truth: true };
+  }
+  return null;
+}
 
 // Two people compare what they know; the fresher news wins. Returns the news that changed hands.
 function exchange(a, b) {
@@ -159,7 +181,7 @@ function exchange(a, b) {
         if (line) told.push([y, x, line, false, k, kv.v]);
         if (k.startsWith("reno:") && kv.v !== "on") envy(y, +k.slice(5), kv.v, 0.5);
         // a rumour of a worse tremor frightens as much as the teller is trusted; a thief named is thought the less of
-        if (k === "rumour") y.fear = Math.min(1, fearOf(y) + 0.3 * trust(y, x.id) * (0.4 + y.traits.piety));
+        if (k === "rumour") (y.fear = Math.min(1, fearOf(y) + 0.3 * trust(y, x.id) * (0.4 + y.traits.piety))), (y.fearWhy = { k: "rumour", who: x.name, t: clock.t });
         if (k.startsWith("thief:")) {
           const th = people.find((q) => q.id === +k.slice(6));
           if (th && th !== y) relate(y, th, -0.5, "theft");
@@ -551,7 +573,7 @@ function quarrel(p, s) {
     interrupt(a);
     a.anger *= 0.6;
     a.calmUntil = clock.t + 45;
-    a.sour = { stall: s.id, until: clock.t + DAY * 0.5 };
+    a.sour = { stall: s.id, until: clock.t + DAY * 0.5, who: b.name, t: clock.t };
     stay(a, 5, null, null, { icon: ICON.ALERT, face: [b.x, b.y], kind: "quarrel" });
     // afterwards one in two has had enough and goes home; the other goes back to the end of the queue
     a.act.end = (a) => (r() < 0.5 ? (why(a, "leaveEmpty", { stall: stallName(s) }), (a.gaveUp = clock.t + 40), goHome(a, true)) : queue(a, s, "food", null, 12 + r() * 10));
@@ -1268,7 +1290,7 @@ function restorePeople(saved) {
     const c = nearestFree(s.x, s.y, 6, false, true);
     if (c < 0) continue;
     const p = makePerson(s.kind, c, { role: s.role });
-    Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, hist: s.hist || [], rel: new Map(s.rel || []) });
+    Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, fearWhy: s.fearWhy || null, proud: s.proud || 0, proudWhy: s.proudWhy || null, hist: s.hist || [], rel: new Map(s.rel || []) });
     if (s.inside) (p.inside = true), taken.delete(p.cell);
     nextId = Math.max(nextId, p.id + 1);
   }
@@ -1413,8 +1435,18 @@ function said(p, key, seen, heard, vars = {}) {
   if (!k) return null;
   cite(key);
   const line = k.from ? T("mind." + heard, { ...vars, who: k.from }) : T("mind." + seen, { ...vars, ago: ago(k.t) });
-  return k.from && trust(p, k.fromId) < 0.5 ? line + T("mind.distrust", { who: k.from }) : line;
+  if (!k.from) return line;
+  // a friend's word is taken, an enemy's doubted: said with what made them so
+  const t = trust(p, k.fromId),
+    o = p.rel.get(k.fromId);
+  const because = o?.why ? ` (${T("rel." + o.why)})` : "";
+  return t < 0.5 ? line + T("mind.distrust", { who: k.from }) + because : t > 0.8 ? line + T("mind.trusted", { who: k.from }) + because : line;
 }
+// What frightened them, and what made them proud of their city: said beside the fear and the work they
+// weigh. (A rumour is said already, by whoever spread it.)
+const fearSince = (p) => (p.fearWhy && !(p.fearWhy.k === "rumour" && p.know.rumour) ? T("mind.fearOf." + p.fearWhy.k, { who: p.fearWhy.who, ago: ago(p.fearWhy.t) }) : "");
+const afraid = (p) => T("mind.afraid", { n: pct(fearOf(p)) }) + fearSince(p);
+const prideIn = (p) => (p.proud > 0.15 && p.proudWhy ? T("mind.prideOf." + p.proudWhy.k, { what: p.proudWhy.what }) : null);
 const IDLE_GOALS = new Set(["stroll", "company", "curious", "shop", "sights", "pray", "fear"]); // plans held loosely
 const urge = (h) => Math.max(0, (h - 0.3) / 0.7) ** 1.4 * 1.2; // how much hunger presses
 const pct = (v) => Math.round(Math.min(1, v) * 100);
@@ -1458,13 +1490,14 @@ function bestFood(p) {
     let prob = !k ? 0.35 : k.v ? 0.35 + 0.6 * c : 0.35 - 0.3 * c;
     const ship = BERTHS.some((b) => (knows(p, "ship:" + b.id)?.goods || []).some((g) => s.goods.includes(g)));
     if (k && !k.v && ship) prob += 0.2;
-    if (p.gaveUp > clock.t) prob *= 0.3;
+    const gaveUp = p.gaveUp > clock.t;
+    if (gaveUp) prob *= 0.3;
     const sour = p.sour?.stall === id && p.sour.until > clock.t; // where they quarrelled this morning, they would rather not go back
     if (sour) prob *= 0.6;
     if (p.pref === (id === "fish" ? "fish" : "bread")) prob += 0.05;
     const stall = stallName(s);
     const why = !k ? T("mind.noIdea", { stall }) : k.v ? said(p, "stall:" + id, "sawHas", "heardHas", { stall }) : said(p, "stall:" + id, "sawEmpty", "heardEmpty", { stall }) + (ship ? T("mind.butShip") : "");
-    add(prob, Math.hypot(s.door[0] - p.x, s.door[1] - p.y), T("goal.eatStall", { stall }), why + (sour ? T("mind.sour") : ""), (p) => goBuy(p, s, k?.v ? k.from : null));
+    add(prob, Math.hypot(s.door[0] - p.x, s.door[1] - p.y), T("goal.eatStall", { stall }), why + (sour ? T("mind.sour", { who: p.sour.who, ago: ago(p.sour.t) }) : "") + (gaveUp ? T("mind.gaveUp", { ago: ago(p.gaveUp - 40) }) : ""), (p) => goBuy(p, s, k?.v ? k.from : null));
   }
   return out.sort((a, b) => b.v - a.v)[0];
 }
@@ -1482,7 +1515,8 @@ function weigh(p) {
   const t = p.traits,
     h = hour();
   // a tired body gives less to its work; pride in the city gives more
-  const fit = 0.55 + 0.45 * p.energy + 0.15 * (p.proud || 0);
+  const fit = 0.55 + 0.45 * p.energy + 0.15 * (p.proud || 0),
+    pr = prideIn(p);
   // eating
   if (p.hunger > 0.3) {
     const f = bestFood(p);
@@ -1497,8 +1531,8 @@ function weigh(p) {
       const short = E.FOOD.some((g) => city.stock[g] < 20);
       const river = p.riverFear > clock.t; // since the wave, the quay frightens them
       add("work", (0.35 + 0.45 * t.diligence) * fit + (food && short ? 0.3 : 0) + (food && p.hunger > 0.6 ? 0.3 : 0) - (river ? 0.3 : 0), T("goal.unload", { ship: k.name }),
-        [said(p, "ship:" + b.id, "shipIn", "shipHeard", { ship: k.name, berth: T("berth." + b.id) }), food && short && T("mind.marketShort"), food && p.hunger > 0.6 && T("mind.bite"), river && T("mind.riverFear")], (p) => unload(p, b), [], b);
-    } else if (p.kind === "galego" && FOUNTAINS.some(onShow)) add("work", (0.2 + 0.25 * t.diligence) * fit, T("goal.water"), [T("mind.noShip")], (p) => carryWater(p));
+        [said(p, "ship:" + b.id, "shipIn", "shipHeard", { ship: k.name, berth: T("berth." + b.id) }), food && short && T("mind.marketShort"), food && p.hunger > 0.6 && T("mind.bite"), river && T("mind.riverFear"), pr], (p) => unload(p, b), [], b);
+    } else if (p.kind === "galego" && FOUNTAINS.some(onShow)) add("work", (0.2 + 0.25 * t.diligence) * fit, T("goal.water"), [T("mind.noShip"), pr], (p) => carryWater(p));
     else add("work", 0.12 + 0.1 * t.diligence, T("goal.waitShip"), [T("mind.noShip")], (p) => waitOnQuay(p));
   }
   if (p.role === "builder" && h <= 18.5) {
@@ -1508,11 +1542,11 @@ function weigh(p) {
       const first = c.prio && s.district === c.prio && T("mind.edictFirst", { district: districtName(s.district) });
       const king = s.job && T("mind.kingsWork");
       const district = districtName(s.district);
-      if (E.ready(s)) add("work", (0.4 + 0.45 * t.diligence) * fit + (first ? 0.12 : 0) + (king ? 0.08 : 0), T("goal.build", { district, phase: T("phase." + E.phaseOf(s).name) }), [T("mind.siteReady", { district, phase: T("phase." + E.phaseOf(s).name) }), first || king], (p) => buildAt(p, s, c.prio), [], s);
+      if (E.ready(s)) add("work", (0.4 + 0.45 * t.diligence) * fit + (first ? 0.12 : 0) + (king ? 0.08 : 0), T("goal.build", { district, phase: T("phase." + E.phaseOf(s).name) }), [T("mind.siteReady", { district, phase: T("phase." + E.phaseOf(s).name) }), first || king, pr], (p) => buildAt(p, s, c.prio), [], s);
       else {
         const m = E.missing(s);
         const g = Object.keys(m).filter((g) => p.know["yard:" + g]?.v !== false).sort((a, b) => m[b] - m[a])[0];
-        if (g) add("work", (0.35 + 0.4 * t.diligence) * fit + (first ? 0.12 : 0), T("goal.fetch", { res: resName(g), district }), [T("mind.siteNeeds", { res: resName(g), district }), said(p, "yard:" + g, "yardSaw", "yardHeard", { res: resName(g) }) || T("mind.yardHope", { res: resName(g) }), first], (p) => buildAt(p, s, c.prio), [], s);
+        if (g) add("work", (0.35 + 0.4 * t.diligence) * fit + (first ? 0.12 : 0), T("goal.fetch", { res: resName(g), district }), [T("mind.siteNeeds", { res: resName(g), district }), said(p, "yard:" + g, "yardSaw", "yardHeard", { res: resName(g) }) || T("mind.yardHope", { res: resName(g) }), first, pr], (p) => buildAt(p, s, c.prio), [], s);
         else {
           const g0 = Object.keys(m)[0];
           add("work", 0.12 + 0.1 * t.diligence, T("goal.waitGoods", { res: resName(g0) }), [said(p, "yard:" + g0, "yardOutSaw", "yardOutHeard", { res: resName(g0) })], (p) => waitForGoods(p, g0));
@@ -1522,11 +1556,11 @@ function weigh(p) {
   }
   if (p.role === "shipwright" && h <= 18.5) {
     const hull = (hooks.hulls || []).filter((q) => q.stage >= 0 && q.stage <= 2 && !q.launchAt).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
-    if (hull) add("work", (0.4 + 0.45 * t.diligence) * fit, T("goal.shipwork", { stage: T("hull." + hull.stage) }), [T("mind.hullStage", { stage: T("hull." + hull.stage), pct: pct(hull.work / (hooks.hullWork || 90)) })], (p) => shipwork(p, hull), [], hull);
+    if (hull) add("work", (0.4 + 0.45 * t.diligence) * fit, T("goal.shipwork", { stage: T("hull." + hull.stage) }), [T("mind.hullStage", { stage: T("hull." + hull.stage), pct: pct(hull.work / (hooks.hullWork || 90)) }), pr], (p) => shipwork(p, hull), [], hull);
   }
   if (p.role === "varina") {
     if (p.fish > 0) add("work", 0.5 + 0.35 * t.diligence, T("goal.sell"), [T("mind.basket")], (p) => cryFish(p));
-    else if (knows(p, "falua")) add("work", (0.5 + 0.4 * t.diligence) * fit, T("goal.falua"), [said(p, "falua", "faluaSaw", "faluaHeard")], (p) => fetchFish(p));
+    else if (knows(p, "falua")) add("work", (0.5 + 0.4 * t.diligence) * fit, T("goal.falua"), [said(p, "falua", "faluaSaw", "faluaHeard"), pr], (p) => fetchFish(p));
     else add("work", 0.12 + 0.1 * t.diligence, T("goal.waitFalua"), [T("mind.noFalua")], (p) => waitForFalua(p));
   }
   if (p.role === "guard") {
@@ -1597,8 +1631,8 @@ function weigh(p) {
     // open crossings a while longer, and by the river they will not stay, whatever the work
     const shaken = !panic && fearOf(p) > 0.45;
     const pull = panic ? 1 : open ? (shaking() ? 0.6 : fearOf(p) > 0.55 ? 0.1 : -0.3) : shaken ? 0.9 * (fearOf(p) - 0.45) : 0;
-    add("fear", fearOf(p) * 1.1 + pull, T(open ? "goal.stayOpen" : "goal.flee"), [T("mind.afraid", { n: pct(fearOf(p)) }), panic && T("mind.shaking"), !open && shaken && T("mind.stillShaken"), rumour], (p) => flee(p));
-    if (t.piety > 0.55) add("pray", fearOf(p) * t.piety, T("goal.pray"), [T("mind.afraid", { n: pct(fearOf(p)) }), T("mind.devotion")], (p) => pray(p));
+    add("fear", fearOf(p) * 1.1 + pull, T(open ? "goal.stayOpen" : "goal.flee"), [afraid(p), panic && T("mind.shaking"), !open && shaken && T("mind.stillShaken"), rumour], (p) => flee(p));
+    if (t.piety > 0.55) add("pray", fearOf(p) * t.piety, T("goal.pray"), [afraid(p), T("mind.devotion")], (p) => pray(p));
   }
   // a fire they know of: fetch water, keep away, or (a soldier) take charge
   for (const f of city.fires || []) {
@@ -1617,7 +1651,7 @@ function weigh(p) {
   // a preacher they have heard: the devout and the frightened go to listen
   if (city.preacher && p.know.preacher && !["guard", "preacher"].includes(p.role)) {
     const q = people.find((x) => x.id === city.preacher.id);
-    if (q) add("curious", 0.05 + 0.6 * t.piety + 0.3 * fearOf(p) + 0.1 * t.curiosity, T("goal.listenPreacher", { who: q.name }), [said(p, "preacher", "preacherSaw", "preacherHeard", { who: q.name }), t.piety > 0.6 && T("mind.devout"), fearOf(p) > 0.3 && T("mind.afraid", { n: pct(fearOf(p)) })], (p) => listen(p, q));
+    if (q) add("curious", 0.05 + 0.6 * t.piety + 0.3 * fearOf(p) + 0.1 * t.curiosity, T("goal.listenPreacher", { who: q.name }), [said(p, "preacher", "preacherSaw", "preacherHeard", { who: q.name }), t.piety > 0.6 && T("mind.devout"), fearOf(p) > 0.3 && afraid(p)], (p) => listen(p, q));
   }
   // a friend hurt and nobody with him: help him to the friars (a friar helps anyone)
   if (!injured(p))
@@ -1684,7 +1718,7 @@ function rethink(p) {
   interrupt(p);
   p.waitedAt = null;
   if (real) bubble(p, ICON.ASK, 1.5);
-  p.mind = { t: clock.t, opts: opts.slice(0, 4).map(({ key, u, label, why, keys }) => ({ key, u, label, why, keys })), changed: real }; // (leaving off a stroll is no change of mind)
+  p.mind = { t: clock.t, opts: opts.slice(0, 4).map(({ key, u, label, why, keys }) => ({ key, u, label, why, keys })), changed: real, was: real ? p.goal.label : null }; // (leaving off a stroll is no change of mind)
   p.goal = { key: best.key, label: best.label, u: best.u, at: best.at };
   best.run(p);
 }
@@ -1728,6 +1762,7 @@ export function waveHits(reach) {
       remember(p, T("told.waveCaught"));
       if (r() < 0.25) (p.injured = clock.t + DAY * 0.5), (p.carer = null), (p.wasHurt = true), (city.hurtCount = (city.hurtCount || 0) + 1), learn(p, "hurt:" + p.id, p.name);
       p.fear = 1;
+      p.fearWhy = { k: "wave", t: clock.t };
     } else if (p.y < 45) remember(p, T("told.waveSaw"));
     if (p.y < INLAND && p.whyKey !== "flee") bolt(p);
     if (p.y < 45) p.riverFear = clock.t + DAY * 2;
@@ -1743,6 +1778,7 @@ function toTheatre(p) {
       end: (p) => {
         p.lonely = Math.max(0, p.lonely - 0.4);
         p.proud = Math.min(1, (p.proud || 0) + 0.15);
+        p.proudWhy = { k: "theatre" };
         remember(p, T("told.theatre"));
       },
     }), { loose: true, near: 4 });
@@ -1756,6 +1792,7 @@ function toSchool(p) {
       face: [x, y + 2],
       end: (p) => {
         p.proud = Math.min(1, (p.proud || 0) + 0.1);
+        p.proudWhy = { k: "school" };
         remember(p, T("told.school"));
       },
     }), { loose: true, near: 4 });
@@ -1823,6 +1860,7 @@ export function feelQuake(strong) {
     // by the water they remember the wave of 1755 and run first
     const shore = p.y < 15 ? 0.25 : 0;
     p.fear = Math.min(1, Math.max(fearOf(p), 0.4 + 0.45 * (1 - p.traits.patience) + 0.15 * p.traits.piety + shore + (strong ? 0.15 : 0)));
+    p.fearWhy = { k: "quake", t: clock.t };
     remember(p, T("told.quake"));
     if (p.inside) continue;
     bubble(p, ICON.ALERT, 2.5);
@@ -1948,7 +1986,7 @@ export function fireOut(f, saved) {
   for (const p of people) {
     if (!p.know["fire:" + f.bid]) continue;
     delete p.know["fire:" + f.bid];
-    if (!saved && p.home && Math.hypot(p.home[0] - f.x, p.home[1] - f.y) < 12) (p.fear = Math.min(1, fearOf(p) + 0.25)), remember(p, T("told.fireLost", { n: 0 }));
+    if (!saved && p.home && Math.hypot(p.home[0] - f.x, p.home[1] - f.y) < 12) (p.fear = Math.min(1, fearOf(p) + 0.25)), (p.fearWhy = { k: "fireHome", t: clock.t }), remember(p, T("told.fireLost", { n: 0 }));
   }
 }
 
@@ -1991,6 +2029,7 @@ function listen(p, q) {
       end: (p) => {
         if (!city.preacher) return;
         p.fear = Math.min(1, fearOf(p) + 0.3 * p.traits.piety);
+        p.fearWhy = { k: "preacher", who: q.name, t: clock.t };
         learn(p, "rumour", "quake", q);
         remember(p, T("told.preached", { who: q.name }));
       },
@@ -2096,6 +2135,7 @@ export function launchSeen(h) {
     if (p.inside || Math.hypot(p.x - h.x, p.y - h.y) > 32) continue;
     const built = p.role === "shipwright";
     p.proud = Math.min(1, (p.proud || 0) + (built ? 1 : 0.7));
+    p.proudWhy = { k: built ? "launchBuilt" : "launch", what: h.name };
     remember(p, T(built ? "told.launchBuilt" : "told.launchSaw", { ship: h.name }));
     bubble(p, ICON.HAT, 2.5);
     if (aloud() < 0.12) say(p, "launch", { ship: h.name }, false, aloud());
@@ -2235,7 +2275,7 @@ export function ballots(s) {
 export function voted(s, win) {
   for (const p of people) {
     if (p.ballot?.sid !== s.id) continue;
-    if (p.ballot.key === win.key) (p.proud = Math.min(1, (p.proud || 0) + 0.25)), remember(p, T("told.voteWon", { what: workName(win) })), bubble(p, ICON.HAT, 2);
+    if (p.ballot.key === win.key) (p.proud = Math.min(1, (p.proud || 0) + 0.25)), (p.proudWhy = { k: "vote", what: workName(win) }), remember(p, T("told.voteWon", { what: workName(win) })), bubble(p, ICON.HAT, 2);
     else (p.anger = Math.min(1, p.anger + 0.05)), remember(p, T("told.voteLost", { what: workName(win) }));
     p.ballot = { ...p.ballot, done: true };
   }
