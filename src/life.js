@@ -11,6 +11,7 @@ import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQu
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year } from "./time.js";
 import { paving, pavingFor, PRACA_AREA } from "./ground.js";
+import { YARD_WORKS } from "./ribeira.js";
 import { seeded } from "./run.js";
 import { threadFor, rumour, believers, inFact } from "./thread.js";
 import * as E from "./economy.js";
@@ -1000,7 +1001,7 @@ export function startWork(kind, district, at, quiet = false) {
       s.scaffolds.push(sc);
       eraProps.push(sc);
     }
-  else if (!["arch", "lamps", "seawall", "pave"].includes(kind)) {
+  else if (!["arch", "lamps", "seawall", "pave", "gantry", "riverfront"].includes(kind)) {
     for (const [x, y] of [[x0 - 0.3, y0 - 0.3], [x1 + 0.3, y0 - 0.3]]) {
       const sc = withShadow(scaffoldAt(x, y, kind.startsWith("statue") ? 46 : kind === "market" ? 40 : 24), x, y, 14);
       s.scaffolds.push(sc);
@@ -1036,7 +1037,8 @@ function stepAside(p) {
 export function finishWork(s, quiet = false) {
   unscaffold(s);
   const { x0, y0, x1, y1 } = s.lot;
-  if (!["arch", "lamps", "arcadeMarket", "seawall", "pave"].includes(s.job) && !s.block) rewalk(x0, y0, x1, y1); // the fence comes down
+  if (!["arch", "lamps", "arcadeMarket", "seawall", "pave", "gantry", "riverfront"].includes(s.job) && !s.block) rewalk(x0, y0, x1, y1); // the fence comes down
+  if (YARD_WORKS.includes(s.job)) (city.yardDone ||= {})[s.job] ??= year(); // the Ribeira's next step (see applyRibeira)
   if (s.block) finishBlock(s, quiet);
   if (s.job?.startsWith("fate")) finishFate(s);
   switch (s.job) {

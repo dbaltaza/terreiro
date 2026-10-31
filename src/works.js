@@ -8,6 +8,7 @@ import { AREAS, opened, findBuilding, complexes, buildings, areaAt, matAt, M } f
 import { STATUE, MERCADO_HALL, COLUMNS, ARCADE_SHOPS, venue } from "./places.js";
 import { year } from "./time.js";
 import { PAVE_AT } from "./ground.js";
+import { nextYardWork, ENGINE_SHOP, FOUNDRY, GANTRY_X } from "./ribeira.js";
 
 const centreOf = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
 export const STATUES = { statue: "statue", statueSaint: "statue-saint", statueCommerce: "statue-commerce" };
@@ -18,6 +19,8 @@ const marketFree = (city, other) => venue.kind === "stalls" && !city.sites.some(
 const ARCADE_RECT = [ARCADE_SHOPS[0].x - 1, 34.4, ARCADE_SHOPS[ARCADE_SHOPS.length - 1].x + 1, 35.9];
 // where a fountain can go: a crossing or a small square of each part of the scene
 const FOUNTAIN_AT = { baixa: [[64.75, 62.2], [103.5, 62.2]], alfandega: [[117, 29.2]], ribeira: [[48.5, 33]] };
+// the yard's next step, offered once the one before it is done and its earliest year has come
+const yardWork = (kind, at) => (city) => (nextYardWork(year(), city.yardDone || {}) === kind ? { ribeira: [at] } : {});
 // lamps: the middle of each part (the lamp posts themselves go along its streets)
 const LAMPS_AT = { terreiro: [76, 30], baixa: [76.5, 62.2], ribeira: [48.5, 25], alfandega: [117, 46.2] };
 
@@ -44,6 +47,12 @@ export const WORKS = {
   // the Terreiro paved in white calçada, while it is still trodden earth (from 1875 it is paved anyway); its
   // builders work out on the square, with no fence across it
   pave: { places: (city) => (city.paved || year() >= 1875 ? {} : { terreiro: [PAVE_AT] }), size: 1, open: true, phases: [{ name: "levelling", need: { lime: 1 }, work: 14 }, { name: "setts", need: { stone: 6 }, work: 30 }] },
+  // the Ribeira das Naus, a step at a time (ribeira.js): an engine shop, a foundry, an electric gantry over
+  // the slipways, and at last, the Arsenal gone, the riverside given back to the city
+  engineShop: { places: yardWork("engineShop", centreOf(ENGINE_SHOP)), rect: ENGINE_SHOP, phases: [{ name: "walls", need: { stone: 3, lime: 2 }, work: 18 }, { name: "machines", need: { iron: 3 }, work: 16 }] },
+  foundry: { places: yardWork("foundry", centreOf(FOUNDRY)), rect: FOUNDRY, phases: [{ name: "walls", need: { stone: 4, lime: 2 }, work: 20 }, { name: "furnaces", need: { iron: 3, stone: 1 }, work: 18 }] },
+  gantry: { places: yardWork("gantry", [GANTRY_X, 6]), size: 1, open: true, phases: [{ name: "girders", need: { iron: 6 }, work: 22 }, { name: "rails", need: { iron: 2, timber: 1 }, work: 12 }] },
+  riverfront: { places: yardWork("riverfront", [24, 10]), size: 1, open: true, phases: [{ name: "clearing", need: {}, work: 14 }, { name: "steps", need: { stone: 4, lime: 1 }, work: 20 }] },
   lamps: { places: () => Object.fromEntries(Object.entries(LAMPS_AT).map(([d, p]) => [d, [p]])), size: 1, phases: [{ name: "lamps", need: { iron: 2, oil: 2 }, work: 12 }] },
 };
 

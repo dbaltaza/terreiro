@@ -2168,6 +2168,15 @@ function like(p, kind) {
       return [0.15 + 0.45 * t.pride + 0.2 * t.curiosity, "voteTiles"];
     case "renewStorey":
       return [0.2 + 0.3 * t.diligence + (p.role === "builder" ? 0.3 : 0), "voteRoom"];
+    case "engineShop":
+    case "foundry":
+    case "gantry": {
+      // the Arsenal keeping up with the times: its shipwrights and the merchants for it, and the curious
+      const own = p.role === "shipwright";
+      return [0.1 + (own ? 0.55 : 0) + (p.role === "merchant" ? 0.25 : 0) + 0.25 * t.curiosity + 0.15 * t.pride, own ? "voteCraft" : "voteModern"];
+    }
+    case "riverfront":
+      return [0.2 + 0.3 * t.sociability + 0.2 * t.pride + (["elder", "lady"].includes(p.kind) ? 0.2 : 0), "voteRiver"];
     case "pave":
       // no more mud on the square in winter: the proud, and those who trade on it, are all for it
       return [0.15 + 0.35 * t.pride + 0.1 * t.diligence + (["merchant", "seller", "varina"].includes(p.role) ? 0.3 : 0), "votePave"];
