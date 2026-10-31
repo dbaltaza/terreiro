@@ -117,12 +117,30 @@ const WALE = hex("#3a2a20"),
   WINDOW = hex("#2a2622"),
   PORT = hex("#241c18"),
   DECK = hex("#c9a46c");
-export function renderHull(cx, cy, len, beam, stage, progress = 1, afloat = false) {
+// `kind`: what the yard builds in its era (ribeira.js): a wooden nau ("wood"); a paddle steamer, a wooden
+// hull with her engine, paddle boxes and funnel ("paddle"); an iron steamer, her frames of iron and her
+// plates riveted on in red lead, finished black with a funnel, a screw and a bridge ("iron"); or a steel
+// warship, her hull put together in blocks from the bow, grey, with two funnels, a bridge and a turret
+// ("steel").
+const IRON_FRAME = hex("#4a4b50"),
+  RED_LEAD = hex("#a24d38"),
+  STEEL_RAW = hex("#8b9198"),
+  BLACK = hex("#2c2c30"),
+  BOOT = hex("#7a2e24"),
+  FUNNEL = hex("#26262a"),
+  FUNNEL_BAND = hex("#a8352e"),
+  WHITE = hex("#e6e2d6"),
+  GREY = hex("#9aa0a6"),
+  GREY_HULL = hex("#7c838b"),
+  STEEL_DECK = hex("#8a8070");
+export function renderHull(cx, cy, len, beam, stage, progress = 1, afloat = false, kind = "wood") {
   const y0 = cy - len / 2,
     zk = 6, // the keel's top, on its blocks
     D = 24; // her depth amidships, keel to gunwale
-  // the gunwale's height along her: the sheer rising to the bow and to the raised stern
-  const sheer = (t) => zk + D + 5 * ((t - 0.45) / 0.55) ** 2 + (t > 0.78 ? 5 : 0);
+  const metal = kind === "iron" || kind === "steel";
+  // the gunwale's height along her: the sheer rising to the bow and to the raised stern (a steamer of iron
+  // or steel is flush-decked, her sheer gentler)
+  const sheer = (t) => zk + D + (metal ? 3 : 5) * ((t - 0.45) / 0.55) ** 2 + (t > 0.78 && !metal ? 5 : 0);
   // her half-breadth along her: fine at the bow, full aft, square at the transom
   const half = (t) => (t < 0.55 ? beam * Math.sqrt(Math.max(0, 1 - ((t - 0.55) / 0.55) ** 2)) : beam * (1 - 0.32 * ((t - 0.55) / 0.45) ** 2));
   // and at a height: round in the bilge, widest a little below the gunwale, falling in above it
@@ -133,21 +151,60 @@ export function renderHull(cx, cy, len, beam, stage, progress = 1, afloat = fals
     return B * (1 - 0.13 * ((z - zmb) / (sheer(t) - zmb)) ** 2);
   };
   const ribs = Math.round(len * 2.6);
-  const raised = stage > 0 ? 1.02 : 0.08 + 0.94 * progress; // how far the frames have gone up, from the bow
-  const strakes = stage > 1 ? Infinity : stage === 1 ? zk + (0.1 + 0.9 * progress) * D : -1;
+  const blocks = kind === "steel" && stage === 0; // a steel hull goes up in blocks, a sixth of her at a time
+  const raised = blocks ? Math.floor(progress * 6 + 1e-6) / 6 : stage > 0 ? 1.02 : 0.08 + 0.94 * progress; // how far the frames have gone up, from the bow
+  const strakes = blocks ? Infinity : stage > 1 ? Infinity : stage === 1 ? zk + (0.1 + 0.9 * progress) * D : -1;
   const done = stage >= 2;
+  const deckAt = (t) => sheer(t) - 1.6 - (t > 0.78 && !metal ? 5 : 0);
+  // what a steamer carries above her deck, finished: funnels, paddle boxes, a bridge, masts, a turret
+  const along = (t, at, r) => Math.abs((t - at) * len) < r;
+  function fitted(t, s, a, z) {
+    const dz = z - deckAt(t);
+    const funnel = (at, H, col, band) => (Math.hypot((t - at) * len, s) < 0.3 && dz > -1 && dz < H ? (dz > H - 3 ? band : col) : 0);
+    const mast = (at, H) => along(t, at, 0.05) && a < 0.05 && dz > 0 && dz < H;
+    if (kind === "paddle") {
+      const f = funnel(0.48, 30, 15, 16);
+      if (f) return f;
+      // the paddle boxes, either side amidships: a half wheel standing above the gunwale
+      const B = half(0.48);
+      if (a > B - 0.1 && a < B + 0.45 && Math.hypot((t - 0.48) * len, (z - deckAt(0.48) + 4) / 12) < 1.05 && z > deckAt(0.48) - 10) return 14;
+      if (mast(0.2, 44) || mast(0.74, 40)) return 4;
+      return 0;
+    }
+    if (kind === "iron") {
+      const f = funnel(0.46, 26, 15, 16);
+      if (f) return f;
+      if (t > 0.3 && t < 0.4 && a < half(t) * 0.7 && dz > 0 && dz < 10) return dz > 6 && dz < 8 && (Math.floor(s * 8) & 1) ? 8 : 17; // the bridge, its windows
+      if (mast(0.16, 40) || mast(0.76, 36)) return 4;
+      return 0;
+    }
+    if (kind === "steel") {
+      const f = funnel(0.44, 22, 21, 15) || funnel(0.57, 22, 21, 15);
+      if (f) return f;
+      if (t > 0.3 && t < 0.38 && a < half(t) * 0.75 && dz > 0 && dz < 14) return dz > 10 && dz < 12 && (Math.floor(s * 8) & 1) ? 8 : 18; // the bridge
+      if (Math.hypot((t - 0.15) * len, s) < 0.45 && dz > 0 && dz < 6) return 18; // the forward turret
+      if (along(t, 0.15, 0.5) && Math.abs(s) < 0.06 && Math.abs(dz - 4) < 0.8 && t < 0.15) return 18; // its gun
+      if (mast(0.34, 46)) return 4;
+      return 0;
+    }
+    return 0;
+  }
   function material(x, y, z) {
     const t = (y - y0) / len,
       s = x - cx,
       a = Math.abs(s);
     if (t < -0.08 || t > 1.08) return 0;
+    if (done && kind !== "wood" && t >= 0 && t <= 1 && z > deckAt(t) - 1) {
+      const f = fitted(t, s, a, z);
+      if (f) return f;
+    }
     // the keel, the stem curving up and forward at the bow, the sternpost and her rudder
     if (a < 0.08 && t >= -0.01 && t <= 1.01 && z >= zk - 3 && z <= zk + 1.5) return 3;
     if (a < 0.08 && t < 0.03 && t > -0.07) {
       const rise = zk + (0.03 - t) * 520; // the stem's curve
-      if (z >= zk && z <= Math.min(rise, sheer(0) + 7)) return 3;
+      if (z >= zk && z <= Math.min(rise, sheer(0) + 7)) return metal ? 11 : 3;
     }
-    if (a < 0.08 && t > 0.985 && t < 1.02 && z >= zk && z <= sheer(1) + 2) return 3;
+    if (a < 0.08 && t > 0.985 && t < 1.02 && z >= zk && z <= sheer(1) + 2) return metal ? 11 : 3;
     if (done && a < 0.06 && t > 1.01 && t < 1.07 && z >= zk - 2 && z <= sheer(1) - 6) return 3; // rudder
     if (!afloat) {
       if (z < zk - 3 && a < 0.22 && (((t * 7) % 1) + 1) % 1 < 0.35) return 4; // keel blocks
@@ -165,40 +222,46 @@ export function renderHull(cx, cy, len, beam, stage, progress = 1, afloat = fals
     if (a > W) return 0;
     const shell = a > W - 0.11;
     const rib = (((t * ribs) % 1) + 1) % 1;
-    const frame = (rib < 0.16 || (rib > 0.24 && rib < 0.4)) && t <= raised; // the frames go up in pairs
-    // the deck: its planks, the hatches and the beams under it
-    const deckZ = sheer(t) - 1.6 - (t > 0.78 ? 5 : 0);
+    const frame = !blocks && (rib < 0.16 || (rib > 0.24 && rib < 0.4)) && t <= raised; // the frames go up in pairs
+    const frameM = metal ? 11 : 1;
+    // the deck: its planks (or plates), the hatches and the beams under it
+    const deckZ = deckAt(t);
     if (z > deckZ - 1.2 && z <= deckZ + 0.4 && a < W) {
-      if (done) return 5;
-      if (stage === 1 && progress > 0.5 && frame) return 1;
+      if (done) return metal ? 20 : 5;
+      if (stage === 1 && progress > 0.5 && frame) return frameM;
     }
-    if (done && t > 0.78 && z > sheer(t) - 5.6 && z <= sheer(t) - 4.2 && a < W) return 5; // the quarterdeck
+    if (done && !metal && t > 0.78 && z > sheer(t) - 5.6 && z <= sheer(t) - 4.2 && a < W) return 5; // the quarterdeck
     if (shell) {
-      if (t > 0.995 && stage >= 1 && z <= strakes) return done && z > sheer(1) - 9 && z < sheer(1) - 4 && (Math.floor(s * 10) & 1) ? 8 : 2; // the transom, its windows
+      if (blocks && t > raised) return 0;
+      if (t > 0.995 && stage >= 1 && z <= strakes) return done && !metal && z > sheer(1) - 9 && z < sheer(1) - 4 && (Math.floor(s * 10) & 1) ? 8 : metal ? (done ? 13 : 12) : 2; // the transom, its windows
       if (z <= strakes) {
         if (done) {
+          if (kind === "paddle") return 13; // a steamer's hull is painted black
+          if (metal) return kind === "steel" ? 19 : 13;
           const hz = z - zk;
           if (Math.abs(hz - 0.55 * D) < 1.1 || Math.abs(hz - 0.8 * D) < 1.1) return 6; // wales
           if (hz > 0.6 * D && hz < 0.76 * D) return t > 0.12 && t < 0.92 && (t * 13) % 1 < 0.22 && hz > 0.63 * D && hz < 0.73 * D ? 9 : 7; // the band, its gunports
         }
-        return 2;
+        return metal ? 12 : 2;
       }
-      if (frame) return 1;
+      if (frame) return frameM;
       // the ribbands: battens along her outside holding the frames true while she is in frame
-      if (stage === 0 && t <= raised && (Math.abs(z - (zk + 0.45 * D)) < 0.7 || Math.abs(z - (zk + 0.8 * D)) < 0.7)) return 10;
+      if (!metal && stage === 0 && t <= raised && (Math.abs(z - (zk + 0.45 * D)) < 0.7 || Math.abs(z - (zk + 0.8 * D)) < 0.7)) return 10;
       return 0;
     }
-    if (frame && a > W - 0.2 && z > strakes) return 1; // the frames' inner faces, above the planking
+    if (frame && a > W - 0.2 && z > strakes) return frameM; // the frames' inner faces, above the planking
     return 0;
   }
-  const C = [null, OAK, PLANK, KEEL, POLE, DECK, WALE, HULL_BAND, WINDOW, PORT, shade(OAK, 1.12)];
-  const top = sheer(1) + 4;
+  const C = [null, OAK, PLANK, KEEL, POLE, DECK, WALE, HULL_BAND, WINDOW, PORT, shade(OAK, 1.12), IRON_FRAME, kind === "steel" ? STEEL_RAW : RED_LEAD, BLACK, BLACK, FUNNEL, FUNNEL_BAND, WHITE, GREY, GREY_HULL, STEEL_DECK, GREY];
+  const top = sheer(1) + (kind === "wood" ? 4 : 50);
   return renderSolid([cx - beam - 1, y0 - 0.5, cx + beam + 1, y0 + len + 0.5], top, (x, y, z) => {
     const m = material(x, y, z);
     if (!m) return null;
     let c = C[m];
     if (m === 2 && Math.floor(z) % 3 === 0) c = shade(c, 0.86); // the seams between strakes
+    if (m === 12 && (Math.floor(z) % 4 === 0 || (frac(((y - y0) / len) * len * 1.5) < 0.08))) c = shade(c, 0.8); // the plates' seams, their rivets
     if (m === 2 && done && z < zk + 7) c = HULL_TAR; // tar below her waterline
+    if ((m === 13 || m === 19) && z < zk + 7) c = BOOT; // a steamer's red below hers
     if (m === 5 && (Math.floor((x - cx) * 9) & 1)) c = shade(c, 0.9); // the deck's planks
     return [...c, m];
   });
@@ -610,5 +673,83 @@ export function renderTree(kind, variant = 0) {
     const n = hash(Math.floor((x + 2) * 9), Math.floor((y + 2) * 9) + Math.floor(z / 2.5) * 31, 71 + variant);
     const lit = k > 0.35 || x - lean < -0.15 ? 2 : n < 0.45 ? 0 : 1; // the top and the sunny side are lighter
     return [...leaves[lit === 2 ? (n < 0.6 ? 2 : 0) : lit], 2];
+  });
+}
+
+// ---- the Arsenal through the eras (ribeira.js) ----
+// A workshop of the Arsenal: walls of red brick under a slate roof with its ridge along y, tall windows in
+// round arches, a great door on the river side, square chimneys of brick (`stacks`: where, as fractions of
+// the rect, and how tall), and a louvred lantern along the ridge (`lantern`) to let the heat out.
+const BRICK = hex("#a8553f"),
+  MORTAR = hex("#c9b29a"),
+  SLATE = hex("#5a5f66"),
+  SOOT = hex("#3a302c"),
+  GLASS_D = hex("#2f3a40"),
+  DOOR = hex("#3a2a20");
+export function renderWorkshop([x0, y0, x1, y1], { wall = 40, stacks = [[0.85, 0.8, 120]], brick = BRICK, lantern = false } = {}) {
+  const xm = (x0 + x1) / 2,
+    hw = (x1 - x0) / 2,
+    ridge = wall + 22;
+  const zmax = Math.max(ridge + 8, ...stacks.map((q) => q[2])) + 2;
+  return renderSolid([x0 - 0.3, y0 - 0.3, x1 + 0.3, y1 + 0.3], zmax, (x, y, z) => {
+    for (const [fx, fy, H] of stacks) {
+      const sx = x0 + fx * (x1 - x0),
+        sy = y0 + fy * (y1 - y0);
+      if (Math.abs(x - sx) < 0.42 && Math.abs(y - sy) < 0.42 && z < H) return [...(z > H - 5 ? SOOT : frac(z / 3) < 0.2 ? MORTAR : brick), 3];
+    }
+    if (lantern && Math.abs(x - xm) < 0.55 && y > y0 + 1 && y < y1 - 1 && z > ridge - 1 && z < ridge + 7) return [...(z > ridge + 5 ? SLATE : frac(z / 2) < 0.5 ? SOOT : shade(SLATE, 1.1)), 4];
+    const roofZ = wall + 22 * (1 - Math.abs(x - xm) / (hw + 0.25));
+    if (z > wall && z <= roofZ && x > x0 - 0.25 && x < x1 + 0.25 && y > y0 - 0.12 && y < y1 + 0.12) {
+      // the slates, and the gable ends in brick
+      if ((y < y0 + 0.1 || y > y1 - 0.1) && z < roofZ - 1) return [...brick, 2];
+      return [...(frac(x * 3) < 0.15 ? shade(SLATE, 0.8) : SLATE), 1];
+    }
+    if (x < x0 || x > x1 || y < y0 || y > y1 || z > wall) return null;
+    // which face this is, and how far along it
+    const onX = Math.min(x - x0, x1 - x) < Math.min(y - y0, y1 - y),
+      u = onX ? y - y0 : x - x0;
+    if (!onX && y < y0 + 0.2 && Math.abs(x - xm) < 1 && z < 24) return [...(Math.abs(x - xm) < 0.05 ? shade(DOOR, 0.7) : DOOR), 5]; // the great door
+    const fu = frac(u / 1.6);
+    const arch = z > 12 && z < 28 + 4 * Math.sqrt(Math.max(0, 1 - ((fu - 0.5) / 0.22) ** 2)) && fu > 0.28 && fu < 0.72;
+    if (arch) return [...(frac(z / 5) < 0.12 || Math.abs(fu - 0.5) < 0.03 ? MORTAR : GLASS_D), 6];
+    return [...(frac(z / 3) < 0.18 ? MORTAR : brick), 2];
+  });
+}
+// A steam crane on rails: a black cab with its boiler's stack, and a lattice jib leaning out towards the
+// river (south, -y), its hook hanging.
+const CAB = hex("#2f3a34"),
+  JIB = hex("#55606a");
+export function renderSteamCrane(cx, cy) {
+  const foot = [cx, cy - 0.5, 18],
+    head = [cx, cy - 3.2, 66];
+  return renderSolid([cx - 1, cy - 3.6, cx + 1, cy + 1.2], 72, (x, y, z) => {
+    if (Math.abs(y - cy) < 1.1 && (Math.abs(x - cx - 0.55) < 0.06 || Math.abs(x - cx + 0.55) < 0.06) && z < 1.2) return [...IRON, 1]; // the rails
+    if (Math.abs(x - cx) < 0.6 && Math.abs(y - cy) < 0.6 && z > 1 && z < 4) return [...shade(IRON, 0.8), 2]; // the carriage
+    if (Math.hypot(x - cx, y - (cy + 0.35)) < 0.18 && z > 4 && z < 30) return [...(z > 27 ? SOOT : FUNNEL), 3]; // the boiler's stack
+    if (Math.abs(x - cx) < 0.55 && Math.abs(y - cy) < 0.55 && z >= 4 && z < 20) return [...(z > 17 ? shade(CAB, 0.8) : z > 10 && z < 14 && frac((x - cx) * 3) < 0.5 ? GLASS_D : CAB), 4];
+    const p = [x, y, z];
+    if (segDist(p, foot, head) < 0.13) return [...(frac(z / 6) < 0.3 ? shade(JIB, 0.75) : JIB), 5];
+    if (Math.abs(x - head[0]) < 0.03 && Math.abs(y - head[1]) < 0.03 && z > 30 && z < head[2]) return [...ROPE, 6];
+    if (Math.abs(x - head[0]) < 0.1 && Math.abs(y - head[1]) < 0.1 && z > 27 && z <= 30) return [...IRON, 7];
+    return null;
+  });
+}
+// One side of the electric gantry over a slipway: three steel legs at x along the slip, the girder along
+// their heads; the far side (`bridge`) carries the travelling bridge across the slip and its trolley.
+const GIRDER = hex("#6b7f91");
+export function renderGantrySide(x, y0, y1, H = 84, bridge = null) {
+  const legs = [y0 + 0.4, (y0 + y1) / 2, y1 - 0.4];
+  const [bx0, bx1] = bridge || [x, x];
+  const ym = (y0 + y1) / 2 - 2;
+  return renderSolid([Math.min(x, bx0) - 0.4, y0 - 0.2, Math.max(x, bx1) + 0.4, y1 + 0.2], H + 14, (px, py, z) => {
+    const lattice = (v) => (frac(v * 2.5) < 0.22 ? shade(GIRDER, 0.75) : GIRDER);
+    for (const ly of legs) if (Math.abs(px - x) < 0.18 && Math.abs(py - ly) < 0.18 && z < H) return [...lattice(z / 16 + py), 1];
+    if (Math.abs(px - x) < 0.2 && py > y0 && py < y1 && z > H - 7 && z < H) return [...lattice(py + z / 16), 2]; // the girder
+    if (bridge) {
+      if (Math.abs(py - ym) < 0.25 && px > bx0 && px < bx1 && z > H && z < H + 5) return [...lattice(px), 3]; // the bridge across
+      if (Math.abs(px - (bx0 + bx1) / 2) < 0.45 && Math.abs(py - ym) < 0.4 && z >= H + 5 && z < H + 11) return [...hex("#c9a13c"), 4]; // its trolley
+      if (Math.abs(px - (bx0 + bx1) / 2) < 0.03 && Math.abs(py - ym) < 0.03 && z > H - 30 && z < H) return [...ROPE, 5]; // and its hook
+    }
+    return null;
   });
 }

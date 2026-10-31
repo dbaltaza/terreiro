@@ -6,16 +6,16 @@ import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rew
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
-import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree } from "./solids.js";
-import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops } from "./agents.js";
+import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide } from "./solids.js";
+import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year } from "./time.js";
-import { paving, pavingFor, PRACA_AREA } from "./ground.js";
-import { YARD_WORKS } from "./ribeira.js";
+import { paving, pavingFor, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
+import { YARD_WORKS, YARD_ERAS, yardEra, hullKind, shipName, ENGINE_SHOP, FOUNDRY, GANTRY_X } from "./ribeira.js";
 import { seeded } from "./run.js";
 import { threadFor, rumour, believers, inFact } from "./thread.js";
 import * as E from "./economy.js";
-import { T, res as resName, districtName } from "./text.js";
+import { T, res as resName, districtName, hullStage } from "./text.js";
 import { STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
 import { makeWork, districtRect, WORKS, possibleWorks, STATUES, renewable } from "./works.js";
 
@@ -255,9 +255,23 @@ function yardPile(res, x, y, mark) {
 }
 
 // The royal shipyard of the Ribeira das Naus: two ships at different stages on the slipways (walkers kept
-// off their whole length), cranes, sawpits, the tar cauldron and timber seasoning in piles.
+// off their whole length), cranes, sawpits, the tar cauldron and timber seasoning in piles. Each piece knows
+// what it is and the ground it keeps walkers off (`tag`, `blocks`), to be taken away when its era is over
+// (applyRibeira).
 const shipyardProps = [];
 let middleTimber = null;
+const tag = (s, name, ...blocks) => Object.assign(s, { tag: name, blocks });
+// Take away the yard's pieces that `which` picks, and give their ground back to the walkers.
+function unplace(which) {
+  for (let i = shipyardProps.length - 1; i >= 0; i--) {
+    const s = shipyardProps[i];
+    if (!which(s)) continue;
+    shipyardProps.splice(i, 1);
+    for (const [x, y, r] of s.blocks || []) rewalk(x - r - 0.5, y - r - 0.5, x + r + 0.5, y + r + 0.5);
+  }
+}
+// the kind of ship a keel laid now becomes: the yard's era's (none once the Arsenal has gone)
+const keelKind = () => hullKind(yardEra(year(), city.yardDone || {}));
 // The shipyard grows with its ships and with time. Each ship launched, or each few weeks of the
 // rebuilding, it gets one step further: a keel laid on the third slipway and more shipwrights taken on;
 // a sail and rigging loft; a great mast crane at the water's edge. The loft and the crane fit out a
@@ -265,25 +279,42 @@ let middleTimber = null;
 const YARD_STEPS = [
   null,
   (quiet) => {
-    if (middleTimber) shipyardProps.splice(shipyardProps.indexOf(middleTimber), 1), rewalk(23.3, 0.3, 24.7, 1.7);
-    const h = { x: 23, y: 5, stage: 0, work: 0, d: hullAt(23, 5, 0, 0, false, true) };
+    if (middleTimber) unplace((s) => s === middleTimber), (middleTimber = null);
+    const kind = keelKind();
+    if (!kind) return;
+    const h = { x: 23, y: 5, stage: 0, work: 0, kind, d: hullAt(23, 5, 0, 0, false, true, kind) };
     hulls.push(h);
     fenceOff(21.5, 0.5, 24.75, 9.75);
     if (!quiet) hooksRef?.onYard?.(1);
   },
   () => {
-    solidProp(yardPiece("loft"), 17, 3.5, 0, 26, shipyardProps);
+    tag(solidProp(yardPiece("loft"), 17, 3.5, 0, 26, shipyardProps), "loft", [17, 3.5, 2.6]);
     fenceOff(14.2, 1.2, 19.9, 5.9);
   },
   () => {
-    shipyardProps.push(withShadow(yardPiece("cabrea"), 40.5, -2.4, 26)); // the cábrea, on the beach
+    shipyardProps.push(tag(withShadow(yardPiece("cabrea"), 40.5, -2.4, 26), "cabrea")); // the cábrea, on the beach
   },
 ];
 export const yardLevel = () => city.yard || 0;
-// (drawn ahead in a spare moment, so that the shipyard does not stop the scene when it grows)
+// The pieces of the yard in each of its eras, drawn ahead in a spare moment by the workers, so that the
+// shipyard does not stop the scene when it grows or its era changes (drawn here at once only if one is
+// wanted before its drawing has come back).
+const GANTRY_LEGS = [GANTRY_X - 2.5, GANTRY_X + 2.5];
+const YARD_DRAW = {
+  loft: ["loft", [14.4, 1.4, 19.6, 5.6]],
+  cabrea: ["crane", [40.5, -2.4, 96]],
+  engine: ["workshop", [ENGINE_SHOP, { stacks: [[0.82, 0.85, 118]] }]],
+  foundry: ["workshop", [FOUNDRY, { wall: 46, stacks: [[0.2, 0.85, 132], [0.8, 0.85, 132]], brick: hex("#8c4030"), lantern: true }]],
+  steamCrane1: ["steamCrane", [16.5, 8.5]],
+  steamCrane2: ["steamCrane", [29.5, 2.5]],
+  gantryFar: ["gantrySide", [GANTRY_LEGS[0], -2, 12, 84, GANTRY_LEGS]],
+  gantryNear: ["gantrySide", [GANTRY_LEGS[1], -2, 12, 84]],
+};
+const DRAWN = { loft: renderLoft, crane: renderCrane, workshop: renderWorkshop, steamCrane: renderSteamCrane, gantrySide: renderGantrySide };
 const yardPieces = {};
-const yardPiece = (k) => (yardPieces[k] ||= hullImages.get("yard:" + k) || (k === "loft" ? renderLoft(14.4, 1.4, 19.6, 5.6) : renderCrane(40.5, -2.4, 96)));
+const yardPiece = (k) => (yardPieces[k] ||= hullImages.get("yard:" + k) || DRAWN[YARD_DRAW[k][0]](...YARD_DRAW[k][1]));
 function raiseYard(quiet) {
+  if (!keelKind()) return; // (the Arsenal has gone)
   const day = clock.t / DAY;
   const want = Math.min(YARD_STEPS.length - 1, Math.max(city.launches || 0, Math.floor(day / 5)));
   while ((city.yard || 0) < want) {
@@ -302,19 +333,21 @@ export const hulls = [];
 // A ship on the stocks drawn once for each stage and tenth of the work, and kept: the same slipway
 // builds the same ship again, and at speed the work runs through its tenths quickly.
 const hullImages = new Map();
-// (the drawings to come are made ahead by two workers, every stage of each ship; until one comes back the
-// ship shows as she was)
-let warmed = false;
-function warmHulls() {
-  if (warmed || typeof Worker === "undefined") return;
-  warmed = true;
-  const jobs = [["yard:loft", "loft", [14.4, 1.4, 19.6, 5.6]], ["yard:cabrea", "crane", [40.5, -2.4, 96]]];
+// (the drawings to come are made ahead by two workers: the yard's pieces, and every stage of each ship of
+// the kind the yard builds, again for a new kind when its era comes; until one comes back the ship shows as
+// she was)
+let solidWorkers = null;
+const warmedKinds = new Set();
+function warmHulls(kind = keelKind() || "wood") {
+  if (typeof Worker === "undefined" || warmedKinds.has(kind)) return;
+  warmedKinds.add(kind);
+  const jobs = solidWorkers ? [] : Object.entries(YARD_DRAW).map(([k, [fn, args]]) => ["yard:" + k, fn, args]);
   for (const [x, y] of [[11, 5], [23, 5], [35, 4.5]]) {
-    jobs.push([hullKey(x, y, 2, 1, true), "hull", [x, y, 8, 1.15, 2, 1, true]]);
-    for (let st = 0; st <= 2; st++) for (let q = 0; q <= 10; q++) jobs.push([hullKey(x, y, st, q / 10, false), "hull", [x, y, 8, 1.15, st, q / 10, false]]);
+    jobs.push([hullKey(x, y, 2, 1, true, kind), "hull", [x, y, 8, 1.15, 2, 1, true, kind]]);
+    for (let st = 0; st <= 2; st++) for (let q = 0; q <= 10; q++) jobs.push([hullKey(x, y, st, q / 10, false, kind), "hull", [x, y, 8, 1.15, st, q / 10, false, kind]]);
   }
   const todo = jobs.filter(([k]) => !hullImages.has(k));
-  for (let w = 0; w < 2; w++) {
+  solidWorkers ||= [0, 1].map(() => {
     const worker = new Worker("src/solid-worker.js", { type: "module" });
     worker.onerror = (e) => console.error("solid worker failed", e.message);
     worker.onmessage = ({ data }) => {
@@ -322,31 +355,95 @@ function warmHulls() {
       // a ship waiting for this drawing has it at once
       for (const h of hulls) if (h.want === data.key) h.d = data.s;
     };
-    worker.postMessage(todo.filter((_, i) => i % 2 === w));
-  }
+    return worker;
+  });
+  solidWorkers.forEach((w, i) => w.postMessage(todo.filter((_, j) => j % 2 === i)));
 }
-const hullKey = (x, y, stage, progress, afloat) => `${x},${y},${stage},${Math.round(progress * 10)},${afloat}`;
+const hullKey = (x, y, stage, progress, afloat, kind = "wood") => `${x},${y},${stage},${Math.round(progress * 10)},${afloat},${kind}`;
 // The drawing of a ship as she stands: kept if made already; else asked for, and (`now`) drawn here at once
 // if she has nothing to show meanwhile.
-function hullAt(x, y, stage, progress = 1, afloat = false, now = false) {
-  const k = hullKey(x, y, stage, progress, afloat);
-  if (!hullImages.has(k) && (now || !warmed)) hullImages.set(k, renderHull(x, y, 8, 1.15, stage, progress, afloat));
+function hullAt(x, y, stage, progress = 1, afloat = false, now = false, kind = "wood") {
+  const k = hullKey(x, y, stage, progress, afloat, kind);
+  if (!hullImages.has(k) && (now || !warmedKinds.has(kind))) hullImages.set(k, renderHull(x, y, 8, 1.15, stage, progress, afloat, kind));
   return hullImages.get(k) || null;
 }
 export const HULL_WORK = 90; // shipwright-seconds of work for each stage
 function placeShipyard() {
+  const kind = keelKind() || "wood";
   for (const [x, y, stage] of [[11, 5, 0], [35, 4.5, 1]]) {
-    const h = { x, y, stage, work: 0, d: hullAt(x, y, stage, stage === 0 ? 0 : 1, false, true) };
+    const h = { x, y, stage, work: 0, kind, d: hullAt(x, y, stage, stage === 0 ? 0 : 1, false, true, kind) };
     hulls.push(h);
     blockRect(x - 1.5, y - 4.5, x + 1.5, y + 4.5);
   }
-  for (const [x, y] of [[16.5, 8.5], [29.5, 2.5]]) solidProp(renderCrane(x, y), x, y, 1.1, 20, shipyardProps);
-  for (const [x, y] of [[18.5, 12.5], [27, 11.5], [5, 8.5]]) solidProp(renderTimber(x, y), x, y, 0.7, 24, shipyardProps);
-  middleTimber = solidProp(renderTimber(24, 1), 24, 1, 0.7, 24, shipyardProps); // (seasoning on the empty middle slip)
-  prop("sawpit", 6, 12.5, { list: shipyardProps });
-  prop("sawpit", 38.5, 12.5, { list: shipyardProps });
-  prop("barrels", 30.5, 12.5, { list: shipyardProps });
-  prop("cauldron", 32, 12.8, { list: shipyardProps });
+  for (const [x, y] of [[16.5, 8.5], [29.5, 2.5]]) tag(solidProp(renderCrane(x, y), x, y, 1.1, 20, shipyardProps), "crane", [x, y, 1.1]);
+  for (const [x, y] of [[18.5, 12.5], [27, 11.5], [5, 8.5]]) tag(solidProp(renderTimber(x, y), x, y, 0.7, 24, shipyardProps), "timber", [x, y, 0.7]);
+  middleTimber = tag(solidProp(renderTimber(24, 1), 24, 1, 0.7, 24, shipyardProps), "timber", [24, 1, 0.7]); // (seasoning on the empty middle slip)
+  for (const [name, x, y] of [["sawpit", 6, 12.5], ["sawpit", 38.5, 12.5], ["barrels", 30.5, 12.5], ["cauldron", 32, 12.8]]) tag(prop(name, x, y, { list: shipyardProps }), name, [x, y, 0.6]);
+}
+
+// ---- the Ribeira through the eras (ribeira.js) ----
+// The yard as its era has it, a step at a time from the one it was in: the engine shop; then the foundry,
+// with steam cranes and stacks of iron plate in place of the timber cranes, the sawpits and the tar; then
+// the electric gantry over the middle slipway; the closure, which empties the slipways; and the riverside
+// walk. Each step is said in the ledger when it happens (not when a run is opened already past it).
+let yardShown = "wood";
+function yardBuilding(k, rect, name) {
+  const s = withShadow(yardPiece(k), (rect[0] + rect[2]) / 2, rect[3], 0);
+  shipyardProps.push(tag(s, name, [(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, Math.max(rect[2] - rect[0], rect[3] - rect[1]) / 2]));
+  fenceOff(rect[0], rect[1], rect[2] + 0.25, rect[3] + 0.25);
+}
+const RIBEIRA_STEPS = {
+  steam: () => {
+    yardBuilding("engine", ENGINE_SHOP, "engine");
+    smokes.push([ENGINE_SHOP[0] + 0.82 * (ENGINE_SHOP[2] - ENGINE_SHOP[0]), ENGINE_SHOP[1] + 0.85 * (ENGINE_SHOP[3] - ENGINE_SHOP[1]), 118, "engine", true]);
+  },
+  iron: () => {
+    unplace((s) => ["sawpit", "timber", "cauldron", "barrels", "crane"].includes(s.tag));
+    middleTimber = null;
+    dropSmokes("yard"); // (no more tar)
+    yardBuilding("foundry", FOUNDRY, "foundry");
+    for (const fx of [0.2, 0.8]) smokes.push([FOUNDRY[0] + fx * (FOUNDRY[2] - FOUNDRY[0]), FOUNDRY[1] + 0.85 * (FOUNDRY[3] - FOUNDRY[1]), 132, "foundry", true]);
+    for (const [k, x, y] of [["steamCrane1", 16.5, 8.5], ["steamCrane2", 29.5, 2.5]]) tag(solidProp(yardPiece(k), x, y, 0.8, 22, shipyardProps), "steamCrane", [x, y, 0.8]);
+    for (const [x, y] of [[18.5, 12.5], [27, 11.5]]) tag(prop("iron", x, y, { list: shipyardProps }), "plates", [x, y, 0.6]);
+  },
+  steel: () => {
+    const legs = (x) => [-1.6, 5, 11.6].map((y) => [x, y, 0.3]);
+    for (const [k, x] of [["gantryFar", GANTRY_LEGS[0]], ["gantryNear", GANTRY_LEGS[1]]]) {
+      shipyardProps.push(tag(withShadow(yardPiece(k), x, 5, 0), "gantry", ...legs(x)));
+      for (const [lx, ly, r] of legs(x)) block(lx, ly, r);
+    }
+  },
+  closed: () => {
+    for (const h of hulls) rewalk(h.x - 1.6, h.y - 4.6, h.x + 1.6, h.y + 4.6);
+    hulls.length = 0;
+    rewalk(21.5, 0.5, 24.75, 9.75);
+    unplace((s) => !["loft", "engine", "foundry"].includes(s.tag));
+    middleTimber = null;
+    for (const k of ["yard", "engine", "foundry"]) dropSmokes(k);
+    closeArsenal();
+  },
+  public: () => {
+    unplace(() => true);
+    rewalk(14.2, 1.2, 19.9, 5.9);
+    paving.ribeira = "public";
+    hooksRef?.onGround?.(RIBEIRA_GROUND);
+  },
+};
+const dropSmokes = (k) => {
+  for (let i = smokes.length - 1; i >= 0; i--) if (smokes[i][3] === k) smokes.splice(i, 1);
+};
+function applyRibeira(said = true) {
+  const order = YARD_ERAS.map((e) => e.id),
+    era = yardEra(year(), city.yardDone || {});
+  while (order.indexOf(yardShown) < order.indexOf(era)) {
+    yardShown = order[order.indexOf(yardShown) + 1];
+    RIBEIRA_STEPS[yardShown]();
+    if (hullKind(yardShown)) warmHulls(hullKind(yardShown));
+    if (!said) continue;
+    const text = T("ev.ribeira." + yardShown);
+    E.note(city, "phase", text, { at: [24, 6] });
+    hooksRef?.focus?.(24, 6, 1.5, text);
+  }
 }
 
 function placeProps() {
@@ -662,20 +759,19 @@ function stepMerchant(m, dt, t) {
 // A stage of a ship is done. After the third she is named and her launch announced: the city gathers on
 // the beach, and at the hour she slides down the slipway into the river. She lies at anchor a few days,
 // a new keel is laid in her place, and the city is the prouder for her.
-const NAU_NAMES = ["Nossa Senhora da Ajuda", "São Sebastião", "Princesa da Beira", "Rainha de Portugal", "Nossa Senhora do Monte do Carmo", "São João Baptista", "Pérola do Tejo", "Nossa Senhora da Graça", "Conde de Oeiras", "São Vicente"];
 export function advanceHull(h) {
   if (h.stage < 2) {
     h.work = 0;
     h.stage++;
     h.q = 0;
-    h.want = hullKey(h.x, h.y, h.stage, 0, false);
-    h.d = hullAt(h.x, h.y, h.stage, 0) || h.d;
-    E.note(city, "phase", T("ev.hull", { stage: T("hull." + h.stage) }), { at: [h.x, h.y] });
+    h.want = hullKey(h.x, h.y, h.stage, 0, false, h.kind);
+    h.d = hullAt(h.x, h.y, h.stage, 0, false, false, h.kind) || h.d;
+    E.note(city, "phase", T("ev.hull", { stage: hullStage(h.kind, h.stage) }), { at: [h.x, h.y] });
     return;
   }
   if (h.launchAt) return;
   h.work = HULL_WORK;
-  h.name = NAU_NAMES[(city.launches || 0) % NAU_NAMES.length];
+  h.name = shipName(h.kind, city.launches || 0);
   h.launchAt = clock.t + DAY * 0.12;
   city.fest = { at: [h.x + 5, h.y + 8], icon: "HAT", until: h.launchAt + DAY * 0.05, what: T("work.launch", { ship: h.name }) };
   const text = T("ev.launchSoon", { ship: h.name });
@@ -700,6 +796,7 @@ function stepMonth(dt) {
   }
   for (const ci of worn.keys()) hooksRef?.onLot?.({ ci });
   pave();
+  applyRibeira();
   const ds = [...new Set(worn.values())];
   for (const d of ds) if (!(city.wornSaid ||= {})[d]) (city.wornSaid[d] = true), E.note(city, "phase", T("ev.worn", { district: districtName(d) }));
   hooksRef?.onMonth?.();
@@ -712,7 +809,7 @@ function stepHulls(dt) {
     // the drawing follows the work, a tenth at a time
     if (h.stage <= 2 && h.slide === undefined) {
       const q = Math.min(10, Math.floor((h.work / HULL_WORK) * 10));
-      if (q !== h.q) (h.q = q), (h.want = hullKey(h.x, h.y, h.stage, q / 10, false)), (h.d = hullAt(h.x, h.y, h.stage, q / 10) || h.d);
+      if (q !== h.q) (h.q = q), (h.want = hullKey(h.x, h.y, h.stage, q / 10, false, h.kind)), (h.d = hullAt(h.x, h.y, h.stage, q / 10, false, false, h.kind) || h.d);
     }
     if (h.launchAt && clock.t >= h.launchAt && h.slide === undefined) {
       // the water at the foot of the slip must be clear: a ship still lying there is sent on her way first
@@ -723,7 +820,7 @@ function stepHulls(dt) {
       }
       h.slide = 0;
       h.want = null;
-      h.d = hullAt(h.x, h.y, 2, 1, true, true); // the shores knocked away: she is free to go
+      h.d = hullAt(h.x, h.y, 2, 1, true, true, h.kind); // the shores knocked away: she is free to go
       const text = T("ev.launch", { ship: h.name });
       E.note(city, "workDone", text, { at: [h.x, h.y] });
       hooksRef?.focus?.(h.x, h.y - 4, 1.5, text);
@@ -741,12 +838,14 @@ function stepHulls(dt) {
       }
       if (h.slide >= 1) launched(h);
     }
-    if (h.stage > 2 && clock.t > h.keelAt) {
+    if (h.stage > 2 && clock.t > h.keelAt && keelKind()) {
+      // a new keel, of the kind the yard builds now
+      h.kind = keelKind();
       h.stage = 0;
       h.work = 0;
       h.q = 0;
-      h.want = hullKey(h.x, h.y, 0, 0, false);
-      h.d = hullAt(h.x, h.y, 0, 0, false, true);
+      h.want = hullKey(h.x, h.y, 0, 0, false, h.kind);
+      h.d = hullAt(h.x, h.y, 0, 0, false, true, h.kind);
       E.note(city, "plot", T("ev.keel"), { at: [h.x, h.y] });
     }
   }
@@ -757,7 +856,7 @@ function launched(h) {
   // masts at the anchorage
   const end = slidHull(h);
   const [px, py] = toScreen(h.x, h.y - 14, WATER_Z);
-  boats.push({ type: "hull", hull: { canvas: h.d.canvas, w: h.d.w, h: h.d.h, ox: end.sx - px, oy: end.sy - py, clipH: end.clipH }, x: h.x, y: h.y - 14, vx: 0, vy: -1, until: clock.t + DAY * 2, launched: true, name: h.name });
+  boats.push({ type: "hull", hull: { canvas: h.d.canvas, w: h.d.w, h: h.d.h, ox: end.sx - px, oy: end.sy - py, clipH: end.clipH }, x: h.x, y: h.y - 14, vx: 0, vy: -1, until: clock.t + DAY * 2, launched: true, name: h.name, kind: h.kind });
   h.d = null;
   h.stage = 3;
   h.slide = undefined;
@@ -933,6 +1032,12 @@ const smokes = [];
 const puffs = [];
 // The chimneys with a fire lit under them: one house in sixteen, chosen again whenever a block is rebuilt.
 const lit = new WeakMap();
+// the funnels of the steamers on the river, smoking: [x, y, z, tag, coal] (see vessels)
+function funnels() {
+  const out = [];
+  for (const b of boats) if (b.funnel && visibleBoat(b)) out.push([b.x + b.funnel[0], b.y + b.funnel[1], WATER_Z + b.funnel[2], "boat", true]);
+  return out;
+}
 function hearths() {
   const out = [];
   for (const c of complexes) {
@@ -1038,7 +1143,7 @@ export function finishWork(s, quiet = false) {
   unscaffold(s);
   const { x0, y0, x1, y1 } = s.lot;
   if (!["arch", "lamps", "arcadeMarket", "seawall", "pave", "gantry", "riverfront"].includes(s.job) && !s.block) rewalk(x0, y0, x1, y1); // the fence comes down
-  if (YARD_WORKS.includes(s.job)) (city.yardDone ||= {})[s.job] ??= year(); // the Ribeira's next step (see applyRibeira)
+  if (YARD_WORKS.includes(s.job)) ((city.yardDone ||= {})[s.job] ??= year()), applyRibeira(); // the Ribeira's next step
   if (s.block) finishBlock(s, quiet);
   if (s.job?.startsWith("fate")) finishFate(s);
   switch (s.job) {
@@ -1388,6 +1493,7 @@ export function initLife(c, hooks = {}) {
   initPeople(city, hooks, hooks.count ?? 340, hooks.saved);
   pave(false); // the square's ground as this run has it
   addAmbient();
+  applyRibeira(false); // and the Ribeira as its era has it (after the ambient smoke, which it may put out)
   initEvents(city, { focus: (...a) => hooks.focus?.(...a), onLot: (s) => hooks.onLot?.(s), unscaffold, onQuake: feelQuake, onCollapse: hurtAt, onFireOut: fireOut, spawnPreacher, removePreacher, alarm: ringAlarm, onWave: waveHits });
 }
 
@@ -1416,7 +1522,11 @@ export function stepLife(dt, t) {
   stepCampaign(dt);
   for (const b of boats) stepBoat(b, dt, t);
   for (let k = wakes.length - 1; k >= 0; k--) if ((wakes[k].age += dt) > 2.4) wakes.splice(k, 1);
-  if (Math.floor(t * 2) !== Math.floor((t - dt) * 2)) for (const [x, y, z] of [...smokes, ...hearths()]) if (Math.random() < 0.6) puffs.push({ x, y, z, age: 0, dx: 0.1 + Math.random() * 0.15 });
+  // (a factory chimney, or a steamer's funnel, burns coal: thicker smoke, darker, in bigger puffs)
+  if (Math.floor(t * 2) !== Math.floor((t - dt) * 2))
+    for (const [x, y, z, , coal] of [...smokes, ...funnels(), ...hearths()])
+      if (coal) for (let k = 0; k < 2; k++) puffs.push({ x: x + (Math.random() - 0.5) * 0.3, y, z: z + k * 3, age: 0, dx: 0.15 + Math.random() * 0.15, coal: true });
+      else if (Math.random() < 0.6) puffs.push({ x, y, z, age: 0, dx: 0.1 + Math.random() * 0.15 });
   for (let k = puffs.length - 1; k >= 0; k--) {
     const p = puffs[k];
     p.age += dt;
@@ -1646,8 +1756,8 @@ export function drawAir(ctx, v, t) {
     const [sx, sy] = toScreen(p.x, p.y, p.z);
     if (sx < v.x0 || sx > v.x1 || sy < v.y0 || sy > v.y1) continue;
     const a = 1 - p.age / 5,
-      s = 2 + Math.floor(p.age * 0.9);
-    ctx.fillStyle = p.dark ? `rgba(70,62,58,${(0.8 * a).toFixed(2)})` : `rgba(226,222,212,${(0.7 * a).toFixed(2)})`;
+      s = p.coal ? 3 + Math.floor(p.age * 1.8) : 2 + Math.floor(p.age * 0.9);
+    ctx.fillStyle = p.dark ? `rgba(70,62,58,${(0.8 * a).toFixed(2)})` : p.coal ? `rgba(92,88,86,${(0.75 * a).toFixed(2)})` : `rgba(226,222,212,${(0.7 * a).toFixed(2)})`;
     // a round puff, growing and thinning as it rises
     const X = Math.round(sx - s / 2),
       Y = Math.round(sy - s / 2);
@@ -2253,3 +2363,4 @@ function echo(ctx, X, Y, k, alarm, alpha) {
   ctx.fillStyle = "#2a1e1f";
   for (let i = -1; i <= 1; i++) ctx.fillRect(Math.round(X + i * 4 * k - t), Math.round(y0 + h / 2 - t), 2 * t, 2 * t);
 }
+

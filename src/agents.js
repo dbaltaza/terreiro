@@ -11,7 +11,7 @@ import { M, matAt } from "./world.js";
 import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walkState, reachable } from "./grid.js";
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
-import { T, workName, res as resName, stallName, districtName, nameFor, gist } from "./text.js";
+import { T, workName, res as resName, stallName, districtName, nameFor, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
 import { shops, nearestShop, marketDoor, marketShop, isOpen, shut, initShops } from "./shops.js";
 import { buildings, buildingLots } from "./world.js";
@@ -1241,6 +1241,10 @@ function findHomes() {
   return out;
 }
 // The shipyard grows: a few more of the labourers are taken on as shipwrights.
+// The Arsenal has gone across the river: its shipwrights stay in the city and find work on its houses.
+export function closeArsenal() {
+  for (const p of people.filter((q) => q.role === "shipwright")) (p.role = "builder"), (p.site = null), (p.hullAt = null), interrupt(p), drop(p);
+}
 export function moreShipwrights(n = 3) {
   for (const p of people.filter((q) => q.kind === "labourer" && q.role === "builder" && !q.inside && !q.carry).slice(0, n)) (p.role = "shipwright"), (p.site = null), interrupt(p), drop(p);
 }
@@ -1564,7 +1568,7 @@ function weigh(p) {
   }
   if (p.role === "shipwright" && h <= 18.5) {
     const hull = (hooks.hulls || []).filter((q) => q.stage >= 0 && q.stage <= 2 && !q.launchAt).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
-    if (hull) add("work", (0.4 + 0.45 * t.diligence) * fit, T("goal.shipwork", { stage: T("hull." + hull.stage) }), [T("mind.hullStage", { stage: T("hull." + hull.stage), pct: pct(hull.work / (hooks.hullWork || 90)) }), pr], (p) => shipwork(p, hull), [], hull);
+    if (hull) add("work", (0.4 + 0.45 * t.diligence) * fit, T("goal.shipwork", { stage: hullStage(hull.kind, hull.stage) }), [T("mind.hullStage", { stage: hullStage(hull.kind, hull.stage), pct: pct(hull.work / (hooks.hullWork || 90)) }), pr], (p) => shipwork(p, hull), [], hull);
   }
   if (p.role === "varina") {
     if (p.fish > 0) add("work", 0.5 + 0.35 * t.diligence, T("goal.sell"), [T("mind.basket")], (p) => cryFish(p));
@@ -1735,7 +1739,7 @@ function rethink(p) {
 function shipwork(p, h) {
   p.hullAt = h;
   const side = r() < 0.5 ? -1 : 1;
-  go(p, h.x + side * 1.9, h.y - 3 + r() * 6, "shipwork", { stage: T("hull." + h.stage) }, (p) =>
+  go(p, h.x + side * 1.9, h.y - 3 + r() * 6, "shipwork", { stage: hullStage(h.kind, h.stage) }, (p) =>
     stay(p, 16 + r() * 8, null, null, {
       face: [h.x, p.y],
       kind: "work",
@@ -2674,7 +2678,7 @@ function smallTalk(p, q) {
     [(p.proud || 0) > 0.3, way("proud", 3)],
     [p.energy < 0.35, way("tired", 2)],
     [!!p.wants, way("envy", 2)],
-    [p.role === "shipwright" && p.hullAt?.stage >= 0 && p.hullAt.stage <= 2 && aloud() < 0.6, "hull", { stage: T("hull." + p.hullAt?.stage) }],
+    [p.role === "shipwright" && p.hullAt?.stage >= 0 && p.hullAt.stage <= 2 && aloud() < 0.6, "hull", { stage: hullStage(p.hullAt?.kind, p.hullAt?.stage) }],
     [kindTalk && aloud() < 0.5, way(kindTalk, 2)],
     [old && aloud() < 0.3, way("quake", 3)],
     [!!dear && aloud() < 0.4, "dear", { res: dear && resName(dear) }],

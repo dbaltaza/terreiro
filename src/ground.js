@@ -97,6 +97,9 @@ function patches(x, y, k, base, dark, light) {
 // began, PAVE_AT, from 0 to 1)
 export const paving = { praca: "earth", rossio: "earth", squares: "earth", laid: 0 };
 export const PAVE_AT = [68, 14];
+// the ground of the Ribeira das Naus: the yard, its slipways and its beach (a lawn and stone steps once it
+// is given back to the city: paving.ribeira, set by life.js)
+export const RIBEIRA_GROUND = [0, -4.5, 47, 14.5];
 export const PRACA_AREA = [59, 3.5, 93, 36];
 // The Praça's ground in a given year: trodden earth until it is paved, by the city's own work in the year
 // `paved` or, if none was made, in 1875 as it was; the car park of 1952 to 2010; then the lioz slabs.
