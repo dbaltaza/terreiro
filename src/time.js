@@ -22,6 +22,32 @@ export function darkness(h = hour()) {
   if (h >= 4.5 && h < 7) return 1 - (h - 4.5) / 2.5;
   return 1;
 }
+// The colour the scene is multiplied by through the day: the blue of the night, violet before dawn, the
+// rose of sunrise, daylight, the gold and orange of the evening, violet dusk. `depth` takes from it (a city
+// with electric light is never quite dark): 1 the whole tint, 0 none.
+const NIGHT = [70, 86, 140];
+const SKY = [
+  [0, NIGHT],
+  [4.5, NIGHT],
+  [5.6, [140, 118, 165]],
+  [6.5, [255, 214, 196]],
+  [7.4, [255, 238, 222]],
+  [8.5, [255, 255, 255]],
+  [16.8, [255, 255, 255]],
+  [18, [255, 226, 180]],
+  [19.2, [236, 170, 130]],
+  [20.3, [130, 105, 155]],
+  [21.5, NIGHT],
+  [24, NIGHT],
+];
+export function skyTint(h = hour(), depth = 1) {
+  let i = 1;
+  while (SKY[i][0] < h) i++;
+  const [h0, a] = SKY[i - 1],
+    [h1, b] = SKY[i];
+  const k = (h - h0) / (h1 - h0);
+  return a.map((v, j) => Math.round(255 + (v + (b[j] - v) * k - 255) * depth));
+}
 export function advance(dt) {
   clock.t += dt;
 }

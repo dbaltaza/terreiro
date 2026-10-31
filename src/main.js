@@ -9,7 +9,7 @@ import { makeSites, createCity, note } from "./economy.js";
 import { initGovernor, stepGovernor, soon, retryGovernor } from "./governor.js";
 import { initCouncil, stepCouncil } from "./council.js";
 import { initLedger, updateLedger, picked } from "./ledger.js";
-import { clock, advance, darkness, year, DAY, anim } from "./time.js";
+import { clock, advance, darkness, skyTint, hour, year, DAY, anim } from "./time.js";
 import { opening } from "./opening.js";
 import { T } from "./text.js";
 import { governorFor } from "./eras.js";
@@ -692,16 +692,16 @@ function inBox(o, x, y) {
   const px = o.flip ? o.w - 1 - (x - o.sx) : x - o.sx;
   return m[(y - o.sy) * o.w + px] > 40;
 }
-// Dusk and night: the whole view is tinted towards a deep blue.
+// The light of the hour: the whole view tinted rose at sunrise, gold and orange in the evening, a deep blue
+// at night.
 function night() {
   // a city with electric light is never quite dark
-  const d = darkness() * (year() >= 1960 ? 0.82 : year() >= 1905 ? 0.9 : 1);
-  if (!d) return;
+  const [r, g, b] = skyTint(hour(), year() >= 1960 ? 0.82 : year() >= 1905 ? 0.9 : 1);
+  if (r + g + b === 765) return;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = "multiply";
-  const c = (a, b) => Math.round(a + (b - a) * d);
-  ctx.fillStyle = `rgb(${c(255, 70)},${c(255, 86)},${c(255, 140)})`;
+  ctx.fillStyle = `rgb(${r},${g},${b})`;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.restore();
 }
