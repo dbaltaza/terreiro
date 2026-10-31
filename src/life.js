@@ -6,12 +6,12 @@ import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rew
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
-import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide } from "./solids.js";
+import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop } from "./solids.js";
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year } from "./time.js";
 import { paving, pavingFor, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
-import { YARD_WORKS, YARD_ERAS, yardEra, hullKind, shipName, ENGINE_SHOP, FOUNDRY, GANTRY_X } from "./ribeira.js";
+import { YARD_WORKS, YARD_ERAS, yardEra, hullKind, shipName, ENGINE_SHOP, FOUNDRY, GANTRY_X, fleetFor, riverEra, VESSELS, SMOKES, FITTED } from "./ribeira.js";
 import { seeded } from "./run.js";
 import { threadFor, rumour, believers, inFact } from "./thread.js";
 import * as E from "./economy.js";
@@ -432,6 +432,35 @@ const RIBEIRA_STEPS = {
 const dropSmokes = (k) => {
   for (let i = smokes.length - 1; i >= 0; i--) if (smokes[i][3] === k) smokes.splice(i, 1);
 };
+// how fast a boat of each kind goes along her lane
+const speedOf = (type) => (type === "falua" ? 0.9 : ["container", "cruise", "cargo"].includes(type) ? 0.5 : 0.6);
+// The picture of a ship of the later years heading `dir`: drawn ahead by the workers (warmVessels), else here.
+function vesselImage(kind, dir) {
+  const k = `vessel:${kind}:${dir}`;
+  if (!hullImages.has(k)) hullImages.set(k, renderVessel(kind, dir));
+  return hullImages.get(k);
+}
+function warmVessels(kinds) {
+  const jobs = [];
+  for (const kind of kinds) if (VESSELS.includes(kind)) for (const dir of ["e", "s", "w", "n"]) if (!hullImages.has(`vessel:${kind}:${dir}`)) jobs.push([`vessel:${kind}:${dir}`, "vessel", [kind, dir]]);
+  if (jobs.length && solidWorkers) solidWorkers.forEach((w, i) => w.postMessage(jobs.filter((_, j) => j % 2 === i)));
+}
+// The river's fleet as the years have it (ribeira.js fleetFor): the ships at anchor change at once (once a
+// month); those on the lanes, the ferry and the merchants as they come back into the scene. A new era of
+// the river is said in the ledger.
+let riverShown = null;
+function applyRiver(said = true) {
+  const era = riverEra(year()),
+    fleet = fleetFor(year());
+  if (era === riverShown) return;
+  const first = riverShown === null;
+  riverShown = era;
+  warmVessels([...fleet.lanes, ...fleet.anchored, fleet.merchant, fleet.ferry, ...Object.values(FITTED)]);
+  for (const b of boats) if (b.anchorIx !== undefined) (b.type = fleet.anchored[b.anchorIx]), (b.variant = undefined);
+  if (first || !said) return;
+  const text = T("ev.river." + era);
+  E.note(city, "phase", text, { at: [60, -16] });
+}
 function applyRibeira(said = true) {
   const order = YARD_ERAS.map((e) => e.id),
     era = yardEra(year(), city.yardDone || {});
@@ -444,6 +473,7 @@ function applyRibeira(said = true) {
     E.note(city, "phase", text, { at: [24, 6] });
     hooksRef?.focus?.(24, 6, 1.5, text);
   }
+  applyRiver(said);
 }
 
 function placeProps() {
@@ -546,7 +576,7 @@ const VIEWS = {
   nau: { e: ["nau-e", false], s: ["nau-s", false], w: ["nau-e", true], n: ["nau-s", true] },
 };
 // Footprint radius of each boat in tiles, for depth sorting and for keeping the lanes apart.
-export const BOAT_RAD = { nau: 3, hull: 2.5, caravel: 1.4, fragata: 1.8, falua: 1.2, bote: 0.7 };
+export const BOAT_RAD = { nau: 3, hull: 2.5, caravel: 1.4, fragata: 1.8, falua: 1.2, bote: 0.7, paddle: 1.8, steamer: 2.2, warship: 2.2, cacilheiro: 1.4, tug: 1, cargo: 2.1, container: 2.9, ferry: 1.5, cruise: 2.9 }; // (the long ships kept narrow enough to pass each other on the lanes)
 export const ANCHORED = [["nau", 30, -28, "nau-e"], ["nau", 120, -28, "nau-s"], ["caravel", 8, -30, "caravel-e"]];
 // River traffic: type, lane y, west end, east end, start x, heading east or not.
 // The lanes nearest the quay are left to the merchant ships that come in to unload.
@@ -567,11 +597,13 @@ let city = null;
 const merchants = [];
 let falua = null;
 function addBoats() {
-  for (const [type, x, y, still] of ANCHORED) boats.push({ type, x, y, still });
-  for (const [type, y, x0, x1, x, east] of LANES) boats.push({ type, x, y, route: [[x0, y], [x1, y]], leg: east ? 1 : 0, speed: type === "falua" ? 0.9 : 0.6 });
-  for (const f of FERRIES) boats.push({ ...f, x: f.route[0][0], y: f.route[0][1], leg: 1 });
+  // (each knows its place in the river's fleet, and is of the kind its era has there: see applyRiver)
+  const fleet = fleetFor(year());
+  ANCHORED.forEach(([, x, y, still], i) => boats.push({ type: fleet.anchored[i], x, y, still, anchorIx: i }));
+  LANES.forEach(([, y, x0, x1, x, east], i) => boats.push({ type: fleet.lanes[i], x, y, route: [[x0, y], [x1, y]], leg: east ? 1 : 0, speed: speedOf(fleet.lanes[i]), lane: i }));
+  FERRIES.forEach((f, i) => boats.push({ ...f, type: i ? f.type : fleet.ferry, x: f.route[0][0], y: f.route[0][1], leg: 1, ferry: !i }));
   BERTHS.forEach((b, i) => {
-    const m = { type: "fragata", berth: b, x: b.from, y: b.lane, state: "away", wait: i === 0 ? 0 : 30, speed: 2.2, merchant: true, enabled: true };
+    const m = { type: fleet.merchant, berth: b, x: b.from, y: b.lane, state: "away", wait: i === 0 ? 0 : 30, speed: 2.2, merchant: true, enabled: true };
     merchants.push(m);
     boats.push(m);
   });
@@ -612,7 +644,7 @@ const radOf = (b) => BOAT_RAD[b.type] || 1.5;
 // waited long, she backs off to starboard. (Near her own berth or landing she goes straight in.) Moves
 // her by s along her way, or less; false if she did not move.
 // How quickly each kind of boat can come round, in radians a second.
-const TURN = { nau: 0.22, hull: 0.22, fragata: 0.32, caravel: 0.32, falua: 0.5, bote: 0.9 };
+const TURN = { nau: 0.22, hull: 0.22, fragata: 0.32, caravel: 0.32, falua: 0.5, bote: 0.9, paddle: 0.35, steamer: 0.3, warship: 0.3, cacilheiro: 0.5, tug: 0.7, cargo: 0.25, container: 0.18, ferry: 0.55, cruise: 0.15 };
 // Water she can be in: the river, and beyond the edges of the scene the river going on.
 const sea = (x, y) => (x < W.x0 + 0.5 || x > W.x1 - 0.5 ? y < -4.5 : waterAt(x, y));
 // A boat makes her way towards (tx, ty): she comes round towards it at the rate she can turn, slowing
@@ -724,6 +756,7 @@ function stepMerchant(m, dt, t) {
   const b = m.berth;
   if (m.state === "away") {
     if (!m.enabled || (m.wait -= dt) > 0) return;
+    m.type = fleetFor(year()).merchant; // (of the river's era as she comes in)
     m.ship = E.newShip(city, b.id, r, m.only);
     m.only = undefined;
     m.x = m.startX ?? b.from;
@@ -945,6 +978,9 @@ function stepBoat(b, dt, t) {
   // to the end of her run, then round (a wide turn) and back
   if (navigate(b, ...b.route[b.leg], b.speed, dt, !!b.pause)) {
     b.leg = 1 - b.leg;
+    // at the end of her run: of the river's era from now on
+    const want = b.lane !== undefined ? fleetFor(year()).lanes[b.lane] : b.ferry ? fleetFor(year()).ferry : b.type;
+    if (want !== b.type) (b.type = want), (b.speed = b.ferry ? b.speed : speedOf(want)), (b.variant = undefined);
     b.wait = b.pause || 0;
   }
 }
@@ -959,25 +995,30 @@ function stepLaunched(b, dt) {
     d = Math.hypot(dx, dy);
   if (d < 0.3) {
     // at the anchorage: fitted out after a while
-    if (b.type === "hull" && (b.atAnchor = (b.atAnchor || 0) + dt) > DAY * (yardLevel() >= 3 ? 0.08 : yardLevel() >= 2 ? 0.13 : 0.2)) (b.type = "nau"), (b.hull = null), (b.still = "nau-e");
+    if (b.type === "hull" && (b.atAnchor = (b.atAnchor || 0) + dt) > DAY * (yardLevel() >= 3 ? 0.08 : yardLevel() >= 2 ? 0.13 : 0.2)) (b.type = FITTED[b.kind] || "nau"), (b.hull = null), (b.still = b.type === "nau" ? "nau-e" : null), (b.dir = "w");
     return;
   }
-  if (leaving) (b.type = "nau"), (b.hull = null), (b.still = null);
+  if (leaving && b.type === "hull") (b.type = FITTED[b.kind] || "nau"), (b.hull = null);
+  if (leaving) b.still = null;
   navigate(b, tx, ty, leaving ? 0.9 : 0.35, dt, !leaving);
   if (leaving && b.x < -8) b.until = clock.t; // gone down the river, out of the scene
 }
 
 // Which picture of her shows: the one for the quarter she heads into, changed only once she is well into
 // the new quarter, so she does not flick between two.
-function viewOf(b) {
-  if (b.still) return [b.still, false];
+function quarter(b) {
+  if (b.still) return b.still.slice(-1); // (at anchor, the way her picture lies: "nau-e", "nau-s")
   const hx = b.hx ?? b.vx ?? 1,
     hy = b.hy ?? b.vy ?? 0;
   const sx = hx + hy,
     sy = hx - hy;
   const want = sx >= 0 ? (sy >= 0 ? "e" : "n") : sy >= 0 ? "s" : "w";
   if (!b.dir || (want !== b.dir && Math.min(Math.abs(sx), Math.abs(sy)) > 0.25 * Math.hypot(sx, sy))) b.dir = want;
-  const [name, flip] = (VIEWS[b.type] || VIEWS.fragata)[b.dir];
+  return b.dir;
+}
+function viewOf(b) {
+  if (b.still) return [b.still, false];
+  const [name, flip] = (VIEWS[b.type] || VIEWS.fragata)[quarter(b)];
   return [b.variant ? `${name}~${b.variant}` : name, flip];
 }
 // Her picture placed on the water: by its waterline and its middle there.
@@ -1001,7 +1042,13 @@ function boatDrawable(b, t) {
     const r = rowboats[`${along}${b.variant}${b.wait > 0 ? 0 : Math.floor(t * 2.4 + b.phase) % 2}`];
     d = { canvas: r.canvas, w: r.w, h: r.h, sx: Math.round(px + r.sx), sy: Math.round(py + r.sy + bob * 0.5) };
   } else if (b.type === "hull") d = { canvas: b.hull.canvas, w: b.hull.w, h: b.hull.h, sx: Math.round(px + b.hull.ox), sy: Math.round(py + b.hull.oy + bob), clipH: b.hull.clipH };
-  else {
+  else if (VESSELS.includes(b.type)) {
+    // a ship of the later years, drawn by the code for the way she heads; a steamer smokes from her funnel
+    const dir = quarter(b),
+      s = vesselImage(b.type, dir);
+    d = { canvas: s.canvas, w: s.w, h: s.h, sx: Math.round(px + s.sx), sy: Math.round(py + s.sy + bob) };
+    b.funnel = SMOKES.has(b.type) ? funnelTop(b.type, dir) : null;
+  } else {
     const [name, flip] = viewOf(b);
     d = placed(name, flip, px, py, bob);
     // coming round: the old view gives way to the new over a moment
@@ -1017,6 +1064,7 @@ function boatDrawable(b, t) {
     }
   }
   if (b.type === "hull") (b.viewKey = "hull"), (b.lastHull = { ...b.hull });
+  if (!VESSELS.includes(b.type)) b.funnel = null;
   Object.assign(d, { rect: [b.x - rad, b.y - rad, b.x + rad, b.y + rad], boat: b });
   b.drawn = d; // for the pennant and the crew, drawn over it
   return d;

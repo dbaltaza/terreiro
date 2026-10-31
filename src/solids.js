@@ -753,3 +753,107 @@ export function renderGantrySide(x, y0, y1, H = 84, bridge = null) {
     return null;
   });
 }
+
+// ---- the river's ships through the years (ribeira.js) ----
+// Each modelled along u (her bow towards +u) and v (across), above her waterline (z = 0), and drawn heading
+// one of four ways: e (+x), w (-x), s (+y), n (-y). L her length and B her half-breadth in tiles, F her
+// freeboard in pixels; her hull's colour and the band along its top.
+const VESSEL = {
+  paddle: { L: 7, B: 0.7, F: 6, hull: BLACK, band: WHITE, deck: DECK, tall: 48 },
+  steamer: { L: 9, B: 0.85, F: 8, hull: BLACK, band: hex("#b8b0a0"), deck: DECK, tall: 42 },
+  warship: { L: 9.5, B: 0.85, F: 7, hull: GREY_HULL, band: GREY_HULL, deck: STEEL_DECK, tall: 52 },
+  cacilheiro: { L: 4.6, B: 0.8, F: 5, hull: hex("#2f4f5a"), band: WHITE, deck: STEEL_DECK, tall: 26 },
+  tug: { L: 3.2, B: 0.6, F: 5, hull: BLACK, band: hex("#a8352e"), deck: STEEL_DECK, tall: 24 },
+  cargo: { L: 11, B: 1, F: 9, hull: hex("#7a2e24"), band: BLACK, deck: STEEL_DECK, tall: 40 },
+  container: { L: 15, B: 1.25, F: 9, hull: hex("#2a4f7a"), band: WHITE, deck: STEEL_DECK, tall: 36 },
+  ferry: { L: 5, B: 0.9, F: 5, hull: WHITE, band: hex("#d9772b"), deck: WHITE, tall: 22 },
+  cruise: { L: 20, B: 1.6, F: 10, hull: WHITE, band: hex("#2a4f9a"), deck: WHITE, tall: 64 },
+};
+// her funnels: where along her, from how high, how tall; and what colour, its top's
+const FUNNELS = {
+  paddle: [[0.1, 6, 32, FUNNEL, FUNNEL_BAND]],
+  steamer: [[0, 16, 22, FUNNEL, FUNNEL_BAND]],
+  warship: [[0.6, 13, 20, GREY, FUNNEL], [-0.6, 13, 20, GREY, FUNNEL]],
+  cacilheiro: [[-0.4, 14, 8, hex("#d9b23a"), FUNNEL]],
+  tug: [[0, 11, 9, FUNNEL, FUNNEL_BAND]],
+  cargo: [[-3.2, 21, 14, FUNNEL, hex("#d9b23a")]],
+  container: [[-6.9, 23, 12, WHITE, FUNNEL]],
+  cruise: [[-6, 42, 16, hex("#2a4f9a"), FUNNEL]],
+};
+// where a ship smokes from, heading `dir`: [dx, dy, z] from her middle on the water (her first funnel's top)
+export function funnelTop(kind, dir) {
+  const f = FUNNELS[kind]?.[0];
+  if (!f) return null;
+  const [at, z0, H] = f;
+  return [dir === "e" ? at : dir === "w" ? -at : 0, dir === "s" ? at : dir === "n" ? -at : 0, z0 + H];
+}
+const BOX_COLS = ["#b0443a", "#2a4f9a", "#d9b23a", "#4f7a3a", "#e6e2d6", "#7a2e24"].map(hex);
+export function renderVessel(kind, dir) {
+  const V = VESSEL[kind],
+    { L, B, F } = V;
+  const half = (u) => (u > L / 2 - 1.5 * B ? B * Math.max(0, (L / 2 - u) / (1.5 * B)) ** 0.6 : u < -L / 2 + 0.5 ? B * (0.8 + 0.2 * ((u + L / 2) / 0.5)) : B);
+  const box = (u, v, z, u0, u1, w, z0, z1) => u > u0 && u < u1 && Math.abs(v) < w && z >= z0 && z < z1;
+  const win = (u, z, z0, z1) => z >= z0 && z < z1 && frac(u * 2.5) < 0.5;
+  const pole = (u, v, z, at, H) => Math.abs(u - at) < 0.05 && Math.abs(v) < 0.05 && z >= F && z < F + H;
+  function model(u, v, z) {
+    const a = Math.abs(v);
+    for (const [at, z0, H, col, top] of FUNNELS[kind] || []) if (Math.hypot(u - at, v) < 0.32 && z >= z0 && z < z0 + H) return [...(z > z0 + H - 3 ? top : col), 4];
+    switch (kind) {
+      case "paddle":
+        if (Math.hypot(u, (z - F) / 10) < 1 && a > B - 0.1 && a < B + 0.4 && z >= F - 3) return [...BLACK, 3]; // the paddle boxes
+        if (pole(u, v, z, 2.4, 40) || pole(u, v, z, -2.2, 36)) return [...POLE, 5];
+        if (box(u, v, z, -1.6, -0.6, 0.45, F, F + 6)) return [...(win(u, z, F + 2, F + 4) ? WINDOW : WHITE), 6];
+        break;
+      case "steamer":
+        if (box(u, v, z, -1.4, 1.6, B * 0.75, F, F + 9)) return [...(win(u, z, F + 4, F + 6) ? WINDOW : WHITE), 6];
+        if (pole(u, v, z, 3.2, 34) || pole(u, v, z, -3, 30)) return [...POLE, 5];
+        break;
+      case "warship":
+        if (box(u, v, z, 1, 2, B * 0.7, F, F + 12)) return [...(win(u, z, F + 9, F + 11) ? WINDOW : GREY), 6]; // the bridge
+        for (const at of [3, -3]) if (Math.hypot(u - at, v) < 0.45 && z >= F && z < F + 5) return [...GREY, 7]; // the turrets
+        if (a < 0.06 && z >= F + 2 && z < F + 3.5 && ((u > 3 && u < 4.4) || (u < -3 && u > -4.4))) return [...FUNNEL, 8]; // their guns
+        if (pole(u, v, z, 1.5, 42)) return [...POLE, 5];
+        if (box(u, v, z, -2, 1, B * 0.6, F, F + 5)) return [...GREY, 9];
+        break;
+      case "cacilheiro":
+        if (box(u, v, z, 0.2, 1.2, B * 0.6, F + 9, F + 13)) return [...(win(u, z, F + 10, F + 12) ? WINDOW : WHITE), 9]; // the wheelhouse
+        if (box(u, v, z, -1.8, 1.6, B * 0.85, F, F + 9)) return [...(win(u, z, F + 3, F + 6) ? WINDOW : WHITE), 6];
+        break;
+      case "tug":
+        if (box(u, v, z, -0.2, 0.9, B * 0.7, F, F + 9)) return [...(win(u, z, F + 6, F + 8) ? WINDOW : hex("#a8352e")), 6];
+        break;
+      case "cargo":
+        if (box(u, v, z, -4.6, -2.4, B * 0.85, F, F + 14)) return [...(win(u, z, F + 9, F + 11) || win(u, z, F + 4, F + 6) ? WINDOW : WHITE), 6];
+        if (pole(u, v, z, 3, 28) || pole(u, v, z, 0, 26)) return [...POLE, 5];
+        if (box(u, v, z, 0.6, 4.4, B * 0.7, F, F + 3)) return [...hex("#4b5a52"), 7]; // the hatches
+        break;
+      case "container":
+        if (box(u, v, z, -6.4, -5, B * 0.9, F, F + 24)) return [...(win(u, z, F + 20, F + 22) ? WINDOW : WHITE), 6];
+        if (u > -4.5 && u < 6.2 && a < B * 0.85 && z >= F && z < F + 16) {
+          // the containers, stacked three high, each its own colour
+          if (frac(u * 1.4) < 0.08) return [...BLACK, 7];
+          return [...BOX_COLS[Math.floor(hash(Math.floor(u * 1.4), Math.floor((z - F) / 5.4), v > 0 ? 1 : 2) * BOX_COLS.length)], 8];
+        }
+        break;
+      case "ferry":
+        if (box(u, v, z, -0.4, 0.8, B * 0.6, F + 8, F + 12)) return [...GLASS, 9];
+        if (box(u, v, z, -1.8, 1.8, B * 0.85, F, F + 8)) return [...(win(u, z, F + 2, F + 6) ? GLASS : WHITE), 6];
+        break;
+      case "cruise":
+        // decks stepping back, a row of windows along each
+        for (let k = 0; k < 4; k++) {
+          const z0 = F + k * 8;
+          if (u > -L / 2 + 1.2 + k * 0.8 && u < L / 2 - 2.5 - k * 1.2 && a < B - 0.1 - 0.15 * k && z >= z0 && z < z0 + 8) return [...(z - z0 > 3 && z - z0 < 6 && frac(u * 3) < 0.6 ? GLASS : WHITE), 6 + k];
+        }
+        break;
+    }
+    if (z > F || Math.abs(u) > L / 2 || a > half(u)) return null;
+    if (z > F - 0.8 && a < half(u) - 0.1) return [...V.deck, 2];
+    return [...(z > F - 2 ? V.band : V.hull), 1];
+  }
+  const along = dir === "e" || dir === "w",
+    ex = (along ? L / 2 : V.B) + 0.6,
+    ey = (along ? V.B : L / 2) + 0.6;
+  const map = { e: (x, y) => [x, y], w: (x, y) => [-x, -y], s: (x, y) => [y, -x], n: (x, y) => [-y, x] }[dir];
+  return renderSolid([-ex, -ey, ex, ey], V.tall, (x, y, z) => model(...map(x, y), z));
+}

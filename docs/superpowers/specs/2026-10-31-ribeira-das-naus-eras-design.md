@@ -49,7 +49,7 @@ sails as her era's kind: nau, paddle steamer, screw steamer, warship.
 | 1850–1880 `paddle` | paddle steamers among the sail | sail and the first steamers | a steamer |
 | 1880–1930 `steam` | screw steamers; the first cacilheiro crossing | cargo steamers | steamers |
 | 1930–1990 `motor` | motor cacilheiros, a tug; the Tejo's fragatas and faluas thin out | motor cargo ships | a cargo ship |
-| 1990– `modern` | catamaran ferries, a container ship | cargo ships | a cruise ship to the east |
+| 1990– `modern` | catamaran ferries, a container ship | cargo ships | a cruise ship off the Ribeira |
 
 Each river era has a short note in the ledger. Boats change kind as they come back into the scene
 (merchants when away, lane boats at the ends of their runs); ships at anchor change once a month.

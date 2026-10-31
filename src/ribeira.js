@@ -51,7 +51,8 @@ const FLEETS = {
   paddle: { lanes: ["paddle", "falua", "fragata", "falua"], anchored: ["nau", "paddle", "caravel"], merchant: "fragata", ferry: "falua" },
   steam: { lanes: ["steamer", "falua", "steamer", "fragata"], anchored: ["steamer", "steamer", "paddle"], merchant: "steamer", ferry: "cacilheiro" },
   motor: { lanes: ["cargo", "tug", "cargo", "falua"], anchored: ["cargo", "steamer", "tug"], merchant: "cargo", ferry: "cacilheiro" },
-  modern: { lanes: ["container", "ferry", "cargo", "ferry"], anchored: ["cargo", "cruise", "tug"], merchant: "cargo", ferry: "ferry" },
+  // (the cruise ship at the anchorage off the Ribeira, lying along the river: she is too long for the others)
+  modern: { lanes: ["container", "ferry", "cargo", "ferry"], anchored: ["cruise", "cargo", "tug"], merchant: "cargo", ferry: "ferry" },
 };
 export const fleetFor = (year) => FLEETS[riverEra(year)];
 // the kinds that are drawn by the code (solids.js renderVessel) rather than from a picture, and burn coal
