@@ -182,8 +182,9 @@ export function initLedger(c, ppl, h) {
 }
 
 const bar = (v, max, cls = "") => `<span class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, (v / max) * 100)).toFixed(0)}%"></i></span>`;
-// The why of what they chose: each belief it rests on, followed back from whoever told them to whoever
-// told that one, to whoever saw it; each name a link to that person.
+// The why of what they chose, as far as it was word from others: each belief it rests on that someone told
+// them, followed back from whoever told them to whoever told that one, to whoever saw it; each name a link
+// to that person. (What they saw themselves is said among the reasons already.)
 function whyChain(p) {
   const o = p.mind?.opts?.[0];
   if (!o?.keys?.length) return "";
@@ -192,33 +193,34 @@ function whyChain(p) {
   const rows = o.keys
     .map((k) => {
       const b = p.know[k];
-      if (!b) return "";
+      if (!b?.chain) return "";
       // (further back, each says whom they told: "Maria told Domingos at 09:40")
       const told = (c, i) => (i ? T("ui.why.toldTo", { who: who(c.who, c.id), to: esc(b.chain[i - 1].who), t: at(c.t) }) : T("ui.why.told", { who: who(c.who, c.id), t: at(c.t) }));
-      const steps = b.chain ? b.chain.map((c, i) => (c.saw !== undefined ? T("ui.why.sawBy", { who: who(c.saw, c.id), t: at(c.t) }) : told(c, i))) : [T("ui.why.saw", { t: at(b.t) })];
+      const steps = b.chain.map((c, i) => (c.saw !== undefined ? T("ui.why.sawBy", { who: who(c.saw, c.id), t: at(c.t) }) : told(c, i)));
       // the belief as the Knows list puts it: the stall and whether it has goods, the yard and its timber
       const [what, val] = belief(k, b);
-      const others = `<a data-believe="${esc(k)}"${rumour.key === k && rumour.of === p.id ? ' class="on"' : ""}>${T("ui.believers.link")}</a>`;
-      return `<li><b>${esc(val === null ? what : `${what}: ${val}`)}</b><small>${steps.join(" ← ")} · ${others}</small></li>`;
+      return `<li><b>${esc(val === null ? what : `${what}: ${val}`)}</b><small>${steps.join(" ← ")}</small></li>`;
     })
     .join("");
   return rows ? `<ul class="chain">${rows}</ul>` : "";
 }
-// What they chose and why, said first: the choice with its reasons and where each belief came from, the
-// plan it took the place of if they changed their mind, then what it won over, the losers' bars on the
-// same scale as the winner's.
+// Why they are doing what they are doing (the line above says what): its reasons in one line, where the
+// word they had from others came from, the plan it took the place of if they changed their mind, what else
+// they might have done, and a way to see who else believes the same.
 function whyFirst(p) {
   const [o, ...rest] = p.mind?.opts || [];
   if (!o) return "";
   const alt = rest
     .slice(0, 2)
-    .map((a) => `<li><span class="u">${bar(a.u, 1.2, "dim")}</span> ${esc(a.label)}</li>`)
-    .join("");
-  return `<h3>${T("ui.why.title")} <small>${ago(p.mind.t)}</small></h3>
-    <p class="because"><span class="u">${bar(o.u, 1.2)}</span> <b>${esc(o.label)}</b>${o.why.length ? `<small>${o.why.map(esc).join(" · ")}</small>` : ""}</p>
+    .map((a) => esc(a.label))
+    .join(" · ");
+  const key = firstBelief(p);
+  return `<h3>${T("ui.why.title")}</h3>
+    <p class="because">${esc(o.why.length ? o.why.join(" · ") : o.label)}</p>
     ${whyChain(p)}
     ${p.mind.was ? `<p class="was">${T("ui.was", { was: esc(p.mind.was) })}</p>` : ""}
-    ${alt ? `<h3>${T("ui.instead")}</h3><ul class="mind">${alt}</ul>` : ""}`;
+    ${alt ? `<p class="instead">${T("ui.insteadOf", { what: alt })}</p>` : ""}
+    ${key ? `<p class="others"><a data-believe="${esc(key)}"${rumour.key === key && rumour.of === p.id ? ' class="on"' : ""}>${T("ui.believers.link")}</a> <kbd>B</kbd></p>` : ""}`;
 }
 // The one or two traits that stand out, in words ("devout · impatient"); the middling ones go unsaid.
 function standout(p) {
@@ -530,14 +532,14 @@ function inspector(p) {
     <canvas class="portrait" width="48" height="72"></canvas>
     <h2>${esc(p.name)}</h2>
     ${pick?.id === p.id ? `<p class="picked">${T("ui.pick." + pick.why)}</p>` : ""}
-    <p class="role">${T("role." + ((["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller") || (p.kind === "lady" && p.role === "resident") ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""} · ${T("ui.age")} ${ageOf(p)}${marks ? `<span class="marks">${esc(marks)}</span>` : ""}</p>
+    <p class="role">${T("role." + ((["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller") || (p.kind === "lady" && p.role === "resident") ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""} · ${T("ui.age")} ${ageOf(p)}</p>
     <p class="doing">${esc(p.why || "…")}</p>
     ${whyFirst(p)}
-    ${voteLine(p)}
     <details class="more" ${moreOpen ? "open" : ""}><summary>${T("ui.more")}</summary>
+    ${voteLine(p)}
     <h3>${T("ui.feeling")}</h3>
     <div class="needs"><span>${T("ui.hunger")} ${bar(p.hunger, 1, p.hunger > 0.8 ? "bad" : p.hunger > 0.55 ? "warn" : "")}</span><span>${T("ui.energy")} ${bar(p.energy ?? 1, 1, p.energy < 0.3 ? "bad" : p.energy < 0.55 ? "warn" : "")}</span><span>${T("ui.company")} ${bar(1 - (p.lonely ?? 0), 1, p.lonely > 0.7 ? "warn" : "")}</span><span>${T("ui.temper")} ${bar(p.anger, 1, p.anger > 0.55 ? "bad" : "")}</span>${p.fear > 0.05 ? `<span>${T("ui.fear")} ${bar(p.fear, 1, p.fear > 0.5 ? "bad" : "warn")}</span>` : ""}${p.proud > 0.05 ? `<span>${T("ui.proud")} ${bar(p.proud, 1, "")}</span>` : ""}</div>
-    ${traits ? `<h3>${T("ui.character")}</h3><div class="traits">${traits}</div>` : ""}
+    ${traits ? `<h3>${T("ui.character")}</h3>${marks ? `<p class="marks">${esc(marks)}</p>` : ""}<div class="traits">${traits}</div>` : ""}
     ${knows ? `<h3>${T("ui.knows")}</h3><ul>${knows}</ul>` : ""}
     ${rel ? `<h3>${T("ui.memory")}</h3><ul>${rel}</ul>` : ""}
     ${hist ? `<h3>${T("ui.recent")}</h3><ul class="hist">${hist}</ul>` : ""}

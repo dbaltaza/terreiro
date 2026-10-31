@@ -1031,12 +1031,17 @@
           max-width: calc(100vw - 32px);
         }
       }
-      #who .because { margin: 2px 0 4px; color: var(--ink); }
-      #who .because b { font-weight: 600; }
-      #who .because small { display: block; padding-left: 46px; color: var(--dim); font-size: 12px; }
-      #who ul.chain li { padding-left: 46px; }
-      #who ul.chain li b { font-weight: normal; }
-      #who .was { margin: 4px 0 0 46px; font-size: 12px; color: var(--amber); }
+      #who .because { margin: 2px 0 6px; color: var(--ink); font-size: 14px; }
+      #who ul.chain { margin: 0 0 4px; }
+      #who ul.chain li { padding: 2px 0; }
+      #who ul.chain li b { font-weight: 600; }
+      #who .was { margin: 4px 0 0; font-size: 13px; color: var(--amber); }
+      #who .instead { margin: 6px 0 0; font-size: 13px; color: var(--dim); }
+      #who .others { margin: 6px 0 0; font-size: 13px; }
+      #who .others kbd { font: 10px ui-monospace, Menlo, monospace; color: var(--cobalt); border: 1px solid currentColor; border-radius: 2px; padding: 0 3px; }
+      #who .others a { color: var(--cobalt); cursor: pointer; text-decoration: underline dotted; }
+      #who .others a.on { font-weight: 700; text-decoration-style: solid; }
+      #who details.more .marks { margin: 0 0 4px; color: var(--ink); }
       #who .vote { margin: 0; }
       #who .role .marks { text-transform: none; }
       #who .role .marks::before { content: " · "; }
@@ -1172,8 +1177,6 @@
       #believers .same { font-weight: 700; }
       #believers .fact { color: var(--red); font-weight: 700; }
       #believers .close { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--cobalt); font-size: 16px; cursor: pointer; }
-      #who ul.chain a[data-believe] { white-space: nowrap; }
-      #who ul.chain a[data-believe].on { font-weight: 700; text-decoration-style: solid; }
       /* the hint: for the first minute only */
       /* (a tile strip centred in the room left of the zoom buttons, and of the ledger when it is open) */
       #hint { left: calc((100vw - 52px) / 2); transform: translateX(-50%); bottom: 16px; max-width: calc(100vw - 100px); box-sizing: border-box;
