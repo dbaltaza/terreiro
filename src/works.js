@@ -6,6 +6,8 @@
 // doing up its houses (tiled fronts, fresh paint, a storey more).
 import { AREAS, opened, findBuilding, complexes, buildings, areaAt, matAt, M } from "./world.js";
 import { STATUE, MERCADO_HALL, COLUMNS, ARCADE_SHOPS, venue } from "./places.js";
+import { year } from "./time.js";
+import { PAVE_AT } from "./ground.js";
 
 const centreOf = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
 export const STATUES = { statue: "statue", statueSaint: "statue-saint", statueCommerce: "statue-commerce" };
@@ -39,6 +41,9 @@ export const WORKS = {
   // a stone embankment along the quay, against the river in a great tremor; a house of fire pumps
   seawall: { places: (city) => (city.seawall ? {} : { terreiro: [[86, 1.8]] }), size: 1, open: true, phases: [{ name: "foundations", need: { stone: 4, lime: 2 }, work: 20 }, { name: "parapet", need: { stone: 3, lime: 1 }, work: 16 }] },
   pumps: { places: (city) => (city.pumps ? {} : { terreiro: [[91, 30]] }), size: 1.2, phases: [{ name: "shed", need: { timber: 2, tiles: 1 }, work: 12 }, { name: "pumps", need: { iron: 2 }, work: 10 }] },
+  // the Terreiro paved in white calçada, while it is still trodden earth (from 1875 it is paved anyway); its
+  // builders work out on the square, with no fence across it
+  pave: { places: (city) => (city.paved || year() >= 1875 ? {} : { terreiro: [PAVE_AT] }), size: 1, open: true, phases: [{ name: "levelling", need: { lime: 1 }, work: 14 }, { name: "setts", need: { stone: 6 }, work: 30 }] },
   lamps: { places: () => Object.fromEntries(Object.entries(LAMPS_AT).map(([d, p]) => [d, [p]])), size: 1, phases: [{ name: "lamps", need: { iron: 2, oil: 2 }, work: 12 }] },
 };
 

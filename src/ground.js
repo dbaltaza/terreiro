@@ -88,13 +88,23 @@ function patches(x, y, k, base, dark, light) {
   return n < 0.3 ? dark : light && n > 0.72 ? light : base;
 }
 
-// How the two great squares are paved, which changes with the years (life.js sets it, and the
-// chunks over the square are drawn again):
+// How the two great squares are paved, which changes with the years (life.js sets the Praça's from
+// pavingFor, and the chunks over the square are drawn again):
 //   Praça do Comércio: the trodden earth of the Terreiro, white calçada from 1875, a car park
 //   (1952–2010), then pale lioz slabs.  Rossio: earth, then from 1849 the black and white waves of
 //   the "Mar Largo", the first calçada portuguesa.
-export const paving = { praca: "earth", rossio: "earth", squares: "earth" };
+// (`laid`: while the city is paving the Praça, how far the calçada has spread from where the masons
+// began, PAVE_AT, from 0 to 1)
+export const paving = { praca: "earth", rossio: "earth", squares: "earth", laid: 0 };
+export const PAVE_AT = [68, 14];
 export const PRACA_AREA = [59, 3.5, 93, 36];
+// The Praça's ground in a given year: trodden earth until it is paved, by the city's own work in the year
+// `paved` or, if none was made, in 1875 as it was; the car park of 1952 to 2010; then the lioz slabs.
+export function pavingFor(year, paved = null) {
+  if (year >= 2010) return "stone";
+  if (year >= 1952) return "parking";
+  return year >= 1875 || (paved != null && year >= paved) ? "calcada" : "earth";
+}
 export const ROSSIO_AREA = [0, 0, 0, 0]; // (no Rossio in this scene)
 const within = (a, x, y) => x >= a[0] && x < a[2] && y >= a[1] && y < a[3];
 const STATUE_AT = [76, 20];
@@ -118,7 +128,8 @@ function setts(x, y, stones) {
 function praca(x, y) {
   const [sx, sy] = STATUE_AT;
   const d = Math.hypot(x - sx, y - sy);
-  switch (paving.praca) {
+  const laid = paving.praca === "earth" && paving.laid > 0 && Math.hypot(x - PAVE_AT[0], y - PAVE_AT[1]) < paving.laid * 34;
+  switch (laid ? "calcada" : paving.praca) {
     case "calcada": {
       // white setts; a black frame inside the edges, a ring round the statue and the cross of the
       // two axes, from the arch to the quay and from wing to wing
@@ -129,10 +140,10 @@ function praca(x, y) {
     case "parking": {
       // grey setts worn dark, the white lines of the bays in rows
       const c = setts(x, y, P.asphalt);
-      const bay = frac((x + 56.5 - 1.1) / 2.2),
-        row = Math.round((y + 62.5) / 2.6),
-        dy = Math.abs(y + 62.5 - row * 2.6);
-      if (x > -58 && x < -35 && y > -64 && y < -42.5 && dy < 1.05 && bay < 0.05 && d > 4.5) return P.stripe;
+      const bay = frac((x - 61) / 2.2),
+        row = Math.round((y - 6) / 2.6),
+        dy = Math.abs(y - 6 - row * 2.6);
+      if (x > 61 && x < 91 && y > 6 && y < 33.5 && dy < 1.05 && bay < 0.05 && d > 4.5) return P.stripe;
       return c;
     }
     case "stone": {

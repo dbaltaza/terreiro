@@ -2168,6 +2168,9 @@ function like(p, kind) {
       return [0.15 + 0.45 * t.pride + 0.2 * t.curiosity, "voteTiles"];
     case "renewStorey":
       return [0.2 + 0.3 * t.diligence + (p.role === "builder" ? 0.3 : 0), "voteRoom"];
+    case "pave":
+      // no more mud on the square in winter: the proud, and those who trade on it, are all for it
+      return [0.15 + 0.35 * t.pride + 0.1 * t.diligence + (["merchant", "seller", "varina"].includes(p.role) ? 0.3 : 0), "votePave"];
     case "seawall": {
       // whoever the river caught, or saw come up over the quay, wants a wall against it
       const caught = p.hist.some((h) => /wave|vaga/i.test(h.text));

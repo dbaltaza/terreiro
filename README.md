@@ -74,7 +74,7 @@ arcades from the start. `npm test` runs the tests.
 | [`src/council.js`](src/council.js) | The Casa dos Vinte e Quatro: proposals, the vote, the governor's sanction or veto |
 | [`src/economy.js`](src/economy.js) | Goods, stock, prices, building sites and their phases, ship manifests, the summary the governor reads |
 | [`src/governor.js`](src/governor.js), [`governor-api.mjs`](governor-api.mjs) | Edicts: the summary goes to OpenAI or Claude through the local server (which keeps the key), or to the rules |
-| [`src/works.js`](src/works.js) | The works the council can choose and the governor can order: three statues, arch, columns, fountains, lamps, embankment, fire pumps, covered market or market under the arcades; great buildings that take a block (theatre, granary, hospital, convent, garden, poorhouse, school of commerce); worn districts done up; what becomes of the square |
+| [`src/works.js`](src/works.js) | The works the council can choose and the governor can order: three statues, arch, columns, fountains, lamps, embankment, fire pumps, the square paved in calçada (or, if nobody does it, paved in 1875 as it was; a car park 1952–2010; lioz slabs after), covered market or market under the arcades; great buildings that take a block (theatre, granary, hospital, convent, garden, poorhouse, school of commerce); worn districts done up; what becomes of the square |
 | [`src/life.js`](src/life.js) | Props, the market stalls, the works yard, the shipyard and its ships, the harbour, smoke, flames, lamps |
 | [`src/world.js`](src/world.js), [`src/places.js`](src/places.js) | The map of 1765 and the places people go to |
 | [`src/grid.js`](src/grid.js) | The walking grid and A* paths |

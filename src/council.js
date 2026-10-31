@@ -44,6 +44,7 @@ function need(kind, sum) {
       renewTiles: 0.25,
       renewStorey: 0.2,
       seawall: 0.15 + (city.waves || 0) * 0.45,
+      pave: 0.25 + (city.prestige || 0) / 150,
       pumps: 0.15 + (city.firesSeen || 0) * 0.2,
       poorhouse: 0.2 + hungry * 1.5 + (city.theftsAll || 0) * 0.08,
       school: 0.15 + (city.prestige || 0) / 160,

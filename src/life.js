@@ -9,7 +9,8 @@ const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the f
 import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree } from "./solids.js";
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
-import { hour, clock, DAY, anim } from "./time.js";
+import { hour, clock, DAY, anim, year } from "./time.js";
+import { paving, pavingFor, PRACA_AREA } from "./ground.js";
 import { seeded } from "./run.js";
 import { threadFor, rumour, believers, inFact } from "./thread.js";
 import * as E from "./economy.js";
@@ -697,6 +698,7 @@ function stepMonth(dt) {
     worn.set(b.ci, E.districtOf(b.x, b.y));
   }
   for (const ci of worn.keys()) hooksRef?.onLot?.({ ci });
+  pave();
   const ds = [...new Set(worn.values())];
   for (const d of ds) if (!(city.wornSaid ||= {})[d]) (city.wornSaid[d] = true), E.note(city, "phase", T("ev.worn", { district: districtName(d) }));
   hooksRef?.onMonth?.();
@@ -998,7 +1000,7 @@ export function startWork(kind, district, at, quiet = false) {
       s.scaffolds.push(sc);
       eraProps.push(sc);
     }
-  else if (!["arch", "lamps", "seawall"].includes(kind)) {
+  else if (!["arch", "lamps", "seawall", "pave"].includes(kind)) {
     for (const [x, y] of [[x0 - 0.3, y0 - 0.3], [x1 + 0.3, y0 - 0.3]]) {
       const sc = withShadow(scaffoldAt(x, y, kind.startsWith("statue") ? 46 : kind === "market" ? 40 : 24), x, y, 14);
       s.scaffolds.push(sc);
@@ -1034,7 +1036,7 @@ function stepAside(p) {
 export function finishWork(s, quiet = false) {
   unscaffold(s);
   const { x0, y0, x1, y1 } = s.lot;
-  if (!["arch", "lamps", "arcadeMarket", "seawall"].includes(s.job) && !s.block) rewalk(x0, y0, x1, y1); // the fence comes down
+  if (!["arch", "lamps", "arcadeMarket", "seawall", "pave"].includes(s.job) && !s.block) rewalk(x0, y0, x1, y1); // the fence comes down
   if (s.block) finishBlock(s, quiet);
   if (s.job?.startsWith("fate")) finishFate(s);
   switch (s.job) {
@@ -1081,6 +1083,10 @@ export function finishWork(s, quiet = false) {
       city.seawall = true;
       for (const [a, b] of [[44.5, 72.3], [79.7, 97.6], [102.4, 111.8], [114.8, 120.8], [124.2, 151.5]]) eraProps.push(withShadow(renderParapet(a, b), (a + b) / 2, 0.2, 0)), blockRect(a, 0, b, 0.3);
       break;
+    case "pave":
+      city.paved ||= year();
+      pave(false);
+      break;
     case "pumps":
       city.pumps = true;
       eraProps.push(withShadow(renderPumpHouse(s.x, s.y), s.x, s.y, 20));
@@ -1095,6 +1101,15 @@ export function finishWork(s, quiet = false) {
   E.note(city, "workDone", text, { at: [s.x, s.y] });
   if (s.job !== "lamps") city.fest = { at: [s.x, s.y + (s.job === "market" ? -6 : -3)], icon: "HAT", until: clock.t + DAY * 0.12, what: T("work." + s.job) };
   hooksRef?.focus?.(s.x, s.y, 1.5, text);
+}
+// The Terreiro's ground, as the years and the city's own work have it (see pavingFor); the square drawn
+// again when it changes. Paved by the years rather than by the city, it is said in the ledger.
+function pave(said = true) {
+  const v = pavingFor(year(), city.paved);
+  if (v === paving.praca) return;
+  if (said && v === "calcada" && !city.paved) E.note(city, "phase", T("ev.pavedByYears"));
+  paving.praca = v;
+  hooksRef?.onGround?.(PRACA_AREA);
 }
 // The market moves under the north arcade: the stalls come off the square, which is clear again, and the
 // four trades open in four of its arches, the stallholders with them.
@@ -1369,12 +1384,17 @@ export function initLife(c, hooks = {}) {
   keepReachable();
   addBoats();
   initPeople(city, hooks, hooks.count ?? 340, hooks.saved);
+  pave(false); // the square's ground as this run has it
   addAmbient();
   initEvents(city, { focus: (...a) => hooks.focus?.(...a), onLot: (s) => hooks.onLot?.(s), unscaffold, onQuake: feelQuake, onCollapse: hurtAt, onFireOut: fireOut, spawnPreacher, removePreacher, alarm: ringAlarm, onWave: waveHits });
 }
 
 export function stepLife(dt, t) {
   city.t = clock.t;
+  // the calçada laid so far, while the Terreiro is being paved (a tenth at a time)
+  const ps = city.sites.find((s) => s.job === "pave" && !s.done);
+  const laid = ps?.phase === 1 ? Math.floor((ps.work / ps.phases[1].work) * 10) / 10 : 0;
+  if (laid !== paving.laid) (paving.laid = laid), hooksRef?.onGround?.(PRACA_AREA);
   stepPeople(dt);
   openPlots(dt);
   stepHulls(dt);
