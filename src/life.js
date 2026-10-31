@@ -839,6 +839,7 @@ function stepHulls(dt) {
   stepMonth(dt);
   if ((yardT -= dt) <= 0) (yardT = 5), raiseYard(false);
   for (const h of hulls) {
+    workSparks(h, dt);
     // the drawing follows the work, a tenth at a time
     if (h.stage <= 2 && h.slide === undefined) {
       const q = Math.min(10, Math.floor((h.work / HULL_WORK) * 10));
@@ -902,6 +903,24 @@ function launched(h) {
 }
 // Water thrown up by a launch, or a wave: drops that fly and fall back.
 const splashes = [];
+// Where the shipwrights are at work on an iron hull, the riveters' sparks fly; on a steel one, the welders'
+// arcs flash. (For the watcher only: no draw on the run's chance.)
+const sparks = [];
+function workSparks(h, dt) {
+  if ((h.kind !== "iron" && h.kind !== "steel") || h.slide !== undefined || h.stage > 2) return;
+  if (h.lastWork !== undefined && h.work > h.lastWork) h.busyUntil = clock.t + 1.5;
+  h.lastWork = h.work;
+  if (!(clock.t < h.busyUntil) || sparks.length > 160) return;
+  const steel = h.kind === "steel";
+  for (let n = Math.random() < dt * (steel ? 4 : 10) ? 1 : 0; n > 0; n--) {
+    const side = Math.random() < 0.5 ? -1 : 1,
+      x = h.x + side * (0.7 + Math.random() * 0.4),
+      y = h.y - 3.5 + Math.random() * 7,
+      z = 10 + Math.random() * 18;
+    if (steel) sparks.push({ x, y, z, vx: 0, vy: 0, vz: 0, age: 0, life: 0.18 + Math.random() * 0.2, arc: true });
+    else for (let k = 0; k < 7; k++) sparks.push({ x, y, z, vx: side * (0.4 + Math.random() * 1.2), vy: (Math.random() - 0.5) * 1.2, vz: 10 + Math.random() * 25, age: 0, life: 0.4 + Math.random() * 0.4 });
+  }
+}
 // A hull on its way down the slipway: the same drawing, moved along the slip and sinking to the water.
 function slidHull(h) {
   const k = h.slide * h.slide; // slow at first, then running
@@ -1800,6 +1819,37 @@ function gullAt(g, t) {
 
 // Drawn above every sprite.
 export function drawAir(ctx, v, t) {
+  // the riveters' sparks, falling as they fade; the welders' arcs, a blue-white flash
+  const now = performance.now() / 1000,
+    dt = Math.min(0.1, now - (drawAir.last ?? now));
+  drawAir.last = now;
+  for (let k = sparks.length - 1; k >= 0; k--) {
+    const p = sparks[k];
+    p.age += dt;
+    if (p.age > p.life) {
+      sparks.splice(k, 1);
+      continue;
+    }
+    (p.x += p.vx * dt), (p.y += p.vy * dt), (p.z += p.vz * dt), (p.vz -= 70 * dt);
+    const [sx, sy] = toScreen(p.x, p.y, p.z),
+      a = 1 - p.age / p.life;
+    if (sx < v.x0 || sx > v.x1 || sy < v.y0 || sy > v.y1) continue;
+    if (p.arc) {
+      // (full bright while it lasts, flickering, then gone)
+      const on = p.age < p.life * 0.75 && Math.random() < 0.85;
+      if (!on) continue;
+      ctx.fillStyle = "rgba(170,215,255,0.45)";
+      ctx.fillRect(Math.round(sx) - 3, Math.round(sy) - 3, 7, 7);
+      ctx.fillStyle = "rgba(200,232,255,0.8)";
+      ctx.fillRect(Math.round(sx) - 2, Math.round(sy) - 1, 5, 3);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(Math.round(sx) - 1, Math.round(sy) - 1, 2, 2);
+    } else {
+      const hot = p.age < p.life * 0.4;
+      ctx.fillStyle = hot ? `rgba(255,236,160,${a.toFixed(2)})` : `rgba(255,150,60,${a.toFixed(2)})`;
+      ctx.fillRect(Math.round(sx), Math.round(sy), hot ? 2 : 1, hot ? 2 : 1);
+    }
+  }
   for (const p of puffs) {
     const [sx, sy] = toScreen(p.x, p.y, p.z);
     if (sx < v.x0 || sx > v.x1 || sy < v.y0 || sy > v.y1) continue;

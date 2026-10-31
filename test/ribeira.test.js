@@ -88,3 +88,18 @@ test("the yard's works are offered in the Ribeira when their time has come, on o
   assert.equal(yard()[0]?.kind, "foundry");
   clock.t = t0;
 });
+
+test("a shipwright's trade goes to the young one who takes their place: the Arsenal keeps its hands", async () => {
+  await import("./seed.js");
+  const E = await import("../src/economy.js");
+  const { initPeople, people, stepPeople } = await import("../src/agents.js");
+  const city = E.createCity(E.makeSites(), { stock: { grain: 40, fish: 40 } });
+  initPeople(city, {}, 60);
+  const wrights = () => people.filter((p) => p.role === "shipwright");
+  const n = wrights().length;
+  assert.ok(n > 0);
+  for (const p of wrights()) Object.assign(p, { dies: 1700, inside: true, task: null, act: null, carry: null, follow: null });
+  stepPeople(1.1);
+  assert.ok(wrights().every((p) => p.dies > 1765), "the old ones are gone");
+  assert.equal(wrights().length, n);
+});

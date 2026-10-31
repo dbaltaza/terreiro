@@ -1319,7 +1319,9 @@ function turnover(dt) {
   for (const p of [...people]) {
     if (p.role === "crier" || p.role === "marques" || p === selected || y < p.dies) continue;
     if (!(p.inside || (!p.carry && !p.task && !p.follow && (!p.act || p.act.kind === "idle")))) continue;
-    const kind = p.role === "seller" ? p.kind : pickKind(r, fashionOf(y));
+    // (a stallholder's stall, and a shipwright's trade, go to the young one: the Arsenal keeps its hands)
+    const trade = p.role === "seller" || p.role === "shipwright";
+    const kind = trade ? p.kind : pickKind(r, fashionOf(y));
     // the young one takes the home over; if its door can no longer be reached, another home
     let home = p.home,
       c = home ? nearestFree(...home, 4, false, true) : -1;
@@ -1327,7 +1329,7 @@ function turnover(dt) {
     const was = p.inside;
     remove(p);
     if (c < 0) continue;
-    const q = makePerson(kind, c, p.role === "seller" ? { young: true, role: "seller", stall: p.stall } : { young: true });
+    const q = makePerson(kind, c, p.role === "seller" ? { young: true, role: "seller", stall: p.stall } : p.role === "shipwright" ? { young: true, role: "shipwright" } : { young: true });
     q.home = home;
     if (was) (q.inside = true), taken.delete(q.cell);
     city.counts.born = (city.counts.born || 0) + 1;
