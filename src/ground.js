@@ -95,7 +95,7 @@ function patches(x, y, k, base, dark, light) {
 //   the "Mar Largo", the first calçada portuguesa.
 // (`laid`: while the city is paving the Praça, how far the calçada has spread from where the masons
 // began, PAVE_AT, from 0 to 1)
-export const paving = { praca: "earth", rossio: "earth", squares: "earth", laid: 0 };
+export const paving = { praca: "earth", rossio: "earth", squares: "earth", laid: 0, ribeira: "yard" };
 export const PAVE_AT = [68, 14];
 // the ground of the Ribeira das Naus: the yard, its slipways and its beach (a lawn and stone steps once it
 // is given back to the city: paving.ribeira, set by life.js)
@@ -228,7 +228,27 @@ function rossio(x, y) {
   return stones(x, y, frac(wave / 1.5) < 0.5 ? CALCADA.black : CALCADA.white);
 }
 
+// The Ribeira das Naus given back to the city: a lawn where the yard was, a broad walk of lioz along the
+// river, the old slipways kept in pale stone with their outline in dark, and the beach become stone steps
+// going down into the Tejo.
+const LAWN = [hex("#6f8a3a"), hex("#648034"), hex("#7a9442")];
+function riverside(m, x, y) {
+  const stone = (k) => P.lioz[Math.floor(hash(Math.floor(x * 2), Math.floor(y * 2), k) * 3)];
+  if (m === M.BEACH) {
+    // the steps: a riser every half tile down to the water
+    const f = frac((shoreY(x) - y) * 2);
+    return f < 0.16 ? P.liozLine : f < 0.3 ? shade(P.lioz[0], 0.9) : stone(41);
+  }
+  if (m === M.SLIP) {
+    // (the three slipways, four tiles wide every twelve from x = 9: their edges drawn in dark stone)
+    const local = (((x - 9) % 12) + 12) % 12;
+    return local < 0.14 || local > 3.86 ? shade(P.liozLine, 0.75) : frac(y * 2) < 0.06 ? P.liozLine : stone(42);
+  }
+  if (y < 1.6) return frac(x * 1.5) < 0.05 ? P.liozLine : stone(43); // the walk along the river
+  return patches(x, y, 44, LAWN[0], LAWN[1], LAWN[2]);
+}
 function top(m, x, y) {
+  if (paving.ribeira === "public" && (m === M.YARD || m === M.SLIP || m === M.BEACH) && within(RIBEIRA_GROUND, x, y)) return riverside(m, x, y);
   switch (m) {
     case M.SQUARE: // trodden sand: flat, with a few broad worn patches
       if (within(PRACA_AREA, x, y)) return praca(x, y);
