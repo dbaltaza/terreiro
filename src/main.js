@@ -10,6 +10,7 @@ import { initGovernor, stepGovernor, soon, retryGovernor } from "./governor.js";
 import { initCouncil, stepCouncil } from "./council.js";
 import { initLedger, updateLedger, picked } from "./ledger.js";
 import { clock, advance, darkness, year, DAY, anim } from "./time.js";
+import { opening } from "./opening.js";
 import { T } from "./text.js";
 import { governorFor } from "./eras.js";
 import { loadSave, clearSave, writeSave, restoreSites } from "./save.js";
@@ -421,6 +422,8 @@ function view() {
 }
 
 let last = performance.now(),
+  realNow = 0, // (the length of this frame, for the opening's camera)
+  intro = null, // the opening, while it plays
   time = 0,
   ledgerT = 0,
   city = null,
@@ -450,6 +453,8 @@ function frame(now) {
     }
   }
   if (TL.on) followFocus(real);
+  realNow = real;
+  if (intro?.on) intro.step(real);
   if (selected && following) {
     let [tx, ty] = toScreen(selected.x, selected.y);
     // centred in the room the ledger leaves, when it is open beside the scene
@@ -908,6 +913,33 @@ addEventListener("keydown", (e) => {
   if (e.key === "t" || e.key === "T") TL.on ? stopFast() : startFast();
   if (e.key === "n" || e.key === "N") followSomeone();
 });
+// The opening: from over the river to the square, someone worth following, the crier at the board with the
+// first edict and someone again after him. Anything the watcher does (a click, the wheel, a key) ends it.
+function startOpening() {
+  const to = [cam.x, cam.y];
+  const o = opening({
+    from: [to[0] - 330, to[1] + 260],
+    to,
+    crier: () => {
+      const c = people.find((p) => p.role === "crier" && p.stage === 1 && !p.inside);
+      if (!c) return null;
+      const [x, y] = toScreen(c.x, c.y);
+      return { at: [x + (!document.querySelector("#ledger")?.hidden && innerWidth > 760 ? 196 / cam.zf : 0), y - 10] };
+    },
+    look: ([x, y], exact) => {
+      // (the person followed is let go: the board is what is worth seeing now)
+      if (!exact && selected) select(null), (following = false), updateLedger(null);
+      if (!exact && cam.z < 4) (cam.z = 4), (cam.tz = ZOOMS[4]);
+      const k = exact ? 1 : Math.min(1, realNow * 2);
+      cam.x += (x - cam.x) * k;
+      cam.y += (y - cam.y) * k;
+      clampCam();
+    },
+    follow: () => followSomeone(),
+  });
+  for (const ev of ["pointerdown", "wheel", "keydown"]) addEventListener(ev, o.stop, { capture: true, once: true });
+  return o;
+}
 // Someone worth following (who has just changed their mind, is acting on what they were told, is caught up
 // in what is happening), for a watcher who does not know whom to click: the camera goes to them.
 function followSomeone() {
@@ -1073,6 +1105,8 @@ requestAnimationFrame(() =>
       throw e;
     }
     status.hidden = true;
+    // the opening plays as the loading screen fades (not when the link asks for a place, nor with ?intro=0)
+    if (!params.has("at") && params.get("intro") !== "0") intro = startOpening();
     // the loading screen fades into the scene
     loading(T("ui.load.people"), 1);
     const cover = bar.querySelector(".cover");

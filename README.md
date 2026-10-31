@@ -42,6 +42,10 @@ scene allows before it is applied; a refused or invalid reply falls back to the 
 
 ## Watching it
 
+The scene opens on its own: the camera comes in from over the river to the square and follows someone
+worth following; when the crier comes out with the first edict it goes to the board, and after him to
+someone else. A click, the wheel or a key takes the camera back (`?intro=0` skips the opening).
+
 | | |
 | --- | --- |
 | *Follow someone interesting*, `N` | the camera goes to someone worth following just now (just sent to an empty stall on someone's word, just changed their mind, acting on what they were told, caught up in what is happening), and their panel says why |
