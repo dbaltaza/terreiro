@@ -4,8 +4,8 @@ import "./seed.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../src/economy.js";
-import { initPeople, people, learn } from "../src/agents.js";
-import { threadFor } from "../src/thread.js";
+import { initPeople, people, learn, exchange, hops } from "../src/agents.js";
+import { threadFor, believers, inFact, rumour, showBelievers } from "../src/thread.js";
 import { clock } from "../src/time.js";
 
 const city = E.createCity(E.makeSites(), { stock: { grain: 40, fish: 40 } });
@@ -80,4 +80,76 @@ test("the line to where they are going follows the path they will walk, not a st
   const cells = new Set(p.path.map((c) => cellXY(c).join()));
   assert.ok(t.route.slice(1).every((q) => cells.has(q.join())));
   p.path = null;
+});
+
+// Rumours made visible: word passing from one to another, and who else believes what someone believes.
+
+test("word that changes hands is a hop from the teller to the one told, false when the world says otherwise", () => {
+  const [a, b] = residents.slice(7, 9).map(calm);
+  learn(a, "stall:fish", true);
+  city.stock.fish = 0;
+  const n = hops.length;
+  exchange(a, b);
+  const h = hops.slice(n).find((q) => q.key === "stall:fish");
+  assert.ok(h, "the hop is recorded");
+  assert.equal(h.from, a.id);
+  assert.equal(h.to, b.id);
+  assert.equal(h.v, true);
+  assert.ok(inFact(h.key, h.v, b), "the fish stall has nothing: the word is false");
+  city.stock.fish = 40;
+  assert.equal(inFact(h.key, h.v, b), null, "and true once it has fish again");
+});
+
+test("nothing that changes hands, no hop", () => {
+  const [a, b] = residents.slice(9, 11).map(calm);
+  const n = hops.length;
+  exchange(a, b);
+  assert.equal(hops.length, n);
+});
+
+test("who else believes it: those who believe the same, and those who heard otherwise", () => {
+  const [a, b, c] = residents.slice(11, 14).map(calm);
+  learn(a, "stall:bread", true);
+  learn(b, "stall:bread", true);
+  learn(c, "stall:bread", false);
+  const { same, other } = believers("stall:bread", true);
+  assert.ok(same.includes(a) && same.includes(b));
+  assert.ok(other.includes(c) && !same.includes(c));
+  assert.ok(!same.includes(residents[14]) || residents[14].know["stall:bread"]?.v, "only those who have word of it");
+});
+
+test("a ship is the same belief by its name, whatever it carries", () => {
+  const [a, b, c] = residents.slice(14, 17).map(calm);
+  learn(a, "ship:cais", { name: "São José", goods: ["grain"] });
+  learn(b, "ship:cais", { name: "São José", goods: ["fish"] });
+  learn(c, "ship:cais", { name: "Pérola do Tejo", goods: ["grain"] });
+  const { same, other } = believers("ship:cais", { name: "São José", goods: [] });
+  assert.ok(same.includes(a) && same.includes(b) && other.includes(c));
+});
+
+test("the believers view: on for a belief of the person followed, off when asked again or for nothing", () => {
+  const p = calm(residents[17]);
+  learn(p, "stall:bread", false);
+  showBelievers(p, "stall:bread");
+  assert.deepEqual(rumour, { key: "stall:bread", v: false, of: p.id });
+  showBelievers(p, "stall:bread");
+  assert.equal(rumour.key, null, "the same again: off");
+  showBelievers(p, "stall:wine");
+  assert.equal(rumour.key, null, "a belief they do not hold: off");
+});
+
+test("word that only confirms what they knew is a hop too; one each way, news that changed their mind first", () => {
+  const [a, b] = residents.slice(18, 20).map(calm);
+  learn(b, "stall:bread", true);
+  learn(b, "stall:fish", true);
+  clock.t += 5;
+  learn(a, "stall:bread", true); // (fresher, and the same)
+  learn(a, "stall:fish", false); // (fresher, and not the same)
+  clock.t += 10;
+  const n = hops.length;
+  exchange(a, b);
+  const mine = hops.slice(n);
+  assert.equal(mine.length, 1, "b took word from a, a nothing from b");
+  assert.equal(mine[0].key, "stall:fish", "the news that changed b's mind");
+  assert.equal(mine[0].changed, true);
 });

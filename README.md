@@ -50,6 +50,8 @@ someone else. A click, the wheel or a key takes the camera back (`?intro=0` skip
 | --- | --- |
 | *Follow someone interesting*, `N` | the camera goes to someone worth following just now (just sent to an empty stall on someone's word, just changed their mind, acting on what they were told, caught up in what is happening), and their panel says why |
 | Click a person | follow them: what they are doing, what they **weighed** to choose it and the reasons for each option, **why** (each belief behind it, followed back to whoever saw it), their character, needs, beliefs (seen or heard, from whom, how long ago), friends and enemies, and what they remember (`Esc` lets go) |
+| *who else believes this?*, `B` | for the person followed, everyone else who has word of the same thing gets a mark over their head (filled: believes the same; hollow: heard otherwise; red where the belief is false), and a tile counts them and says what is really there (`B` or `Esc` again to stop) |
+| The dots between people | word passing as it passes: a dot from the teller to the one told, red when what they are told is false |
 | `L` | the Ribeira ledger: the **Edict** (the governor's reasons, and **Governor…** to give him an OpenAI or Claude key), the **Council** (what is before the people and how they lean), **Market** (with a button to move it under the arcades at once), **Port**, **City** (and what the people are petitioning for), **News** (click an item to fly there) |
 | Drag, scroll, `+` `-`, *All* | move and zoom |
 | `Space`, 1× to 8× | pause and speed |

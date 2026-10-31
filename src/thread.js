@@ -87,3 +87,30 @@ export function threadFor(p) {
   const route = routeOf(p);
   return { from: [p.x, p.y], to: route ? route[route.length - 1] : p.task ? [p.task.x, p.task.y] : null, route, beliefs, tellers };
 }
+
+// ---- rumours made visible ----
+// What is really there, when it is not what they believe ("in fact: empty"); null when they are right, or
+// when the belief has no place the map can look at (the edict, a rumour).
+export function inFact(key, v, p) {
+  const w = beliefAt(key, p);
+  return w && differs(key, v, w.truth) ? T("thread.inFact", { what: value(key, w.truth) }) : null;
+}
+// the same belief: a ship by its name, yes or no by whether there is anything, the rest as it is said
+function same(key, a, b) {
+  if (key.startsWith("ship:")) return (a?.name ?? null) === (b?.name ?? null);
+  if (typeof a === "boolean" || typeof b === "boolean" || a == null || b == null) return !!a === !!b;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+// Who else has word of it: those who believe it as `v`, and those who heard otherwise.
+export function believers(key, v) {
+  const out = { same: [], other: [] };
+  for (const q of people) if (q.know[key]) (same(key, q.know[key].v, v) ? out.same : out.other).push(q);
+  return out;
+}
+// The belief shown across the city ("who else believes this"), as the person followed holds it: off
+// while `key` is null.
+export const rumour = { key: null, v: null, of: null };
+export function showBelievers(p, key) {
+  if (!p || !key || !p.know[key] || (rumour.key === key && rumour.of === p.id)) return void Object.assign(rumour, { key: null, v: null, of: null });
+  Object.assign(rumour, { key, v: p.know[key].v, of: p.id });
+}

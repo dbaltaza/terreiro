@@ -7,11 +7,11 @@ import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
 import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree } from "./solids.js";
-import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut } from "./agents.js";
+import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim } from "./time.js";
 import { seeded } from "./run.js";
-import { threadFor } from "./thread.js";
+import { threadFor, rumour, believers, inFact } from "./thread.js";
 import * as E from "./economy.js";
 import { T, res as resName, districtName } from "./text.js";
 import { STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
@@ -1886,8 +1886,129 @@ export function drawMarks(ctx, v, t, zoom, cut) {
       ctx.fillRect(X - 1, Y - 5 + bob, 3, 1);
     }
   }
+  drawBelievers(ctx);
   drawThread(ctx, zoom, cut);
   drawSpeech(ctx, zoom, speechNow);
+  drawHops(ctx, speechNow); // (over the balloons: those talking are saying something too)
+}
+
+// From the person in the world to the screen's own pixels (where the marks are drawn, at the screen's size):
+// a height above their feet, in the world's pixels.
+const onScreen = (m, q, up = 0) => {
+  const [sx, sy] = toScreen(q.x, q.y);
+  return [m.a * sx + m.e, m.d * (sy - up) + m.f];
+};
+// whether word of it is false, worked out once a frame for each thing believed (the truth is the world's)
+const falseOf = (cache, key, v, p) => {
+  const ck = key + JSON.stringify(v);
+  if (!cache.has(ck)) cache.set(ck, !!inFact(key, v, p));
+  return cache.get(ck);
+};
+
+// Word passing, as it passes: a dot from the teller's head over to the one told, and a ripple at their feet
+// where it lands; red when the word is false. Two seconds each, the newest forty on screen.
+const HOP = 2;
+function drawHops(ctx, now) {
+  let i = hops.length;
+  while (i > 0 && now - hops[i - 1].at < HOP) i--;
+  if (i === hops.length) return;
+  const byId = new Map(people.map((q) => [q.id, q]));
+  const m = ctx.getTransform(),
+    k = devicePixelRatio || 1,
+    W = ctx.canvas.width,
+    H = ctx.canvas.height,
+    wrong = new Map();
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.lineCap = "round";
+  let n = 0;
+  for (let j = hops.length - 1; j >= i && n < 40; j--) {
+    const h = hops[j],
+      a = byId.get(h.from),
+      b = byId.get(h.to);
+    if (!a || !b || a.inside || b.inside) continue;
+    const p0 = onScreen(m, a, HEAD),
+      p1 = onScreen(m, b, HEAD);
+    if (Math.max(p0[0], p1[0]) < -20 || Math.min(p0[0], p1[0]) > W + 20 || Math.max(p0[1], p1[1]) < -20 || Math.min(p0[1], p1[1]) > H + 20) continue;
+    n++;
+    const colour = falseOf(wrong, h.key, h.v, b) ? RED : COBALT;
+    const f = (now - h.at) / HOP;
+    // over the top of their heads, a little higher the further apart they are
+    const cx = (p0[0] + p1[0]) / 2,
+      cy = (p0[1] + p1[1]) / 2 - Math.max(36 * k, Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 0.5);
+    if (f < 0.65) {
+      const u = f / 0.65,
+        e = u * u * (3 - 2 * u);
+      ctx.globalAlpha = 0.45;
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 1.5 * k;
+      ctx.setLineDash([1 * k, 3.5 * k]);
+      ctx.beginPath();
+      ctx.moveTo(p0[0], p0[1]);
+      ctx.quadraticCurveTo(cx, cy, p1[0], p1[1]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      const x = (1 - e) ** 2 * p0[0] + 2 * (1 - e) * e * cx + e * e * p1[0],
+        y = (1 - e) ** 2 * p0[1] + 2 * (1 - e) * e * cy + e * e * p1[1];
+      ctx.fillStyle = TILE;
+      ctx.beginPath();
+      ctx.arc(x, y, 6.5 * k, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5 * k, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const u = (f - 0.65) / 0.35,
+        [fx, fy] = onScreen(m, b);
+      ctx.globalAlpha = 1 - u;
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 2.5 * k;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, (6 + u * 18) * k, (6 + u * 18) * k * 0.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// Who else believes what the person followed believes (see thread.js `rumour`): a diamond over each head,
+// filled for the same belief and hollow for word to the contrary, red where the belief is false.
+function drawBelievers(ctx) {
+  if (!rumour.key) return;
+  const ref = people.find((q) => q.id === rumour.of);
+  if (!ref) return;
+  const same = new Set(believers(rumour.key, rumour.v).same);
+  const m = ctx.getTransform(),
+    k = devicePixelRatio || 1,
+    W = ctx.canvas.width,
+    H = ctx.canvas.height,
+    wrong = new Map();
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.lineJoin = "round";
+  for (const q of people) {
+    const b = q.know[rumour.key];
+    if (!b || q.inside || q === ref) continue;
+    const [x, y] = onScreen(m, q, HEAD + 3);
+    const yy = y - 7 * k;
+    if (x < -10 || x > W + 10 || yy < -10 || yy > H + 10) continue;
+    const colour = falseOf(wrong, rumour.key, b.v, ref) ? RED : COBALT;
+    const r = 5 * k;
+    ctx.beginPath();
+    ctx.moveTo(x, yy - r);
+    ctx.lineTo(x + r * 0.75, yy);
+    ctx.lineTo(x, yy + r);
+    ctx.lineTo(x - r * 0.75, yy);
+    ctx.closePath();
+    ctx.fillStyle = same.has(q) ? colour : TILE;
+    ctx.strokeStyle = same.has(q) ? TILE : colour;
+    ctx.lineWidth = (same.has(q) ? 1.5 : 2) * k;
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // The why of the person followed, on the map (see thread.js): a ring at their feet, a dotted line to

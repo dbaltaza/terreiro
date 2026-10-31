@@ -159,9 +159,13 @@ export function beliefAt(key, p) {
   return null;
 }
 
+// Word passing from one to another, for the watcher: who told whom, what, and when (in real seconds),
+// drawn as a pulse between them (life.js). Not part of the run: nothing reads it back.
+export const hops = [];
 // Two people compare what they know; the fresher news wins. Returns the news that changed hands.
 function exchange(a, b) {
   const told = [];
+  const hop = new Map(); // (for the watcher: the word each one took from the other, news that changed their mind first)
   for (const [x, y] of [[a, b], [b, a]])
     for (const [k, kv] of Object.entries(x.know)) {
       const yv = y.know[k];
@@ -174,6 +178,7 @@ function exchange(a, b) {
       }
       const changed = learn(y, k, kv.v, x);
       y.know[k].t = kv.t; // news is as old as when it was seen, not when it was heard
+      if ((changed || !hop.has(y)) && !hop.get(y)?.changed && newsLine(k, kv.v)) hop.set(y, { from: x.id, to: y.id, key: k, v: kv.v, changed });
       // set right: they had it from the very one who sent the teller to an empty stall
       if (kv.contra && yv?.v && yv.fromId === kv.contra.id && y.id !== kv.contra.id) relate(y, people.find((q) => q.id === kv.contra.id) || { id: kv.contra.id, name: kv.contra.who }, -0.3, "misled");
       if (changed) {
@@ -189,6 +194,7 @@ function exchange(a, b) {
       }
     }
   for (const [y, x, line, own] of told) remember(y, own ? line : `${x.name}: ${line}`);
+  for (const h of hop.values()) if (!a.inside && !b.inside && hops.push({ ...h, at: performance.now() / 1000 }) > 200) hops.shift();
   // aloud, each says the most pressing of what they told (or that they do not believe a word)
   for (const x of [a, b]) {
     const best = told.filter(([y, t]) => t === x && !y.inside).map(([y, , , own, k, v]) => (own ? { rank: 0, key: "distrust", vars: { who: x.name }, sayer: y } : { ...sayNews(k, v, x), sayer: x })).filter((o) => o.key).sort((m, n) => m.rank - n.rank)[0];

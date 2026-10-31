@@ -8,7 +8,7 @@ import { AREAS } from "./world.js";
 import { status } from "./governor.js";
 import { ageOf, newsLine, portrait, opinion } from "./agents.js";
 import { RUN } from "./run.js";
-import { whenSaid } from "./thread.js";
+import { whenSaid, rumour, showBelievers, believers, inFact } from "./thread.js";
 
 const $ = (s) => document.querySelector(s);
 const TABS = ["edict", "council", "market", "port", "city", "news"];
@@ -95,7 +95,8 @@ export function initLedger(c, ppl, h) {
       <div id="pane"></div>
     </aside>
     <aside id="who" hidden></aside>
-    <div id="toasts" aria-live="polite"></div>`,
+    <div id="toasts" aria-live="polite"></div>
+    <div id="believers" hidden></div>`,
   );
   $("#bar .speed").addEventListener("click", (e) => {
     const s = e.target.dataset.s;
@@ -163,6 +164,8 @@ export function initLedger(c, ppl, h) {
     true,
   );
   $("#who").addEventListener("click", (e) => {
+    const bl = e.target.closest("[data-believe]");
+    if (bl) return showBelievers(shown, bl.dataset.believe), believersTile(), inspector(shown);
     const a = e.target.closest("[data-person]");
     if (a) hooks.follow(Number(a.dataset.person));
     if (e.target.closest(".close")) hooks.follow(null);
@@ -171,7 +174,11 @@ export function initLedger(c, ppl, h) {
     if (e.target.closest?.("input,textarea")) return;
     if (e.key === "l" || e.key === "L") $("#ledger").hidden = !$("#ledger").hidden;
     if (e.key === " ") (clock.paused = !clock.paused), e.preventDefault();
+    // who else believes what the person followed believes (the first belief their choice rests on)
+    if (e.key === "b" || e.key === "B") rumour.key ? showBelievers(null) : showBelievers(shown, firstBelief(shown)), believersTile(), inspector(shown);
+    if (e.key === "Escape") showBelievers(null), believersTile();
   });
+  $("#believers").addEventListener("click", (e) => e.target.closest(".close") && (showBelievers(null), believersTile(), inspector(shown)));
 }
 
 const bar = (v, max, cls = "") => `<span class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, (v / max) * 100)).toFixed(0)}%"></i></span>`;
@@ -191,7 +198,8 @@ function whyChain(p) {
       const steps = b.chain ? b.chain.map((c, i) => (c.saw !== undefined ? T("ui.why.sawBy", { who: who(c.saw, c.id), t: at(c.t) }) : told(c, i))) : [T("ui.why.saw", { t: at(b.t) })];
       // the belief as the Knows list puts it: the stall and whether it has goods, the yard and its timber
       const [what, val] = belief(k, b);
-      return `<li><b>${esc(val === null ? what : `${what}: ${val}`)}</b><small>${steps.join(" ← ")}</small></li>`;
+      const others = `<a data-believe="${esc(k)}"${rumour.key === k && rumour.of === p.id ? ' class="on"' : ""}>${T("ui.believers.link")}</a>`;
+      return `<li><b>${esc(val === null ? what : `${what}: ${val}`)}</b><small>${steps.join(" ← ")} · ${others}</small></li>`;
     })
     .join("");
   return rows ? `<ul class="chain">${rows}</ul>` : "";
@@ -251,6 +259,7 @@ export function updateLedger(selected) {
   $("#mood").textContent = T(mood > 0.15 ? "ui.moodProud" : mood > -0.15 ? "ui.moodCalm" : mood > -0.45 ? "ui.moodUneasy" : "ui.moodAngry");
   $("#mood").className = mood > 0.15 ? "good" : mood > -0.15 ? "" : "bad";
   toasts();
+  believersTile();
   if (!$("#ledger").hidden) ledger();
   inspector(selected);
 }
@@ -443,6 +452,28 @@ function belief(k, v) {
   // the rest as the people would say it
   const line = newsLine(k, v.v);
   return line ? [line, null] : [k, String(v.v)];
+}
+
+// the belief `B` shows across the city: the first their choice rests on, else the freshest word they had
+// from someone
+function firstBelief(p) {
+  if (!p) return null;
+  return p.mind?.opts?.[0]?.keys?.find((k) => p.know[k]) || Object.entries(p.know).filter(([, b]) => b.fromId != null).sort((a, b) => b[1].t - a[1].t)[0]?.[0] || null;
+}
+// Who else believes it, in figures, while the believers are shown on the map: the belief as the person
+// followed holds it, how many believe the same and how many heard otherwise, and what is really there.
+let believersHTML = "";
+function believersTile() {
+  const el = $("#believers");
+  if (!rumour.key) return void ((el.hidden = true), (believersHTML = ""));
+  const p = people.find((q) => q.id === rumour.of);
+  const { same, other } = believers(rumour.key, rumour.v);
+  const [what, val] = belief(rumour.key, { v: rumour.v });
+  const fact = p && inFact(rumour.key, rumour.v, p);
+  const n = (key, k) => T(`ui.believers.${key}${k === 1 ? "One" : ""}`, { n: k });
+  const html = `<b>${esc(val === null ? what : `${what}: ${val}`)}</b><span class="same">${n("same", same.length)}</span><span>${n("other", other.length)}</span>${fact ? `<span class="fact">${esc(fact)}</span>` : ""}<button class="close" title="Esc">×</button>`;
+  if (html !== believersHTML) (el.innerHTML = believersHTML = html);
+  el.hidden = false;
 }
 
 // what they would vote at the council, and why

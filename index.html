@@ -1087,7 +1087,7 @@
       #govKey button[type="submit"] { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--ochre); background: var(--ochre); color: var(--tile); cursor: pointer; }
 
       /* ---- azulejo: every panel a glazed white tile, cobalt ink, the tile's double cobalt frame ---- */
-      #ledger, #who, #bar > .tile, #menu, #zoom, #tl, #loading .box, .toast, #govKey form {
+      #ledger, #who, #bar > .tile, #menu, #zoom, #tl, #loading .box, .toast, #govKey form, #believers {
         background: var(--tile);
         color: var(--ink);
         border: 2px solid var(--cobalt);
@@ -1165,6 +1165,15 @@
       #zoom button { min-width: 30px; height: 30px; padding: 0; font-size: 12px; }
       body:has(#ledger:not([hidden])) #zoom { right: 438px; } /* (10px clear of the ledger, which ends 428px from the right) */
       @media (max-width: 760px) { body:has(#ledger:not([hidden])) #zoom { right: 14px; bottom: calc(50vh + 24px); } }
+      /* who else believes it: the figures, in a tile under the speed buttons, while the map shows them */
+      #believers { position: fixed; left: 14px; top: 64px; z-index: 5; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; max-width: min(420px, calc(100vw - 28px)); box-sizing: border-box; padding: 8px 34px 8px 12px; font-size: 14px; }
+      #believers[hidden] { display: none; }
+      #believers b { flex-basis: 100%; font: 600 14px var(--cinzel); letter-spacing: 0.03em; color: var(--cobalt); }
+      #believers .same { font-weight: 700; }
+      #believers .fact { color: var(--red); font-weight: 700; }
+      #believers .close { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--cobalt); font-size: 16px; cursor: pointer; }
+      #who ul.chain a[data-believe] { white-space: nowrap; }
+      #who ul.chain a[data-believe].on { font-weight: 700; text-decoration-style: solid; }
       /* the hint: for the first minute only */
       /* (a tile strip centred in the room left of the zoom buttons, and of the ledger when it is open) */
       #hint { left: calc((100vw - 52px) / 2); transform: translateX(-50%); bottom: 16px; max-width: calc(100vw - 100px); box-sizing: border-box;
