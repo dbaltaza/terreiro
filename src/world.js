@@ -65,8 +65,8 @@ export function groundH(x, y) {
 const r = rng(1765); // the city of 1765 is the same in every run
 const pick = (a) => a[Math.floor(r() * a.length)];
 
-// Pombaline plaster colours, muted to sit with the Thronglets palette.
-export const FACADES = ["#d6ae66", "#e0d0ab", "#d39a83", "#e4ddcb", "#b8bc97", "#a8b7b6", "#dbc08a", "#c98f6e"].map(hex);
+// Lisbon plaster colours: limewash whites, ochres, rose, sea-green and blue.
+export const FACADES = ["#d9b878", "#e8dcbf", "#d38d7c", "#efe9db", "#aebd9a", "#9fb7c1", "#e0c686", "#c48165"].map(hex);
 const OCHRE = hex("#dcae5c");
 const WHITE = hex("#e2dccb");
 const STONE = hex("#cfc6ae");
@@ -216,7 +216,7 @@ paint(M.PIER, 112, -14, 114.5, 0);
     ],
   });
   // The two towers on the river front, with steep slate roofs.
-  const tower = { ...wing, eave: 64, slope: 13, cap: 46, roof: "slate" };
+  const tower = { ...wing, eave: 64, slope: 13, cap: 60, roof: "slate" };
   complex([{ name: "Torreão do Paço", lots: [lot(50, 4, 59, 12.5, tower)] }]);
   complex([{ name: "Torreão Oriental", lots: [lot(93, 4, 102, 12.5, { ...tower, state: "cage" })] }]);
 }
@@ -257,8 +257,8 @@ complex([
     landmark: true,
     lots: [
       lot(79, 66, 85.5, 76, { style: "church", color: WHITE, eave: 56, slope: 10, cap: 22 }),
-      lot(79, 63.5, 81.5, 66, { style: "church", color: WHITE, eave: 80, slope: 16, cap: 30, roof: "slate" }),
-      lot(83, 63.5, 85.5, 66, { style: "church", color: WHITE, eave: 80, slope: 16, cap: 30, roof: "slate" }),
+      lot(79, 63.5, 81.5, 66, { style: "church", color: WHITE, eave: 104, slope: 16, cap: 58, roof: "slate" }),
+      lot(83, 63.5, 85.5, 66, { style: "church", color: WHITE, eave: 104, slope: 16, cap: 58, roof: "slate" }),
     ],
   },
 ]);

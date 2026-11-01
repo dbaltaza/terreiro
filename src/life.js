@@ -1437,7 +1437,7 @@ function finishFate(s) {
   } else if (s.job === "fatePalace") {
     // the King's palace rebuilt on the west side: taller, its front in the new manner, its tower higher
     lots(/Paço da Ribeira/, (l) => Object.assign(l, { style: "palace", eave: 64, color: hex("#dfae9c"), roof: "slate", cap: 24 }));
-    lots(/Torreão do Paço/, (l) => Object.assign(l, { eave: 78, cap: 52 }));
+    lots(/Torreão do Paço/, (l) => Object.assign(l, { eave: 78, cap: 66 }));
     city.squareFate = "palace";
   } else if (s.job === "fateGarden") {
     // a garden on the square: four lawns round the middle, planted with trees, the walks between them open
@@ -1931,7 +1931,7 @@ export function drawAir(ctx, v, t) {
 const towers = () => buildings.filter((b) => /Torreão/.test(b.name) && b.state === "done");
 function drawFlags(ctx, v, t) {
   const col = () => "#f2efe6";
-  for (const [x, yy, z] of towers().map((b) => [b.x, b.y, buildingLots(b)[0].eave + 46])) {
+  for (const [x, yy, z] of towers().map((b) => [b.x, b.y, buildingLots(b)[0].eave + buildingLots(b)[0].cap + 16])) { // (on top of the lantern)
     const [sx, sy] = toScreen(x, yy, z).map(Math.round);
     if (sx < v.x0 - 20 || sx > v.x1 + 20 || sy < v.y0 - 30 || sy > v.y1) continue;
     ctx.fillStyle = "#2a1e1f";

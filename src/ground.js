@@ -4,7 +4,7 @@ import { W, M, R, NX, NY, matAt, groundH, WATER_Z, shoreY, waterAt } from "./wor
 
 export const CHUNK = 256;
 const SLAB = 40; // depth of the cut edge below the water
-const SUN = { dx: -0.7071, dy: -0.7071, rise: 19 }; // towards the sun (south-west), px of height per tile
+const SUN = { dx: -0.7071, dy: -0.7071, rise: 16 }; // towards the sun (south-west), px of height per tile
 
 const C = {
   sand: [hex("#cfb98f"), hex("#c6af84"), hex("#d7c39b")],
@@ -349,7 +349,7 @@ function pixel(sx, sy) {
       const m = matAt(x, y);
       if (m === M.WATER) return water(x, y);
       let c = top(m, x, y);
-      if (h === 0 && inShadow(x, y)) c = [c[0] * 0.74, c[1] * 0.7, c[2] * 0.7]; // warm shade
+      if (h === 0 && inShadow(x, y)) c = [c[0] * 0.6, c[1] * 0.57, c[2] * 0.6]; // deep, warm shade
       return c;
     }
     const edge = !prevIn;

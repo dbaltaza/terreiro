@@ -16,7 +16,7 @@ const DARK = hex("#2f2523");
 const FLOOR = hex("#b98a55"); // new floorboards
 const WORN = hex("#a39782"); // weathered plaster
 const TIMBER = hex("#9a6a3e");
-const CAGE_IN = hex("#3b2c25"); // inside of a building under construction
+const CAGE_IN = hex("#6a4e38"); // inside of a building under construction
 const TILE = { base: hex("#b2573a"), line: hex("#7f3a26"), hi: hex("#cc7448") };
 const SLATE = { base: hex("#5a5f6a"), line: hex("#3a3d46"), hi: hex("#7c818a") };
 const RUBBLE = hex("#b4a68c");
@@ -29,9 +29,35 @@ const POTS = ["#c4553f", "#5f8a3e", "#d8b25a"].map(hex);
 const SHUTTERS = ["#3f6b4a", "#6e4a33"].map(hex); // (green on one floor, brown on the next)
 const LAUNDRY = ["#efe9da", "#9ab8d0", "#c4553f", "#efe9da"].map(hex);
 
-const LIGHT = { S: 1, E: 0.8, rS: 1.04, rE: 0.82, rW: 0.95, rN: 0.75, flat: 1 };
+const LIGHT = { S: 1.06, E: 0.75, rS: 1.08, rE: 0.8, rW: 0.96, rN: 0.68, flat: 1 };
+
+// Finished houses side by side share one roof, as in the Baixa: the ridge runs on along the street from
+// house to house, and only the party walls (firewalls, drawn in addFeatures) rise through it. Each lot's
+// `rg` is its roof group; a lot that cannot join keeps its building's group.
+const isDome = (l) => l.style === "praca" && l.roof === "slate"; // the river towers
+const JOINS = new Set(["pombal", "eclectic", "old"]);
+const joinable = (a, b) => a.state === "done" && b.state === "done" && a.roof === b.roof && a.slope === b.slope && a.roof !== "flat" && ((JOINS.has(a.style) && JOINS.has(b.style)) || (a.style === "praca" && b.style === "praca" && a.roof === "tile"));
+const touching = (a, b) => {
+  const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0),
+    oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+  return (Math.abs(ox) < 0.01 && oy > 0.2) || (Math.abs(oy) < 0.01 && ox > 0.2);
+};
+function roofGroups(c) {
+  const up = c.lots.map((_, k) => k);
+  const find = (k) => (up[k] === k ? k : (up[k] = find(up[k])));
+  c.lots.forEach((a, i) => {
+    for (let j = 0; j < i; j++) if (joinable(a, c.lots[j]) && touching(a, c.lots[j])) up[find(i)] = find(j);
+  });
+  c.lots.forEach((l, k) => {
+    const root = find(k);
+    l.rg = root === k && !c.lots.some((_, j) => j !== k && find(j) === k) ? l.group : -1 - root;
+    l.rs = l.slope; // the roof's real pitch (roofs too wide for their height are laid lower: see below)
+    l.rt = null;
+  });
+}
 
 function prepare(c) {
+  roofGroups(c);
   const [bx0, by0, bx1, by1] = c.bbox;
   const nx = Math.round((bx1 - bx0) * G),
     ny = Math.round((by1 - by0) * G);
@@ -48,7 +74,7 @@ function prepare(c) {
   // roof. For one that does not (its outline cut into many thin strips by the grid), Euclidean and
   // smoothed, so its roof slopes evenly over the steps of the outline instead of rippling.
   const d = new Float32Array(nx * ny);
-  const grp = (k) => (k < 0 ? -1 : c.lots[k].group);
+  const grp = (k) => (k < 0 ? -1e9 : c.lots[k].rg);
   for (let j = 0; j < ny; j++)
     for (let i = 0; i < nx; i++) {
       const k = id[j * nx + i];
@@ -77,11 +103,12 @@ function prepare(c) {
     }
   const boxes = new Map();
   c.lots.forEach((l) => {
-    const b = boxes.get(l.group) || { box: [nx, ny, 0, 0], n: 0, thin: 0 };
+    if (l.x1 <= l.x0 || l.y1 <= l.y0) return; // (a house swallowed by a great building)
+    const b = boxes.get(l.rg) || { box: [nx, ny, 0, 0], n: 0, thin: 0 };
     b.box = [Math.min(b.box[0], Math.round((l.x0 - bx0) * G)), Math.min(b.box[1], Math.round((l.y0 - by0) * G)), Math.max(b.box[2], Math.round((l.x1 - bx0) * G)), Math.max(b.box[3], Math.round((l.y1 - by0) * G))];
     b.n++;
     if (Math.min(l.x1 - l.x0, l.y1 - l.y0) <= 1) b.thin++;
-    boxes.set(l.group, b);
+    boxes.set(l.rg, b);
   });
   for (const [gr, { box, n: count, thin }] of boxes) {
     if (count < 5 || thin < count * 0.6) continue; // runs with the grid: keep the Chebyshev roof
@@ -94,7 +121,7 @@ function prepare(c) {
         const ii = i0 + i - 1,
           jj = j0 + j - 1;
         const k = ii < 0 || jj < 0 || ii >= nx || jj >= ny ? -1 : id[jj * nx + ii];
-        f[j * w + i] = k >= 0 && c.lots[k].group === gr ? 1e12 : 0;
+        f[j * w + i] = k >= 0 && c.lots[k].rg === gr ? 1e12 : 0;
       }
     edt(f, w, h);
     const e = new Float32Array(w * h);
@@ -103,7 +130,7 @@ function prepare(c) {
       for (let i = 1; i < w - 1; i++) {
         const n = (j0 + j - 1) * nx + i0 + i - 1,
           k = id[n];
-        if (k < 0 || c.lots[k].group !== gr) continue;
+        if (k < 0 || c.lots[k].rg !== gr) continue;
         let v = e[j * w + i];
         // smooth away from the eaves
         if (v >= 2.5) {
@@ -123,6 +150,7 @@ function prepare(c) {
       }
   }
   for (let n = 0; n < d.length; n++) d[n] = (d[n] - 0.5) / G; // tiles from cell centre to the eave line
+  lowerWideRoofs(c, id, d);
 
   const g = { c, bx0, by0, nx, ny, id, d, ext: new Float32Array(nx * ny), extT: new Uint8Array(nx * ny) };
   addFeatures(g);
@@ -135,6 +163,35 @@ function prepare(c) {
     g.top[n] = Math.max(g.ext[n], l.eave + Math.min(l.slope * (d[n] + 1 / G), l.cap)) + 0.5;
   }
   return g;
+}
+
+// A roof that would top out at its cap before reaching its ridge would end in a flat plateau: it is laid at
+// a lower pitch instead, so that its slopes meet. And the river towers get their domes.
+function lowerWideRoofs(c, id, d) {
+  const most = new Map();
+  for (let n = 0; n < d.length; n++) if (id[n] >= 0) most.set(c.lots[id[n]].rg, Math.max(most.get(c.lots[id[n]].rg) || 0, d[n]));
+  const scale = new Map();
+  c.lots.forEach((l) => {
+    const m = most.get(l.rg) || 0;
+    if (l.state === "cage" && isDome(l) && m) return void scale.set(l.rg, 30 / (m * l.slope)); // the tower going up: a low frame for now, not the height of its dome
+    if (l.state !== "done" || (l.roof !== "tile" && l.roof !== "slate") || !l.slope || scale.has(l.rg)) return;
+    if (isDome(l)) scale.set(l.rg, l.cap / (m * l.slope));
+    else scale.set(l.rg, l.slope * m > l.cap ? Math.max(l.cap / (m * l.slope), 0.35) : 1);
+  });
+  c.lots.forEach((l) => {
+    if (scale.has(l.rg)) l.rs = l.slope * scale.get(l.rg);
+  });
+  for (let n = 0; n < d.length; n++) {
+    if (id[n] < 0) continue;
+    const l = c.lots[id[n]],
+      f = scale.get(l.rg);
+    if (f === undefined || d[n] <= 0) continue;
+    d[n] *= f;
+    if (isDome(l) && l.state === "done") {
+      const m = most.get(l.rg) * f; // a quarter circle: rising sheer from the eaves, rounding over to the top
+      d[n] = m * Math.sqrt(Math.max(0, 1 - (1 - d[n] / m) ** 2));
+    }
+  }
 }
 
 // Squared Euclidean distance transform of f in place (0 = outside, large = inside), rows then columns.
@@ -187,11 +244,11 @@ let pK = -1,
 function dAt(g, i, j, gr) {
   if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return -0.5 / G;
   const kk = g.id[j * g.nx + i];
-  return kk < 0 || g.c.lots[kk].group !== gr ? -0.5 / G : g.d[j * g.nx + i];
+  return kk < 0 || g.c.lots[kk].rg !== gr ? -0.5 / G : g.d[j * g.nx + i];
 }
 
 function roofDist(g, x, y, k) {
-  const gr = g.c.lots[k].group;
+  const gr = g.c.lots[k].rg;
   const fx = (x - g.bx0) * G - 0.5,
     fy = (y - g.by0) * G - 0.5;
   const i0 = Math.floor(fx),
@@ -216,15 +273,40 @@ function probe(g, x, y) {
   pD = roofDist(g, x, y, pK);
   pH = l.eave + Math.min(l.slope * Math.max(pD, 0), l.cap);
   pT = 0;
-  if (g.ext[n] > pH) {
+  if (g.extT[n] === 2) {
+    const h = dormerH(g.dormers[g.dormAt[n] - 1], x, y);
+    if (h > pH) (pH = h), (pT = 2);
+  } else if (g.extT[n] === 8) {
+    const h = boxH(g.boxes[g.boxAt[n] - 1], x, y);
+    if (h > pH) (pH = h), (pT = 8);
+  } else if (g.ext[n] > pH) {
     pH = g.ext[n];
     pT = g.extT[n];
   }
   return pK;
 }
 
+// A dormer: a small gabled window standing on a slope that faces the viewer. `ax` is the eave it looks over
+// (S or E), `c` its middle along that eave, `f` the plane of its front; behind that its little roof runs back
+// until it dies into the big one.
+// What stands up from a roof, square in plan, walled to `wall` and rising `rise` above that to a point: a
+// mirante, the glazed lookout of a Lisbon house; the lantern on a dome; the spire on a church tower.
+const SPIRE = 54;
+function boxH(b, x, y) {
+  const a = Math.max(Math.abs(x - b.x) / b.hw, Math.abs(y - b.y) / b.hw);
+  return a >= 1 ? -1 : b.wall + (1 - a) * b.rise;
+}
+const DORMER = { w: 0.24, q: 0.3, wall: 4.6, gable: 2 };
+function dormerH(dm, x, y) {
+  const p = dm.ax === "S" ? x - dm.c : y - dm.c,
+    q = dm.ax === "S" ? y - dm.f : dm.f - x;
+  if (q < 0 || Math.abs(p) >= DORMER.w) return -1;
+  return dm.wall + ((DORMER.w - Math.abs(p)) / DORMER.w) * DORMER.gable;
+}
+
 function addFeatures(g) {
   const { c, nx, ny, id, d, ext, extT } = g;
+  c.chimneys = [];
   const set = (i, j, h, t) => {
     if (i < 0 || j < 0 || i >= nx || j >= ny) return;
     const n = j * nx + i;
@@ -234,27 +316,108 @@ function addFeatures(g) {
     const l = c.lots[id[j * nx + i]];
     return l.eave + Math.min(l.slope * d[j * nx + i], l.cap);
   };
-  for (let j = 1; j < ny - 1; j++)
-    for (let i = 1; i < nx - 1; i++) {
-      const n = j * nx + i,
-        k = id[n];
+  const cellOf = (x, y) => [Math.floor((x - g.bx0) * G), Math.floor((y - g.by0) * G)];
+  const lotAt = (x, y) => {
+    const [i, j] = cellOf(x, y);
+    return i < 0 || j < 0 || i >= nx || j >= ny ? -1 : id[j * nx + i];
+  };
+  const dAtPt = (x, y) => {
+    const [i, j] = cellOf(x, y);
+    return d[j * nx + i];
+  };
+  // Dormers: over every second or third window, on the slopes that face the viewer (those behind would show
+  // only the backs of them), and only where the slope runs true: not on a hip, a valley or a shared wall.
+  g.dormers = [];
+  g.dormAt = new Int16Array(nx * ny);
+  c.lots.forEach((l, k) => {
+    if (l.state !== "done" || l.roof !== "tile" || (l.style !== "pombal" && l.style !== "praca")) return;
+    const seen = hash(l.b, 3, 70);
+    if (l.style === "pombal" && seen < 0.2) return; // (not every house has its attic lived in)
+    const stride = l.style === "praca" ? 2 : seen < 0.6 ? 2 : 3,
+      own = l.rs / l.slope;
+    const add = (ax, x0, x1, base) => {
+      const len = x1 - x0,
+        bays = Math.max(1, Math.round(len)),
+        bw = len / bays;
+      for (let b = (l.style === "praca" ? 0 : Math.floor(seen * 7)) % stride; b < bays; b += stride) {
+        const c0 = x0 + (b + 0.5) * bw,
+          dq = (ax === "S" ? 1 : -1) * DORMER.q,
+          f = base + dq;
+        const pt = (p, q) => (ax === "S" ? [c0 + p, base + (dq > 0 ? q : -q)] : [base - q, c0 + p]);
+        const true_ = (p, q) => {
+          const [px, py] = pt(p, q);
+          return lotAt(px, py) === k && Math.abs(dAtPt(px, py) / own - q) < 0.1;
+        };
+        if (!true_(0, DORMER.q) || !true_(-DORMER.w - 0.05, DORMER.q) || !true_(DORMER.w + 0.05, DORMER.q) || !true_(0, 0.9)) continue;
+        const sill = l.rs * DORMER.q,
+          dm = { ax, c: c0, f, wall: l.eave + sill + DORMER.wall, sill: l.eave + sill };
+        g.dormers.push(dm);
+        const peak = dm.wall + DORMER.gable,
+          back = (peak - l.eave) / l.rs + 0.1; // how far back from the eave it dies into the roof
+        const [x_0, y_0] = ax === "S" ? [c0 - DORMER.w, f] : [base - back, c0 - DORMER.w],
+          [x_1, y_1] = ax === "S" ? [c0 + DORMER.w, base + back] : [f, c0 + DORMER.w];
+        const [i0, j0] = cellOf(x_0, y_0),
+          [i1, j1] = cellOf(x_1, y_1);
+        for (let j = j0; j <= j1; j++)
+          for (let i = i0; i <= i1; i++) {
+            if (i < 0 || j < 0 || i >= nx || j >= ny || id[j * nx + i] !== k) continue;
+            const n = j * nx + i;
+            if (ext[n] < peak) (ext[n] = peak), (extT[n] = 2), (g.dormAt[n] = g.dormers.length);
+          }
+      }
+    };
+    add("S", l.x0, l.x1, l.y0);
+    add("E", l.y0, l.y1, l.x1);
+  });
+  // Firewalls: the party wall between two houses under one roof rises through it, capped with stone, as the
+  // rules of the rebuilding demanded, to keep a fire to the house it starts in.
+  for (let j = 0; j < ny - 1; j++)
+    for (let i = 0; i < nx - 1; i++) {
+      const k = id[j * nx + i];
       if (k < 0) continue;
       const l = c.lots[k];
-      if (l.state !== "done" || l.roof !== "tile") continue;
-      const x = g.bx0 + (i + 0.5) / G,
-        y = g.by0 + (j + 0.5) / G;
-      // Dormers: one per bay, in the lower part of each roof slope.
-      if (l.style === "pombal" || l.style === "praca") {
-        if (d[n] < 0.45) {
-          const gx = Math.abs(d[n + 1] - d[n - 1]),
-            gy = Math.abs(d[n + nx] - d[n - nx]);
-          const along = gx > gy ? y : x;
-          const f = along - Math.floor(along);
-          if (Math.max(gx, gy) > 1.5 * Math.min(gx, gy) && f > 0.31 && f < 0.69 && Math.floor(along) % 2 === 0)
-            set(i, j, l.eave + 7 + 3 * (1 - Math.abs(f - 0.5) / 0.19), 2);
-        }
+      for (const m of [j * nx + i + 1, (j + 1) * nx + i]) {
+        const q = id[m] < 0 ? null : c.lots[id[m]];
+        if (!q || q.rg !== l.rg || q.b === l.b || q.eave !== l.eave || q.style === "praca") continue;
+        set(i, j, Math.max(roofAt(i, j), roofAt(m % nx, Math.floor(m / nx))) + 2, 5);
       }
     }
+  // A stone balustrade along the eaves of the grand roofs: the river towers, the palace, the theatre.
+  c.lots.forEach((l, k) => {
+    const grand = l.state === "done" && ((l.style === "praca" && l.roof === "slate") || l.style === "palace" || l.style === "theatre");
+    if (!grand) return;
+    const [i0, j0] = cellOf(l.x0, l.y0),
+      [i1, j1] = cellOf(l.x1 - 0.01, l.y1 - 0.01);
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] === k && (isDome(l) ? Math.min(i - i0, i1 - i, j - j0, j1 - j) < 2 : (d[j * nx + i] * l.slope) / l.rs < 0.2)) set(i, j, l.eave + 4, 6);
+  });
+  // Spires, lanterns and mirantes.
+  g.boxes = [];
+  g.boxAt = new Int16Array(nx * ny);
+  const box = (l, k, kind, x, y, hw, wall, rise) => {
+    g.boxes.push({ kind, x, y, hw, wall, rise });
+    const [i0, j0] = cellOf(x - hw, y - hw),
+      [i1, j1] = cellOf(x + hw, y + hw);
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        if (i < 0 || j < 0 || i >= nx || j >= ny || id[j * nx + i] !== k) continue;
+        const n = j * nx + i;
+        ext[n] = Math.max(ext[n], wall + rise);
+        extT[n] = 8;
+        g.boxAt[n] = g.boxes.length;
+      }
+  };
+  c.lots.forEach((l, k) => {
+    if (l.state !== "done" || l.x1 <= l.x0 || l.y1 <= l.y0) return;
+    const mx = (l.x0 + l.x1) / 2,
+      my = (l.y0 + l.y1) / 2;
+    if (l.style === "church" && l.eave >= 70) box(l, k, "spire", mx, my, Math.min(l.x1 - l.x0, l.y1 - l.y0) / 2 - 0.1, l.eave, SPIRE);
+    else if (isDome(l)) box(l, k, "lantern", mx, my, 0.6, l.eave + l.cap + 9, 7);
+    else if (l.style === "pombal" && l.roof === "tile" && hash(l.b, 9, 80) < 0.2 && lotAt(mx, my) === k && dAtPt(mx, my) * (l.slope / l.rs) > 1.1) {
+      const [i, j] = cellOf(mx, my);
+      box(l, k, "mirante", mx, my, 0.55, roofAt(i, j) + 8, 5);
+    }
+  });
   // Stone pines on the castle's hilltop: those on the map, and more among them every few tiles.
   g.trees = [];
   c.lots.forEach((l, k) => {
@@ -271,6 +434,22 @@ function addFeatures(g) {
         for (let i = Math.floor((x - 0.8 - g.bx0) * G); i <= Math.floor((x + 0.8 - g.bx0) * G); i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] === k) set(i, j, top, 3);
     }
   });
+  // A tree or two in the courtyards of the finished blocks, at the far end, where they show over the roofs.
+  if (c.parts.length === 1 && c.lots[0]?.style === "pombal" && c.lots.length >= 4 && c.lots.every((l) => l.style === "pombal")) {
+    const [x0, y0, x1, y1] = [c.bbox[0] + 3.5, c.bbox[1] + 3.5, c.bbox[2] - 3.5, c.bbox[3] - 3.5];
+    if (x1 - x0 >= 1.6 && y1 - y0 >= 1.6 && lotAt((x0 + x1) / 2, (y0 + y1) / 2) < 0 && hash(c.bbox[0], c.bbox[1], 81) < 0.7) {
+      const many = x1 - x0 > 3 && hash(c.bbox[0], c.bbox[1], 82) < 0.5 ? 2 : 1;
+      for (let t = 0; t < many; t++) {
+        const x = x0 + 0.7 + t * 1.8,
+          y = y1 - 0.7 - t * 0.5,
+          top = 44 + Math.round(hash(x, y, 83) * 12);
+        g.trees.push([x, y, top]);
+        const [i0, j0] = cellOf(x - 0.8, y - 0.8),
+          [i1, j1] = cellOf(x + 0.8, y + 0.8);
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] < 0) (ext[j * nx + i] = top), (extT[j * nx + i] = 3);
+      }
+    }
+  }
   // A lift room on the flat roof of a modern block.
   c.lots.forEach((l, k) => {
     if (l.roof !== "flat" || l.state !== "done" || (l.x1 - l.x0) * (l.y1 - l.y0) < 4) return;
@@ -283,14 +462,15 @@ function addFeatures(g) {
   const groupArea = new Map(),
     biggest = new Map();
   c.lots.forEach((l, k) => {
+    if (l.x1 <= l.x0 || l.y1 <= l.y0) return; // (a house swallowed by a great building)
     const a = (l.x1 - l.x0) * (l.y1 - l.y0);
     groupArea.set(l.group, (groupArea.get(l.group) || 0) + a);
     const b = biggest.get(l.group);
     if (b === undefined || a > (c.lots[b].x1 - c.lots[b].x0) * (c.lots[b].y1 - c.lots[b].y0)) biggest.set(l.group, k);
   });
   c.lots.forEach((l, k) => {
-    if (l.state !== "done" || l.roof !== "tile" || l.style === "shed" || biggest.get(l.group) !== k) return;
-    const n = Math.max(1, Math.round(groupArea.get(l.group) / 14));
+    if (l.state !== "done" || l.roof !== "tile" || l.style === "shed" || l.style === "church" || biggest.get(l.group) !== k) return;
+    const n = l.style === "warehouse" ? 1 : Math.max(1, Math.round(groupArea.get(l.group) / 14));
     for (let m = 0; m < n; m++) {
       let best = -1,
         bi = 0,
@@ -298,24 +478,33 @@ function addFeatures(g) {
       for (let t = 0; t < 30; t++) {
         const i = Math.floor((l.x0 - g.bx0) * G + hash(k, m, t) * (l.x1 - l.x0) * G),
           j = Math.floor((l.y0 - g.by0) * G + hash(m, t, k) * (l.y1 - l.y0) * G);
-        if (i < 1 || j < 1 || i >= nx - 2 || j >= ny - 2 || id[j * nx + i] !== k) continue;
+        if (i < 1 || j < 1 || i >= nx - 3 || j >= ny - 3 || id[j * nx + i] !== k) continue;
+        const cx = g.bx0 + (i + 1) / G,
+          cy = g.by0 + (j + 1) / G;
+        if (extT[j * nx + i] === 8 || extT[j * nx + i + 2] === 8 || extT[(j + 2) * nx + i] === 8) continue;
+        if (c.chimneys.some(([a, b]) => Math.hypot(a - cx, b - cy) < 2.5)) continue;
         const v = d[j * nx + i] + hash(t, k, m) * 0.3;
         if (v > best) (best = v), (bi = i), (bj = j);
       }
       if (best < 0) continue;
-      const top = roofAt(bi, bj) + 7;
+      const top = roofAt(bi, bj) + 8;
       (c.chimneys ||= []).push([g.bx0 + (bi + 1) / G, g.by0 + (bj + 1) / G, top]);
-      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) set(bi + a, bj + b, top, 1);
+      // a plain rectangular stack, longer one way than the other
+      const long = hash(k, m, 72) < 0.5;
+      for (let a = 0; a < (long ? 3 : 2); a++) for (let b = 0; b < (long ? 2 : 3); b++) set(bi + a, bj + b, top, 1);
     }
   });
 }
 
+// How far in from the outside the last probe was, in tiles, whatever pitch its roof was laid at.
+const inFrom = (l) => (l.rs ? (pD * l.slope) / l.rs : pD);
 // Is (x, y, z) inside solid matter? Timber frames and ruins are mostly air.
 function solid(g, x, y, z) {
   const i = Math.floor((x - g.bx0) * G),
     j = Math.floor((y - g.by0) * G);
   if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return (pK = -1), false;
   const n = j * g.nx + i;
+  if (g.id[n] < 0 && g.extT[n] === 3 && z <= g.ext[n] && tree(g, x, y, z)) return (pK = 0), (pT = 3), true; // a courtyard's tree
   if (g.id[n] < 0 || z > g.top[n]) return (pK = g.id[n]), false;
   const lt = g.c.lots[g.id[n]];
   if (lt.state === "plan") return (pK = g.id[n]), false;
@@ -339,9 +528,21 @@ function solid(g, x, y, z) {
   if (B?.ph === "frame" && l.state === "cage") return skeleton(l, ex, ey, x, y, z, 0.34 + 0.66 * B.f);
   if (l.state === "ruin") {
     if (Math.min(ex, ey) > 0.22) return false;
-    const along = ex < ey ? y : x;
-    const top = 8 + 30 * noise(along * 1.1, l.x0 + l.y0, 7) - 6 * hash(Math.floor(along * 4), 3);
-    return z <= top * (B?.ph === "clear" ? 1 - 0.65 * B.f : 1); // the rubble carted away
+    // what the earthquake left: walls broken off in courses, the corners standing highest, the empty
+    // openings of doors and windows still in them
+    const along = ex < ey ? y : x,
+      fromCorner = ex < ey ? Math.min(y - l.y0, l.y1 - y) : Math.min(x - l.x0, l.x1 - x);
+    const raw = 9 + 24 * noise(along * 1.1, l.x0 + l.y0, 7) + 16 * Math.max(0, 1 - fromCorner / 1.1) - 7 * hash(Math.floor(along * 3), 3);
+    const top = Math.min(Math.floor(raw / 3) * 3, l.eave - 4) * (B?.ph === "clear" ? 1 - 0.65 * B.f : 1); // the rubble carted away
+    if (z > top) return false;
+    const fa = frac(along);
+    if (fa > 0.32 && fa < 0.68) {
+      if (z > 16) {
+        const lv = (z - 16) % 12;
+        if (lv > 2 && lv < 9.5 && z < top - 1.5) return false;
+      } else if (Math.floor(along) % 2 === 0 && z < 12 && z < top - 1.5) return false;
+    }
+    return true;
   }
   // Timber cage (gaiola pombalina) above a stone ground floor.
   // The frame stands in front of a dark core, so no ray passes through the building.
@@ -349,8 +550,9 @@ function solid(g, x, y, z) {
   const zz = z - 16;
   // pD is the distance to the outside of the whole block, so walls shared by two lots get no frame
   if (z > l.eave + 0.5) return pH - z < 1.5; // roof frame; rafters are painted in roof()
-  if (pD > 0.3) return true;
-  if (pD < 0.16) {
+  const inner = inFrom(l);
+  if (inner > 0.3) return true;
+  if (inner < 0.16) {
     const along = ex < ey ? y : x;
     if (zz % 12 < 1.4 || along % 1 < 0.12) return true; // storey beams and posts
     if (Math.floor(along) % 2) return false;
@@ -372,7 +574,7 @@ function skeleton(l, ex, ey, x, y, z, share) {
   if (z <= 16) return Math.min(ex, ey) <= 0.22 || z > 15;
   const zz = z - 16,
     along = ex < ey ? y : x;
-  if (pD < 0.16) {
+  if (inFrom(l) < 0.16) {
     if (zz % 12 < 1.4 || along % 1 < 0.12) return true; // the floor beams and the posts
     if (Math.floor(along) % 2) return false;
     const s = (along % 1) * 16 * 0.75,
@@ -699,8 +901,18 @@ function wall(l, k, face, x, y, v) {
   if (l.style === "arch") return archColor(l, x, y, v, face);
   if (l.style === "castle") return castleColor(l, x, y, v, face);
   const u = face === "S" ? x : y;
-  const fu = u - Math.floor(u),
+  let fu = u - Math.floor(u),
     bay = Math.floor(u);
+  // The windows are spaced evenly along each house: on the map's own grid a house ending at half a tile
+  // would have half a window at its corner. (The Terreiro's wings keep the grid, one rhythm round the square.)
+  if (l.style !== "praca" && l.state === "done") {
+    const a = face === "S" ? l.x0 : l.y0,
+      len = (face === "S" ? l.x1 : l.y1) - a,
+      n = Math.max(1, Math.round(len)),
+      t = ((u - a) * n) / len;
+    bay = Math.min(n - 1, Math.max(0, Math.floor(t)));
+    fu = t - bay;
+  }
   const edge = face === "S" ? Math.min(x - l.x0, l.x1 - x) : Math.min(y - l.y0, l.y1 - y);
   const outside = face === "S" ? matAt(x, y - 0.3) : matAt(x + 0.3, y);
   const street = outside !== M.LOT;
@@ -708,13 +920,15 @@ function wall(l, k, face, x, y, v) {
 
   const rising = (l.build?.ph === "walls" && l.state === "ruin") || (l.build?.ph === "frame" && l.state === "cage");
   if (rising) {
-    if (pD > 0.25 && (v - 16) % 12 < 1.4 && v > 15) return frac(x * 3) < 0.14 ? shade(FLOOR, 0.8) : FLOOR; // the boards of each floor
-    return v <= 16 ? stoneWall(u, v, fu, street) : shade(TIMBER, pD > 0.25 ? 0.75 : 1); // (open: the joists inside are timber too)
+    const inner = inFrom(l);
+    if (inner > 0.25 && (v - 16) % 12 < 1.4 && v > 15) return frac(x * 3) < 0.14 ? shade(FLOOR, 0.8) : FLOOR; // the boards of each floor
+    return v <= 16 ? stoneWall(u, v, fu, street) : shade(TIMBER, inner > 0.25 ? 0.75 : 1); // (open: the joists inside are timber too)
   }
-  if (l.state === "cage") return v <= 16 ? stoneWall(u, v, fu, street) : pD > 0.25 ? CAGE_IN : TIMBER;
-  if (l.state === "ruin") return hash(Math.floor(u * 8), Math.floor(v / 2)) < 0.12 ? CANT_D : RUBBLE;
+  if (l.state === "cage") return v <= 16 ? stoneWall(u, v, fu, street) : inFrom(l) > 0.25 ? CAGE_IN : TIMBER;
+  if (l.state === "ruin") return ruinWall(l, u, v);
 
   if (v > l.eave - 2.5 && l.style !== "modern") return v > l.eave - 1 ? CANT : CANT_D; // cornice
+  if (v > l.eave - 3.5 && l.style !== "modern" && l.style !== "shed" && l.style !== "church") return shade(l.color, 0.82); // and the shadow it throws
   if (l.style !== "shed" && l.style !== "modern" && edge < 0.14 && cornerDist(l, face, x, y) < 0.14) return CANT; // corner pilasters
 
   if (l.style === "shed") {
@@ -725,13 +939,15 @@ function wall(l, k, face, x, y, v) {
     // diamond-pointed stones, each a small pyramid lit on its upper left
     if (v < 13 && fu > 0.3 && fu < 0.7 && bay % 4 === 1) return v > 12 ? CANT : DOOR;
     if (v > 18 && v < 27 && fu > 0.36 && fu < 0.64 && bay % 2 === 0) return GLASS;
-    const su = frac(u * 2) * 8 - 4,
+    if (v < 2) return CANT_D;
+    const row = Math.floor(v / 6);
+    const su = frac(u * 2 + (row % 2) * 0.5) * 8 - 4,
       sv = (v % 6) - 3;
-    if (Math.abs(su) / 4 + Math.abs(sv) / 3 > 1) return shade(col, 0.9);
-    return su + sv * 1.33 < 0 ? BICOS : col;
+    if (Math.abs(su) / 4 + Math.abs(sv) / 3 > 1) return shade(col, 0.74); // the joints between them, in shadow
+    return su - sv * 1.33 < 0 ? BICOS : shade(col, 0.9); // each stone lit on the side towards the sun
   }
 
-  if (l.style === "church") return church(l, u, v, fu, bay, street, col);
+  if (l.style === "church") return church(l, u, v, fu, bay, street, col, face);
   if (l.style === "palace") {
     // a royal front: a stone ground floor with its portals, pink walls above with stone quoins every
     // other bay, an iron balcony, and windows crowned by pediments, pointed and flat by turns
@@ -801,23 +1017,44 @@ function wall(l, k, face, x, y, v) {
     if (v < 1.5) return CANT_D;
     if (!street) return col;
     if (l.style === "warehouse") {
-      if ((bay & 1) === 0 && fu > 0.1) {
-        const r = Math.hypot((fu - 0.55) * 16, v - 9);
-        if (v < 9 || r < 6) return hash(bay, k) < 0.5 ? DARK : DOOR;
-        if (r < 7) return CANT;
+      if (v > ground - 1.5) return CANT; // a string course over the arches
+      if ((bay & 1) === 0 && fu > 0.08 && fu < 0.92) {
+        const r = Math.hypot((fu - 0.5) * 16, v - 8);
+        if (v < 8 ? Math.abs(fu - 0.5) * 16 < 5.4 : r < 5.4) {
+          if (hash(bay, k) < 0.5) return DARK; // open, the dark of the store
+          return Math.round((fu * 16) / 2) % 2 ? DOOR : shade(DOOR, 0.82); // its plank doors
+        }
+        if (v < 8 ? Math.abs(fu - 0.5) * 16 < 6.6 : r < 6.6) return CANT; // the stones of the arch
       }
-      return col;
+      return Math.floor(v / 4) % 2 ? col : shade(col, 0.95); // rendered in courses
     }
-    // shop doors with stone frames
-    if (fu > 0.24 && fu < 0.76 && v < 13) {
-      const r = Math.hypot((fu - 0.5) * 16, v - 9.5);
-      if (fu < 0.31 || fu > 0.69 || r > 3.4) return r > 4.2 && v > 9.5 ? col : CANT;
-      if (hash(bay, k, 9) < 0.45) return v < 7 && hash(bay, k, 10) < 0.5 ? shade(SIGNS[Math.floor(hash(bay, k, 12) * 3)], 0.8) : DARK; // open shop with goods
-      const door = DOORS[Math.floor(hash(k, 13) * DOORS.length)];
-      return (fu * 16) % 2 < 1 ? door : shade(door, 0.86);
+    // The ground floor of a house: rendered darker than the floors above, its openings square, in stone
+    // frames, as the Pombaline pattern books had them: a shop, a street door, or a barred window.
+    if (v < 2.5) return CANT_D;
+    if (v > ground - 1.5) return CANT;
+    const px = Math.abs(fu - 0.5) * 16;
+    if (px < 4.6 && v < 12.6) {
+      if (px > 3.5 || v >= 11.6) return CANT;
+      const kind = hash(bay, k, 9);
+      if (kind < 0.38) {
+        // a shop, open: its goods on a shelf, the dark behind
+        if (v < 3.4) return CANT_D;
+        if (v < 7.5 && hash(Math.floor(fu * 16), Math.floor(v / 2), bay + k) < 0.55) return shade(SIGNS[Math.floor(hash(bay, k, 12) * SIGNS.length)], 0.78);
+        return DARK;
+      }
+      if (kind < 0.76) {
+        // a street door, panelled, a fanlight over it
+        const door = DOORS[Math.floor(hash(k, bay, 13) * DOORS.length)];
+        if (v > 9) return v < 9.8 ? CANT : Math.round(px) === 1 ? CANT_D : DARK;
+        if (px < 0.5) return shade(door, 0.68);
+        return frac(v / 3) < 0.25 || px > 2.8 ? shade(door, 1.12) : door;
+      }
+      // a low window, barred
+      if (v < 5.4) return mix(col, CANT_D, 0.3);
+      return v < 6.2 ? CANT : Math.round(px) % 2 ? IRON : DARK;
     }
-    if (v >= 13.2 && v < 14.8 && fu > 0.27 && fu < 0.73 && hash(bay, k, 11) < 0.22) return fu < 0.33 || fu > 0.67 ? OUT : SIGNS[Math.floor(hash(bay, k, 14) * SIGNS.length)]; // shop sign
-    return v > ground - 1.5 ? CANT : col;
+    if (v >= 13 && v < 14.6 && px < 4.4 && hash(bay, k, 9) < 0.38) return px > 3.6 ? OUT : SIGNS[Math.floor(hash(bay, k, 12) * SIGNS.length)]; // the shop's board
+    return mix(col, CANT_D, 0.28);
   }
 
   // upper floors
@@ -826,6 +1063,42 @@ function wall(l, k, face, x, y, v) {
     lv = v - ground - s * fh;
   const top = fh - 3;
   if (l.style === "warehouse" && bay & 1) return col;
+  if (l.style === "praca" && l.roof === "slate") {
+    // the river towers: stone quoins at the corners, a band at each floor, an iron balcony to each window
+    if (edge < 0.3) return Math.floor(v / 4) % 2 ? (edge < 0.2 ? CANT : col) : CANT;
+    if (lv < 0.9) return CANT_D;
+    if (s === 0 && lv < 2 && Math.abs(fu - 0.5) * 16 < 4.6) return lv < 1.2 ? CANT : Math.round(fu * 16) % 2 ? IRON : col;
+  }
+  if (l.style !== "praca") {
+    // The Pombaline front: its first floor the noble one, tall windows opening on to iron balconies; the
+    // windows lower and narrower on each floor above.
+    const floors = Math.max(1, Math.round((l.eave - ground) / fh)),
+      noble = s === 0 && floors > 1,
+      attic = floors > 1 && s >= floors - 1;
+    const px = Math.abs(fu - 0.5) * 16,
+      half = noble ? 3.6 : attic ? 2.9 : 3.3,
+      lo = noble ? (street ? 1.2 : 2.2) : attic ? 2.8 : 2.2,
+      hi = noble ? 10.4 : attic ? 8.4 : 9.4;
+    if (noble && street && l.style === "pombal" && px < half + 1.4 && lv < 3.4) {
+      if (lv < 1) return CANT_D; // the balcony's stone slab
+      if (lv >= 2.6) return px > half + 0.3 && hash(bay, k, 15) < 0.3 ? POTS[Math.floor(hash(bay, k, 16) * 3)] : IRON; // its rail, a pot on the end of it
+      if (Math.round(px) % 2 === 0) return IRON; // its bars
+    }
+    if (px < half && lv >= lo && lv < hi) {
+      const w = hash(bay, k, s + 40);
+      if (px >= half - 1 || lv >= hi - 1) return CANT; // the stone frame
+      if (lv < lo + 1) return CANT_D; // the sill
+      if (street && w < 0.14) return px < 0.5 ? shade(SHUTTERS[s % 2], 0.7) : frac(lv / 1.5) < 0.35 ? shade(SHUTTERS[s % 2], 0.82) : SHUTTERS[s % 2]; // shutters closed
+      if (px < 0.5) return CANT; // the glazing bar
+      return lv > hi - 3 && fu < 0.5 ? GLASS_HI : GLASS;
+    }
+    if (px < half && lv >= hi && lv < hi + 1) return shade(col, 0.84); // the shadow of the lintel
+    if (s > 0 && l.style === "pombal" && lv >= 0.2 && lv < 1.4 && fu > 0.22 && fu < 0.78 && hash(bay, k, s + 20) < (street ? 0.05 : 0.2)) {
+      const piece = Math.floor(fu * 16);
+      return piece % 3 === 2 ? col : LAUNDRY[(((piece + bay) % 4) + 4) % 4]; // washing hung under a window
+    }
+    return col;
+  }
   // the windows of the Terreiro's wings: some with their shutters closed, a pot or two of flowers on the
   // sill, and here and there someone looking out at the square
   if (l.style === "praca" && street && fu > 0.34 && fu < 0.66 && lv >= 1.2 && lv < top - 1) {
@@ -841,12 +1114,6 @@ function wall(l, k, face, x, y, v) {
     if (fu < 0.34 || fu > 0.66 || lv < 2.5 || lv > top - 1) return CANT;
     if (fu > 0.47 && fu < 0.53) return CANT;
     return lv > top - 2.2 && fu < 0.47 ? GLASS_HI : GLASS;
-  }
-  if (s === 0 && street && l.style === "pombal" && fu > 0.25 && fu < 0.75 && lv < 1.5) return IRON; // balcony
-  if (s === 0 && street && l.style === "pombal" && lv >= 1.5 && lv < 2.6 && hash(bay, k, 15) < 0.3 && (fu > 0.25 && fu < 0.31)) return POTS[Math.floor(hash(bay, k, 16) * 3)]; // flower pots
-  if (s > 0 && l.style === "pombal" && lv >= 0.2 && lv < 1.4 && fu > 0.22 && fu < 0.78 && hash(bay, k, s + 20) < (street ? 0.05 : 0.2)) {
-    const piece = Math.floor(fu * 16);
-    return piece % 3 === 2 ? col : LAUNDRY[(((piece + bay) % 4) + 4) % 4]; // washing hung under a window
   }
   if (l.style === "praca" && fu > 0.25 && fu < 0.75 && lv >= top && lv < top + 1.2) return CANT; // pediment
   return col;
@@ -868,25 +1135,71 @@ function tile(kind, u, v, col) {
   return (i + j) & 1 ? a : b;
 }
 
-// Church: stone pilasters, tall arched windows, a portal and open belfries.
-function church(l, u, v, fu, bay, street, col) {
+// Church: limewashed walls, stone pilasters and plinth, tall round-headed windows in stone frames; on the
+// front between the towers a portal with its pediment and a round window over it; a clock and open belfries
+// in the towers.
+const LIMEWASH = hex("#d2c6a8");
+function church(l, u, v, fu, bay, street, col, face) {
   const tower = l.eave >= 70;
-  if (fu < 0.12 || fu > 0.88) return CANT;
-  if (Math.abs(v - 16) < 1 || Math.abs(v - 40) < 1) return CANT; // string courses
+  const wash = mix(col, LIMEWASH, 0.7);
+  if (v < 3.5) return v < 1 ? CANT_D : shade(CANT, 0.94); // the plinth
+  // the front: the middle of the south face of the nave, seen between the towers
+  if (!tower && face === "S" && street) {
+    const dx = Math.abs(u - (l.x0 + l.x1) / 2) * 16;
+    if (dx < 5.4 && v < 16) {
+      const r = Math.hypot(dx, v - 11);
+      if (v < 11 ? dx < 3.2 : r < 3.2) return Math.round(dx) === 0 ? shade(DOOR, 0.7) : frac(v / 3) < 0.25 ? shade(DOOR, 1.12) : DOOR; // the doors
+      if (v < 11 ? dx < 4.4 : r < 4.4) return CANT; // the stone arch
+    }
+    if (dx < 7 - (v - 16) * 1.2 && v >= 16 && v < 22) return v < 17 ? CANT_D : dx > 5.6 - (v - 17) * 1.2 ? CANT : wash; // its pediment
+    const rw = Math.hypot(dx, v - 31);
+    if (rw < 2.8) return rw > 1.9 ? CANT : GLASS; // the round window over it
+    if (dx < 11 && dx > 9.6) return CANT; // two pilasters framing the front
+  }
+  if (fu < 0.1 || fu > 0.9) return frac(v / 8) < 0.12 ? CANT_D : CANT; // pilasters
+  if (Math.abs(v - 16) < 1 || (tower && Math.abs(v - 40) < 1)) return v > 16.2 && v < 39 ? CANT_D : CANT; // string courses
   if (tower && v > l.eave - 18) {
     const r = Math.hypot((fu - 0.5) * 16, v - (l.eave - 9));
     if (v < l.eave - 9 ? fu > 0.3 && fu < 0.7 && v > l.eave - 17 : r < 3.3) return v < l.eave - 13 && fu > 0.42 && fu < 0.58 ? BELL : DARK; // bell
-    return r < 4.3 && v > l.eave - 9 ? CANT : col;
+    if (r < 4.3 && v > l.eave - 9) return CANT;
+    if (fu > 0.24 && fu < 0.76 && v > l.eave - 18 && v < l.eave - 9) return CANT; // the belfry's jambs
+    return wash;
+  }
+  if (tower && Math.abs(v - (l.eave - 20)) < 1) return CANT;
+  // a clock on each tower's front
+  if (tower && face === "S" && Math.abs(v - (l.eave - 29)) < 6) {
+    const dx = (u - (l.x0 + l.x1) / 2) * 16,
+      vc = l.eave - 29,
+      r = Math.hypot(dx, v - vc);
+    if (r < 3.4) return (Math.abs(dx) < 0.5 && v >= vc && v < vc + 2.8) || (Math.abs(v - vc) < 0.5 && dx >= 0 && dx < 2) ? IRON : PAPER;
+    if (r < 4.4) return CANT_D;
   }
   if (v < 16) {
-    if (!street || bay % 3 !== 1) return col;
+    if (!street || bay % 3 !== 1) return wash;
     const r = Math.hypot((fu - 0.5) * 16, v - 9);
-    return v < 9 ? (fu > 0.22 && fu < 0.78 ? (fu < 0.28 || fu > 0.72 ? CANT : DOOR) : col) : r < 4.5 ? DOOR : r < 5.6 ? CANT : col;
+    return v < 9 ? (fu > 0.22 && fu < 0.78 ? (fu < 0.28 || fu > 0.72 ? CANT : DOOR) : wash) : r < 4.5 ? DOOR : r < 5.6 ? CANT : wash;
   }
-  const r = Math.hypot((fu - 0.5) * 16, v - 30);
-  if ((v > 20 && v < 30 && fu > 0.36 && fu < 0.64) || (v >= 30 && r < 2.3)) return GLASS;
-  if ((v > 19 && v < 30 && fu > 0.3 && fu < 0.7) || (v >= 30 && r < 3.4)) return CANT;
-  return col;
+  // tall round-headed windows; a second row of them up a tower's shaft
+  const base = tower && v > 44 ? 48 : 20;
+  if (tower && v > l.eave - 34) return wash;
+  const r = Math.hypot((fu - 0.5) * 16, v - (base + 10));
+  if ((v > base && v < base + 10 && fu > 0.38 && fu < 0.62) || (v >= base + 10 && r < 2)) return v > base + 9 && fu < 0.5 ? GLASS_HI : GLASS;
+  if ((v > base - 1 && v < base + 10 && fu > 0.31 && fu < 0.69) || (v >= base + 10 && r < 3.1)) return CANT;
+  return wash;
+}
+
+// A wall left standing: rubble in rough courses, patches of its old plaster still on it, soot over the
+// openings where the fire came out.
+const SOOT = hex("#5a4c44");
+function ruinWall(l, u, v) {
+  const fa = frac(u),
+    lv = (v - 16 + 120) % 12;
+  if (fa > 0.28 && fa < 0.72 && v > 16 && lv >= 9.5 && lv < 12 && hash(Math.floor(u), Math.floor((v - 16) / 12), 75) < 0.55) return SOOT;
+  if (noise(u * 1.4, v * 0.09, 76) > 0.56) return shade(mix(l.color || WORN, WORN, 0.5), hash(Math.floor(u * 6), Math.floor(v / 3), 77) < 0.15 ? 0.9 : 1);
+  const row = Math.floor(v / 3);
+  if (frac(v / 3) < 0.28) return shade(RUBBLE, 0.78);
+  const h = hash(Math.floor(u * 5 + (row % 2) * 0.5), row, 78);
+  return h < 0.2 ? CANT_D : h > 0.85 ? shade(RUBBLE, 0.9) : RUBBLE;
 }
 
 function stoneWall(u, v, fu, street) {
@@ -917,15 +1230,54 @@ function roof(l, x, y, z, plane) {
   }
   // rafters down each slope; slopes facing away are seen almost edge-on, so they stay plain
   // (the roof being tiled: the courses laid from the eaves up, the bare rafters above them)
-  if (l.state === "cage" && !(l.build?.ph === "roof" && z - l.eave < l.build.f * (l.cap || 12))) return plane !== "rN" && plane !== "rW" && frac(along * 1.5) < 0.16 ? TIMBER : CAGE_IN;
-  const h = z - l.eave;
-  const course = h % 3 < 0.9;
-  const chan = (along * 4) % 1 < 0.25;
-  let col = course ? p.line : chan ? shade(p.base, 0.9) : p.base;
-  const w = hash(Math.floor(along * 4), Math.floor(h / 3), 5);
-  if (!course && w < 0.035) col = mix(col, p.hi, 0.6);
-  else if (!course && w > 0.97) col = mix(col, p.line, 0.6);
+  if (l.state === "cage" && !(l.build?.ph === "roof" && z - l.eave < l.build.f * (l.cap || 12))) {
+    if (plane === "rN" || plane === "rW") return CAGE_IN;
+    if (frac(along * 2) < 0.2) return TIMBER; // the rafters
+    return frac((z - l.eave) / 5) < 0.26 ? shade(TIMBER, 0.86) : CAGE_IN; // and the purlins across them
+  }
+  const p2 = l.roof === "slate" ? slateOf(l) : toneOf(l),
+    h = z - l.eave,
+    near = plane === "rS" || plane === "rE";
+  // The courses are counted in screen rows up the slope, so that each is the same whole number of pixels
+  // tall: counted in height they beat against the pixel grid, into broad dark bands.
+  if (isDome(l)) {
+    // a dome: lead ribs running up it, slates in rings
+    if (frac(along * 1.2) < 0.07) return mix(p2.base, p2.hi, 0.45);
+    return Math.floor(h) % 4 === 0 ? mix(p2.base, p2.line, 0.7) : p2.base;
+  }
+  const rows = near && l.rs ? (h * (TH + l.rs)) / l.rs : 0,
+    row = Math.floor(rows / 4),
+    course = near && l.rs && Math.floor(rows) % 4 === 0;
+  const chan = frac(along * 4 + (row & 1) * 0.5) < 0.22;
+  let col = course ? p2.line : chan ? shade(p2.base, 0.93) : p2.base;
+  // weathering in broad soft patches, and here and there a tile newer or older than its neighbours
+  const n = noise(x * 0.9, y * 0.9, 74 + (l.b & 7));
+  if (n > 0.62) col = mix(col, p2.old, (n - 0.62) * 0.9);
+  const w = hash(Math.floor(along * 4), row, 5);
+  if (!course && w < 0.03) col = mix(col, p2.hi, 0.55);
+  else if (!course && w > 0.97) col = mix(col, p2.line, 0.5);
   return col;
+}
+
+// Each house's own tiles: the same clay, fired and weathered differently, so a run of roofs reads as many
+// houses from afar, and not as one sheet of orange. The wings of the Terreiro, one work, share one tone.
+const CLAY = ["#ad5a3f", "#a24e37", "#b56c4e", "#934a35", "#b0613f", "#a2634c", "#bb7c5a", "#8e5c49"].map(hex);
+const AGED = hex("#7d5a44");
+function tone(base, line, hi, old) {
+  return { base, line: mix(base, line, 0.62), hi, old };
+}
+function toneOf(l) {
+  if (l.rt) return l.rt;
+  const base = l.style === "praca" ? hex("#ad5838") : l.landmark ? TILE.base : CLAY[Math.floor(hash(l.b, 5, 73) * CLAY.length)];
+  const b = l.worn ? mix(base, AGED, 0.28) : base;
+  return (l.rt = tone(b, shade(b, 0.66), mix(b, hex("#d98a5c"), 0.6), AGED));
+}
+function slateOf(l) {
+  return (l.rt ||= tone(SLATE.base, SLATE.line, SLATE.hi, hex("#6f7168")));
+}
+// A blind gable end: the plaster of the house, plain, a little darker towards the top.
+function gableEnd(l, x, y, z) {
+  return shade(l.worn ? mix(l.color, WORN, 0.42) : l.color, 0.94);
 }
 
 function feature(l, t, face, x, y, z) {
@@ -936,14 +1288,49 @@ function feature(l, t, face, x, y, z) {
     return face === "top" ? (n < 0.3 ? LEAF[1] : n < 0.4 ? hex("#6f8a3e") : LEAF[0]) : n < 0.5 ? LEAF[2] : LEAF[0];
   }
   if (t === 4) return face === "top" ? FLAT.base : shade(hex("#d9d4ca"), 0.95); // a lift room on a flat roof
-  if (t === 1) return z > pH - 1.5 || face === "top" ? DARK : l.color; // chimney
-  // dormer: a small gabled window standing on the cornice
+  if (t === 1) {
+    // a chimney: plastered, a stone cap, the flue dark on top
+    if (face === "top") return DARK;
+    return z > pH - 2.6 ? (z > pH - 1.2 ? CANT : CANT_D) : shade(mix(l.color, CANT, 0.35), 0.96);
+  }
+  if (t === 8) {
+    const b = curG.boxes[curG.boxAt[Math.floor((y - curG.by0) * G) * curG.nx + Math.floor((x - curG.bx0) * G)] - 1];
+    const p = ((face === "S" ? x : y) - (face === "S" ? b.x : b.y)) * 16,
+      a = Math.abs(p),
+      v = z - b.wall;
+    if (b.kind === "spire") {
+      if (v > b.rise - 4) return BELL; // a gilt ball under the cross
+      if (v > 10 && v < 18 && a < 2.4) return a > 1.4 || v > 17 ? CANT : DARK; // a little opening in it
+      if (v < 2.5) return CANT_D;
+      return frac(z / 3.5) < 0.28 ? SLATE.line : frac(z / 3.5) > 0.8 ? SLATE.hi : SLATE.base;
+    }
+    if (b.kind === "lantern") {
+      if (v > -1.5) return CANT;
+      if (a < 4.6 && a > 1 && v > -7.5 && v < -2.5) return a > 3.8 || a < 1.6 || v > -3.3 ? CANT : DARK; // its openings
+      return v < -8 ? CANT_D : CANT;
+    }
+    // a mirante: glazed on every side, under a little roof of its own
+    if (v > -1.2) return CANT;
+    if (v > -6.2 && v < -1.6 && a < 7) return Math.round(a) % 3 === 0 ? CANT : v > -3 ? GLASS_HI : GLASS;
+    return mix(l.color, CANT, 0.25);
+  }
+  if (t === 5) return face === "top" ? mix(l.color, CANT_D, 0.82) : shade(l.worn ? mix(l.color, WORN, 0.42) : l.color, 0.9); // a firewall, its coping
+  if (t === 6) {
+    // a balustrade: its rail, its balusters
+    if (face === "top" || z > l.eave + 2.8) return CANT;
+    const u = face === "S" ? x : y;
+    return frac(u * 5) < 0.45 ? CANT_D : shade(l.roof === "slate" ? SLATE.base : TILE.base, 0.8);
+  }
+  // dormer: a small gabled window standing on the slope, its frame and its pane
   if (face === "top") return TILE.base;
-  const u = face === "S" ? x : y;
-  const fu = u - Math.floor(u),
-    v = z - l.eave;
-  if (v > 1 && v < 6.5 && fu > 0.38 && fu < 0.62) return fu < 0.44 || fu > 0.56 || v < 2 ? CANT : GLASS;
-  return l.color;
+  const dm = curG.dormers[curG.dormAt[Math.floor((y - curG.by0) * G) * curG.nx + Math.floor((x - curG.bx0) * G)] - 1];
+  const v = z - dm.sill;
+  const front = face === dm.ax;
+  if (!front) return shade((l.roof === "slate" ? SLATE : toneOf(l)).base, 0.86); // its cheek, hung with tiles
+  const p = Math.abs((dm.ax === "S" ? x : y) - dm.c) * 16;
+  if (z > dm.wall) return shade(mix(l.color, CANT, 0.3), 0.96); // its little gable
+  if (p < 3 && v > 0.6) return p > 2.1 || v < 1.5 || z > dm.wall - 0.7 ? CANT : GLASS; // its frame, its pane
+  return shade(mix(l.color, CANT, 0.3), 0.96);
 }
 
 // Render the part of complex c that lies inside rect, as a sprite.
@@ -952,7 +1339,7 @@ function renderPart(g, rect) {
   const c = g.c;
   const [px0, py0, px1, py1] = rect;
   const [bx0, by0, bx1, by1] = c.bbox;
-  const zmax = Math.max(...c.lots.map((l) => l.eave + l.cap)) + 12;
+  const zmax = Math.max(...c.lots.map((l) => l.eave + l.cap + (isDome(l) ? 18 : 0))) + 18;
   const sx0 = Math.floor(TW * (px0 + py0)),
     sx1 = Math.ceil(TW * (px1 + py1));
   const sy0 = Math.floor(TH * (px0 - py1) - zmax),
@@ -1017,14 +1404,32 @@ function renderPart(g, rect) {
       let code;
       if (t) {
         col = feature(l, t, face, x, y, z);
-        if (t === 2 && face === "top") col = roof(l, x, y, z, "rS");
-        col = shade(col, face === "top" ? 1.05 : LIGHT[face]);
+        if (t === 2 && face === "top") {
+          // the dormer's own little roof, its two slopes lit as the big ones are
+          const dm = g.dormers[g.dormAt[Math.floor((y - g.by0) * G) * g.nx + Math.floor((x - g.bx0) * G)] - 1];
+          const plane = dm.ax === "S" ? (x > dm.c ? "rE" : "rW") : y < dm.c ? "rS" : "rN";
+          col = shade(roof(l, x, y, z, plane), LIGHT[plane]);
+        } else if (t === 8 && face === "top") {
+          const b = g.boxes[g.boxAt[Math.floor((y - g.by0) * G) * g.nx + Math.floor((x - g.bx0) * G)] - 1],
+            dx = x - b.x,
+            dy = y - b.y;
+          const plane = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "rE" : "rW") : dy < 0 ? "rS" : "rN";
+          col = shade(roof(l, x, y, z, plane), LIGHT[plane]);
+        } else {
+          if (t === 8 && col === GLASS) pane[j * w + i] = 1; // (a mirante is lit at night too)
+          col = shade(col, face === "top" ? 1.05 : LIGHT[face]);
+        }
         code = 8 + t;
+      } else if (face !== "top" && z > l.eave + 0.2 && l.state === "done" && l.style !== "castle" && l.roof !== "flat" && !isDome(l)) {
+        // where a taller house stands beside a lower one under the same run of roof: its blind gable end
+        col = shade(gableEnd(l, x, y, z), LIGHT[face]);
+        code = face === "S" ? 1 : 2;
       } else if (face !== "top" && (z <= l.eave + 0.2 || l.style === "castle")) {
         const wc = wall(l, k, face, x, y, z);
         if ((wc === GLASS || wc === GLASS_HI) && l.state === "done" && z > 15) pane[j * w + i] = 1;
         col = shade(wc, LIGHT[face]);
-        if (z < 3 && l.state === "done") col = shade(col, 0.9);
+        // the light falls off towards the street, down in the shade of the houses opposite
+        if (l.state === "done" && l.style !== "castle") col = shade(col, z < 3 ? 0.8 : 0.84 + 0.16 * Math.min(1, z / 34));
         code = face === "S" ? 1 : 2;
       } else {
         const d = 0.08;
@@ -1088,6 +1493,7 @@ function renderPart(g, rect) {
       px[n * 4 + 3] = 255;
     }
   ctx.putImageData(img, 0, 0);
+  crosses(ctx, c, rect, sx0, sy0);
   // the top-left pixel of each window pane, in map pixels, to light at night
   const windows = [];
   for (let j = 1; j < h; j++)
@@ -1096,6 +1502,22 @@ function renderPart(g, rect) {
       if (pane[n] && !pane[n - 1] && !pane[n - w] && sid[n] > 0) windows.push(sx0 + i, sy0 + j);
     }
   return { canvas, sx: sx0, sy: sy0, rect, windows };
+}
+
+// The iron cross on the top of each church tower (too fine for the height field: drawn over the sprite).
+function crosses(ctx, c, rect, sx0, sy0) {
+  for (const l of c.lots) {
+    if (l.style !== "church" || l.state !== "done" || l.eave < 70) continue;
+    const x = (l.x0 + l.x1) / 2,
+      y = (l.y0 + l.y1) / 2;
+    if (x < rect[0] || x >= rect[2] || y < rect[1] || y >= rect[3]) continue;
+    const top = l.eave + SPIRE;
+    const sx = Math.round(TW * (x + y)) - sx0,
+      sy = Math.round(TH * (x - y) - top) - sy0;
+    ctx.fillStyle = `rgb(${OUT.join(",")})`;
+    ctx.fillRect(sx, sy - 8, 1, 9);
+    ctx.fillRect(sx - 2, sy - 6, 5, 1);
+  }
 }
 
 export function renderComplex(c) {
