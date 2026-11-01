@@ -97,7 +97,7 @@ const pool = [];
 // (a house not on show is sent as an empty plot: its block is drawn without it)
 // what may have changed in a lot since the map was laid out: its state and looks, and, when a block is
 // rebuilt as one great building, its style, roof and extent
-const patchOf = (l) => ({ state: l.state, tiles: l.tiles, eave: l.eave, color: l.color, restored: l.restored, style: l.style, roof: l.roof, slope: l.slope, cap: l.cap, shops: l.shops, build: l.build, worn: l.worn, x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 });
+const patchOf = (l) => ({ state: l.state, tiles: l.tiles, eave: l.eave, color: l.color, restored: l.restored, style: l.style, roof: l.roof, slope: l.slope, cap: l.cap, shops: l.shops, arcade: l.arcade, build: l.build, worn: l.worn, x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 });
 function startWorkers(onPart) {
   const n = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
   for (let k = 0; k < n; k++) {

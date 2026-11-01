@@ -1005,6 +1005,11 @@ function keepWatch(p) {
     go(p, GUARD_POST[0] + (r() - 0.5) * 6, GUARD_POST[1] + r() * 2, "guardMarket", {}, (p) => stay(p, 20 + r() * 10, null, null, { kind: "post", face: venue.kind === "arcades" ? [GUARD_POST[0], GUARD_POST[1] + 4] : [STALLS[0].x, STALLS[0].y], tick: (p) => !trouble(p) }), { loose: true, near: 4, check: (p) => !trouble(p) });
   }
 }
+// A sentry at the door of the Paço, one either side, looking out over the square.
+function guardDoor(p) {
+  const side = people.some((q) => q !== p && q.whyKey === "guardDoor" && q.y < PACO.y) ? 1 : -1;
+  go(p, PACO.x + 1.2, PACO.y + side * 1.1, "guardDoor", {}, (p) => stay(p, 30 + r() * 20, null, null, { kind: "post", face: [PACO.x + 8, PACO.y + side * 1.1], tick: (p) => !trouble(p) }), { near: 1.2, check: (p) => !trouble(p) });
+}
 function patrol(p) {
   const [x, y] = pick(shownOf(PATROL, [STATUE]));
   const wasOrdered = ordered(p);
@@ -1582,6 +1587,8 @@ function weigh(p) {
     const crowd = (p.know["stall:bread"]?.v === false || p.know["stall:fish"]?.v === false) && city.queue > 6;
     if (told || crowd) add("work", 0.55 + 0.35 * t.diligence, T("goal.guardPost"), [told ? T("mind.ordered") : T("mind.crowd")], (p) => keepWatch(p));
     add("work", 0.25 + 0.3 * t.diligence, T("goal.patrol"), [T("mind.round")], (p) => patrol(p));
+    // two sentries at the door of the Paço, when there are not two there already
+    if (people.filter((q) => q !== p && q.whyKey === "guardDoor").length < 2) add("work", 0.22 + 0.3 * t.pride, T("goal.guardDoor"), [T("mind.sentry")], (p) => guardDoor(p));
   }
   if (p.role === "friar") {
     const hungry = people.filter((q) => !q.inside && q.hunger > 0.9 && q.role !== "friar" && dist(p, q) < 14 && !q.almsFrom).sort((a, b) => dist(p, a) - dist(p, b));

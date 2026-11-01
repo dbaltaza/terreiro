@@ -26,6 +26,7 @@ const ASHLAR = [hex("#c9bea4"), hex("#d6ccb3")];
 const DOORS = ["#6e4a33", "#3f6b4a", "#8a3b30", "#3d5a80", "#6e4a33"].map(hex);
 const SIGNS = ["#c9a13c", "#3f6b4a", "#8a3b30", "#e2d9c2"].map(hex);
 const POTS = ["#c4553f", "#5f8a3e", "#d8b25a"].map(hex);
+const SHUTTERS = ["#3f6b4a", "#6e4a33"].map(hex); // (green on one floor, brown on the next)
 const LAUNDRY = ["#efe9da", "#9ab8d0", "#c4553f", "#efe9da"].map(hex);
 
 const LIGHT = { S: 1, E: 0.8, rS: 1.04, rE: 0.82, rW: 0.95, rN: 0.75, flat: 1 };
@@ -577,6 +578,99 @@ function modern(l, u, v, fu, bay) {
   return concrete;
 }
 
+// The arms of the Kingdom: a white shield with the five blue quinas, a red bordure with gold castles, the
+// crown over it; carved in a panel of stone with a moulded frame. (px across from its middle, y up from its
+// foot, in pixels.)
+const QUINA = hex("#2f5d8a"),
+  BORDURE = hex("#a8352e"),
+  GOLD = hex("#d8b25a");
+function royalArms(px, y) {
+  const a = Math.abs(px);
+  if (a > 7.2 || y < 0.6 || y > 13.4) return CANT_D; // the frame
+  // the crown: a band and five points
+  if (y >= 10.4 && y < 12.6 && a < 4.2) return y >= 11.6 && Math.round(a) % 2 === 1 ? CANT : GOLD;
+  const shield = y >= 1 && y <= 10 && a < 4.8 && a < (y - 0.4) * 1.7;
+  if (!shield) return CANT;
+  const inner = y >= 2.3 && y <= 9 && a < 3.4 && a < (y - 1.8) * 1.7;
+  if (!inner) return (Math.round(y) === 8 || Math.round(y) === 4) && a > 2.4 ? GOLD : BORDURE; // the bordure, and its castles
+  for (const [qx, qy] of [[0, 6], [-2, 6], [2, 6], [0, 8], [0, 4]]) if (Math.abs(px - qx) < 0.7 && Math.abs(y - qy) < 0.7) return QUINA;
+  return PAPER;
+}
+
+// The life of the arcades of the Terreiro: about one arch in four has something going on at the back of it,
+// lit from inside (a café, as the Martinho da Arcada would open there in 1782; a bookseller; a clerk at his
+// desk; a tailor's cloths); a few others have a lantern hung in the head of the arch; the rest stand open
+// and dark. Which arch has what is fixed by where it is. With the years (`era`, set by life.js from the
+// calendar) more of them are shops: from the 1850s glazed shopfronts under painted boards, and from the
+// 1950s lit shop windows.
+const LIFE = ["cafe", "books", "clerk", "tailor"];
+const SKIN = hex("#c9926a"),
+  COAT = hex("#2f3a52"),
+  LAMP = hex("#f2c46a"),
+  COUNTER = hex("#7a4a2a"),
+  PAPER = hex("#efe9da");
+const BOTTLES = ["#3f6b4a", "#8a5a32", "#c9a13c", "#5a2a2a"].map(hex),
+  SPINES = ["#8a3b30", "#3d5a80", "#3f6b4a", "#c9a13c", "#6e4a33", "#e2d9c2"].map(hex),
+  CLOTHS = ["#a8324a", "#2f5d8a", "#d8c08a", "#4f7a3a"].map(hex);
+function arcadeLife(bay, k, fu, v, era = 0) {
+  const pick = hash(bay, k, 50),
+    X = Math.floor(fu * 16); // the column, in pixels across the bay
+  const busy = [0.26, 0.45, 0.6][era];
+  if (era && pick < busy) {
+    // a shop of the later years: its board in the head of the arch, its front glazed in a frame
+    if (v >= 11.5) return v < 13.5 && Math.abs(fu - 0.5) < 0.24 ? (v < 11.9 || v > 13.1 ? OUT : SIGNS[Math.floor(hash(bay, k, 53) * SIGNS.length)]) : CANT_D;
+    if (v < 1) return CANT_D;
+    if (v < 2.2 || X === 3 || X === 12 || (era === 1 && X === 8 && v < 11)) return era === 2 ? IRON : DOOR; // the frame, and its mullion
+    const inside = scene(bay, k, fu, v, X);
+    if (era === 2) return frac((X + v) / 9) < 0.12 ? GLASS_HI : mix(inside, hex("#f2e6c4"), 0.35); // lit, behind plate glass
+    return Math.round(v) % 4 === 0 ? shade(inside, 0.8) : inside; // (the glazing bars)
+  }
+  return olderLife(pick, bay, k, fu, v, X);
+}
+function olderLife(pick, bay, k, fu, v, X) {
+  const lantern = () => (Math.abs(fu - 0.5) < 0.05 && v > 12 && v < 13 ? OUT : Math.abs(fu - 0.5) < 0.09 && v >= 10.5 && v <= 12 ? (Math.abs(fu - 0.5) < 0.04 ? LAMP : OUT) : null);
+  if (pick >= 0.26) {
+    if (pick < 0.4) return lantern() || (v < 3 ? shade(DARK, 1.4) : DARK);
+    return v < 3 ? shade(DARK, 1.4) : DARK;
+  }
+  if (v < 1) return CANT_D;
+  return scene(bay, k, fu, v, X);
+}
+// what is going on at the back of an arch: a café, a bookseller's, a clerk, a tailor's
+function scene(bay, k, fu, v, X) {
+  const lantern = () => (Math.abs(fu - 0.5) < 0.05 && v > 12 && v < 13 ? OUT : Math.abs(fu - 0.5) < 0.09 && v >= 10.5 && v <= 12 ? (Math.abs(fu - 0.5) < 0.04 ? LAMP : OUT) : null);
+  const back = Math.abs(fu - 0.5) < 0.2 && v > 4 ? SHOP_LIT : SHOP_BACK;
+  switch (LIFE[Math.floor(hash(bay, k, 51) * LIFE.length)]) {
+    case "cafe": {
+      if (lantern()) return lantern();
+      if (v < 4.5) return v > 3.7 ? shade(COUNTER, 1.25) : COUNTER; // the counter
+      if (v > 7.5 && v < 9.5 && X > 3 && X < 13) return X % 2 ? BOTTLES[(X >> 1) % BOTTLES.length] : back; // the bottles on their shelf
+      if (Math.round(v) === 7) return SHELF;
+      if (Math.abs(fu - 0.38) < 0.05 && v >= 4.5 && v < 7) return SKIN; // a cup raised at the counter
+      return back;
+    }
+    case "books": {
+      if (Math.round(v) === 3 || Math.round(v) === 6 || Math.round(v) === 9) return SHELF;
+      if (v > 1 && v < 10 && X > 3 && X < 13) return SPINES[Math.floor(hash(X, Math.floor(v / 3), bay + 52) * SPINES.length)];
+      return back;
+    }
+    case "clerk": {
+      if (v < 4) return COUNTER; // his desk
+      if (v < 4.7 && fu > 0.3 && fu < 0.55) return PAPER; // and his papers
+      if (Math.abs(fu - 0.62) < 0.07 && v >= 7 && v < 8.8) return SKIN; // the clerk himself
+      if (Math.abs(fu - 0.62) < 0.11 && v >= 4 && v < 7) return COAT;
+      if (v > 9.5 && v < 11 && X > 3 && X < 13) return X % 3 ? shade(PAPER, 0.85) : SHELF; // the ledgers behind him
+      return back;
+    }
+    default: {
+      // the tailor's: cloths hung from a rod
+      if (Math.round(v) === 11) return IRON;
+      if (v > 4 && v < 11 && X > 3 && X < 13 && X % 3) return CLOTHS[Math.floor(X / 3) % CLOTHS.length];
+      return back;
+    }
+  }
+}
+
 // A market stall in an arch of the arcade: a lamplit back wall, shelves of the trade's goods, a painted
 // board hung in the head of the arch.
 const SHOP_GOODS = {
@@ -693,13 +787,15 @@ function wall(l, k, face, x, y, v) {
   if (l.worn) col = shade(mix(col, WORN, 0.42), hash(Math.floor(u * 6), Math.floor(v / 3), 71) < 0.18 ? 0.86 : frac(u * 1.7) < 0.08 && v > 20 ? 0.9 : 1);
   if (l.tiles) col = tile(l.tiles, u, v, col);
   const ground = l.style === "praca" ? 18 : 16;
+  // over the door of the Paço, on the square (PACO, places.js), the royal arms carved in a stone panel
+  if (l.style === "praca" && face === "E" && Math.abs(x - 59) < 0.3 && Math.abs(u - 26) < 0.55 && v >= ground + 1 && v < ground + 15) return royalArms((u - 26) * 16, v - ground - 1);
   if (v < ground) {
     if (l.style === "praca" && street) {
       // arcade: round arches on stone piers
       if (fu < 0.18 || fu > 0.82) return v < 1.5 ? CANT_D : CANT;
       const r = Math.hypot((fu - 0.5) * 16, v - 11.5);
       const shop = face === "S" && l.shops?.find(([sx]) => Math.abs(sx - (bay + 0.5)) < 0.1);
-      if (v < 11.5 || r < 5.1) return shop ? arcadeShop(shop[1], fu, v, r) : v < 3 ? shade(DARK, 1.4) : DARK;
+      if (v < 11.5 || r < 5.1) return shop ? arcadeShop(shop[1], fu, v, r) : arcadeLife(bay, k, fu, v, l.arcade || 0);
       return r < 6.2 ? CANT : col;
     }
     if (v < 1.5) return CANT_D;
@@ -730,6 +826,17 @@ function wall(l, k, face, x, y, v) {
     lv = v - ground - s * fh;
   const top = fh - 3;
   if (l.style === "warehouse" && bay & 1) return col;
+  // the windows of the Terreiro's wings: some with their shutters closed, a pot or two of flowers on the
+  // sill, and here and there someone looking out at the square
+  if (l.style === "praca" && street && fu > 0.34 && fu < 0.66 && lv >= 1.2 && lv < top - 1) {
+    const w = hash(bay, k, s + 40);
+    if (lv >= 2.5 && w < 0.22) return Math.abs(fu - 0.5) < 0.03 ? shade(SHUTTERS[s % 2], 0.7) : frac(lv / 1.5) < 0.35 ? shade(SHUTTERS[s % 2], 0.82) : SHUTTERS[s % 2];
+    if (w > 0.7 && w < 0.8 && lv < 3.2) return lv < 2.4 ? POTS[Math.floor(fu * 5) % 3] : frac(fu * 6) < 0.5 ? hex("#4f7a3a") : hex("#5f8a3e"); // pots, and their leaves
+    if (s === 0 && w > 0.93 && lv >= 2.5) {
+      if (Math.abs(fu - 0.5) < 0.06 && lv >= 5 && lv < 7) return SKIN;
+      if (Math.abs(fu - 0.5) < 0.11 && lv >= 2.5 && lv < 5) return CLOTHS[Math.floor(hash(bay, k, 44) * CLOTHS.length)];
+    }
+  }
   if (fu > 0.28 && fu < 0.72 && lv > 1.5 && lv < top) {
     if (fu < 0.34 || fu > 0.66 || lv < 2.5 || lv > top - 1) return CANT;
     if (fu > 0.47 && fu < 0.53) return CANT;

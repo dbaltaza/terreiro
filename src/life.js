@@ -6,7 +6,7 @@ import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rew
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
-import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop } from "./solids.js";
+import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year } from "./time.js";
@@ -16,7 +16,7 @@ import { seeded } from "./run.js";
 import { threadFor, rumour, believers, inFact } from "./thread.js";
 import * as E from "./economy.js";
 import { T, res as resName, districtName, hullStage } from "./text.js";
-import { STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
+import { CAFES, STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
 import { makeWork, districtRect, WORKS, possibleWorks, STATUES, renewable } from "./works.js";
 
 export { path, cellAt, STATUE };
@@ -830,6 +830,7 @@ function stepMonth(dt) {
   for (const ci of worn.keys()) hooksRef?.onLot?.({ ci });
   pave();
   applyRibeira();
+  applyArcades();
   const ds = [...new Set(worn.values())];
   for (const d of ds) if (!(city.wornSaid ||= {})[d]) (city.wornSaid[d] = true), E.note(city, "phase", T("ev.worn", { district: districtName(d) }));
   hooksRef?.onMonth?.();
@@ -1276,6 +1277,28 @@ export function finishWork(s, quiet = false) {
   if (s.job !== "lamps") city.fest = { at: [s.x, s.y + (s.job === "market" ? -6 : -3)], icon: "HAT", until: clock.t + DAY * 0.12, what: T("work." + s.job) };
   hooksRef?.focus?.(s.x, s.y, 1.5, text);
 }
+// The arcades of the Terreiro's wings, as the years have them (buildings.js arcadeLife): from the 1850s more
+// shops with glazed fronts and painted boards, and café tables out on the square in front of the north
+// wing; from the 1950s lit shop windows. The wings are drawn again when it changes.
+let arcadeShown = 0;
+const cafeTables = [];
+function applyArcades() {
+  const y = year(),
+    era = y >= 1950 ? 2 : y >= 1850 ? 1 : 0;
+  if (era === arcadeShown) return;
+  arcadeShown = era;
+  complexes.forEach((c, ci) => {
+    if (!c.lots.some((l) => l.style === "praca")) return;
+    for (const l of c.lots) if (l.style === "praca") l.arcade = era;
+    hooksRef?.onLot?.({ ci });
+  });
+  if (era && !cafeTables.length)
+    CAFES.forEach(([x, y], i) => {
+      const s = withShadow(renderCafeTable(x + 0.8, y - 0.5, hex(["#b0443a", "#3f6b4a"][i % 2])), x + 0.8, y - 0.5, 12);
+      eraProps.push(s);
+      cafeTables.push(s);
+    });
+}
 // The Terreiro's ground, as the years and the city's own work have it (see pavingFor); the square drawn
 // again when it changes. Paved by the years rather than by the city, it is said in the ledger.
 function pave(said = true) {
@@ -1561,6 +1584,7 @@ export function initLife(c, hooks = {}) {
   pave(false); // the square's ground as this run has it
   addAmbient();
   applyRibeira(false); // and the Ribeira as its era has it (after the ambient smoke, which it may put out)
+  applyArcades();
   initEvents(city, { focus: (...a) => hooks.focus?.(...a), onLot: (s) => hooks.onLot?.(s), unscaffold, onQuake: feelQuake, onCollapse: hurtAt, onFireOut: fireOut, spawnPreacher, removePreacher, alarm: ringAlarm, onWave: waveHits });
 }
 
