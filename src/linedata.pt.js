@@ -17,6 +17,12 @@ const LATE = { from: 1850, to: 1910 };
 const MID = { from: 1910, to: 1960 };
 const NOW = { from: 1960 };
 
+const MORNING = [5, 12]; // hours, from and to
+const DAYLIGHT = [6, 20];
+const AWAKE = [6, 22];
+const COLD = [10, 11, 0, 1, 2]; // months, 0 being January
+const WARM = [5, 6, 7, 8];
+
 const d = {};
 
 d.greet = [
@@ -46,17 +52,27 @@ d.greet = [
 ];
 
 d.weather = [
-  ...f({}, "o nevoeiro está a levantar do rio.", "bom dia para os barcos.", "vento norte: vêm aí navios.", "céu pedrento, ou chuva ou vento.", "manhãs de nevoeiro, tardes de soalheiro.", "de Espanha, nem bom vento nem bom casamento.", "este céu não se decide.", "o rio hoje está cor de chumbo.", "esta humidade entra-nos nos ossos.", "o meu joelho diz que muda até domingo.", "as gaivotas vieram todas para terra. Não gosto.", "céu limpo, para variar.", "quando Lisboa está bonita, não há outra assim.", "cheira a sal até à Rua Augusta.", "com este tempo a roupa não seca."),
-  ...f(devout, "Deus manda o tempo, e nós aguentamos.", "céu limpo, graças a Deus.", "queira Deus que dure até à festa.", "São Pedro está hoje de bom humor.", "quando Deus quer, com todos os ventos chove."),
+  ...f({ h: MORNING }, "o nevoeiro está a levantar do rio."),
+  ...f({ h: DAYLIGHT }, "bom dia para os barcos."),
+  ...f({ h: MORNING }, "manhãs de nevoeiro, tardes de soalheiro."),
+  ...f({ h: DAYLIGHT }, "céu limpo, para variar."),
+  ...f({ h: DAYLIGHT }, "o rio hoje está cor de chumbo."),
+  ...f({}, "vento norte: vêm aí navios.", "céu pedrento, ou chuva ou vento.", "de Espanha, nem bom vento nem bom casamento.", "este céu não se decide.", "esta humidade entra-nos nos ossos.", "o meu joelho diz que muda até domingo.", "as gaivotas vieram todas para terra. Não gosto.", "quando Lisboa está bonita, não há outra assim.", "cheira a sal até à Rua Augusta.", "com este tempo a roupa não seca."),
+  ...f({ ...devout, h: DAYLIGHT }, "céu limpo, graças a Deus."),
+  ...f({ ...devout, h: DAYLIGHT }, "São Pedro está hoje de bom humor."),
+  ...f(devout, "Deus manda o tempo, e nós aguentamos.", "queira Deus que dure até à festa.", "quando Deus quer, com todos os ventos chove."),
   ...f(talky, "o joelho do barbeiro e o meu nunca estão de acordo.", "bem disse eu ao padeiro: este vento traz alguma coisa.", "em Sintra dizem que está pior. Dizem sempre.", "a minha mãe cheirava a chuva dois dias antes, Deus a tenha.", "estava assim mesmo no dia em que batizaram o meu afilhado."),
   ...f(moan, "ou faz calor ou faz frio, nunca é meio-termo.", "há de chover quando eu estender a roupa, vais ver.", "este vento atravessa uma pessoa.", "este pó! Nesta terra não se pode respirar.", "e chamam a isto bom clima."),
-  ...f(blunt, "levanta-se vento.", "vai chover.", "com isto não entra navio.", "agora está limpo. Não dura.", "faz frio à beira-rio."),
+  ...f({ ...blunt, h: DAYLIGHT }, "agora está limpo. Não dura."),
+  ...f({ ...blunt, season: COLD }, "faz frio à beira-rio."),
+  ...f(blunt, "levanta-se vento.", "vai chover.", "com isto não entra navio."),
   ...f({ kind: "sailor" }, "o Tejo está manso hoje.", "não gosto daquele céu para oeste."),
   ...f({ kind: "fisherman" }, "lá fora, na barra, o mar está grosso.", "com isto não sai barco, muito menos o meu."),
   ...f({ role: "builder" }, "com esta humidade a cal não pega.", "com vento destes, amarra-se o andaime."),
   ...f({ role: "shipwright" }),
   ...f({ kind: "elder" }),
-  ...f({ kind: "maid" }, "dois dias para secar um lençol, e ela quere-o para hoje."),
+  ...f({ kind: "maid", h: [6, 18] }, "dois dias para secar um lençol, e ela quere-o para hoje."),
+  ...f({ kind: "maid" }),
   ...f({ role: "guard" }),
   ...f(LATE, "o fumo dos vapores fica todo em cima do rio.", "com este nevoeiro, os vapores não param de apitar."),
   ...f({ ...LATE, ...blunt }, "fuligem e nevoeiro. É o rio agora."),
@@ -64,21 +80,23 @@ d.weather = [
   ...f({ ...LATE, ...talky }, "dizem que no Observatório há uma máquina que adivinha o tempo."),
   ...f({ ...LATE, ...moan }, "agora a fuligem cai-me na roupa lavada."),
   ...f(MID, "os elétricos andam de luz acesa com este tempo."),
-  ...f({ ...MID, ...blunt }, "carris molhados. O elétrico vem tarde."),
+  ...f({ ...MID, ...blunt }, "vem aí chuva, e o elétrico há de vir tarde."),
   ...f({ ...MID, ...devout }, "bom dia, graças a Deus, com elétricos ou sem eles."),
-  ...f({ ...MID, ...moan }, "encharcad{o|a}, e o elétrico passou cheio."),
-  ...f({ from: 1925, to: 1960, ...talky }, "na telefonia prometeram sol. Vai lá dizer-lhes."),
-  ...f(NOW, "os verões estão mais compridos do que eram.", "no boletim do tempo disseram outra coisa."),
+  ...f({ ...MID, ...moan }, "na semana passada fiquei à chuva, e o elétrico passou cheio."),
+  ...f({ from: 1925, to: 1960, ...talky, h: DAYLIGHT }, "na telefonia prometeram sol. Vai lá dizer-lhes."),
+  ...f({ ...NOW, season: WARM }, "os verões estão mais compridos do que eram."),
+  ...f(NOW, "no boletim do tempo disseram outra coisa."),
   ...f({ from: 1966 }, "com este nevoeiro nem se vê a ponte."),
   ...f({ ...NOW, ...blunt }, "a televisão disse chuva. Outra vez enganada."),
   ...f({ ...NOW, ...devout }, "já ninguém olha para o céu, Deus nos perdoe."),
   ...f({ ...NOW, ...talky }, "dizem que são os satélites que dão a volta ao tempo."),
   ...f({ from: 2005, ...talky }, "o meu neto tem o tempo no telemóvel. Molha-se na mesma."),
-  ...f({ ...NOW, ...moan }, "já não há inverno, nem verão que se aguente."),
+  ...f({ ...NOW, ...moan, season: COLD }, "já não há inverno, nem verão que se aguente."),
 ];
 
 d.hunger = [
-  ...f({}, "o pão está pela hora da morte.", "os meus filhos cearam pão e água.", "se não chega um navio, que Deus nos valha.", "comia o burro e a carroça.", "desde ontem que não meto nada à boca.", "o cheiro daquele forno é uma crueldade.", "sopa outra vez, e mais rala que a de ontem.", "já nem me lembro do gosto da sardinha.", "meio pão, e era para a casa toda.", "de barriga vazia não se trabalha.", "dava os sapatos por um prato de feijão.", "a fila era maior do que o pão.", "a minha barriga faz mais barulho do que as obras.", "quando foi a última vez que comeste à farta?", "nada na panela, nada na bolsa."),
+  ...f({ h: AWAKE }, "os meus filhos cearam pão e água."),
+  ...f({}, "o pão está pela hora da morte.", "se não chega um navio, que Deus nos valha.", "comia o burro e a carroça.", "desde ontem que não meto nada à boca.", "o cheiro daquele forno é uma crueldade.", "sopa outra vez, e mais rala que a de ontem.", "já nem me lembro do gosto da sardinha.", "meio pão, e era para a casa toda.", "de barriga vazia não se trabalha.", "dava os sapatos por um prato de feijão.", "a fila era maior do que o pão.", "a minha barriga faz mais barulho do que as obras.", "quando foi a última vez que comeste à farta?", "nada na panela, nada na bolsa."),
   ...f(devout, "o pão nosso de cada dia nos dai hoje, e digo-o a sério.", "os frades deram-me sopa, Deus lhes pague.", "jejuamos que chegue, sem ser preciso a Quaresma.", "Nosso Senhor deu de comer a cinco mil. A nós bastava-nos pouco.", "ofereço a Deus. A barriga é que não concorda."),
   ...f(talky, "o rapaz da vizinha comeu uma cebola crua e deu graças.", "o meu primo diz que há pão em Belém. Nunca há.", "tinhas de ver a mesa no casamento do meu afilhado!", "sonhei com um presunto inteiro, já te conto.", "bem disse eu à padeira: este pão encolheu."),
   ...f(moan, "a farinha boa fica para quem não precisa.", "o pão cada vez mais pequeno e o preço cada vez maior.", "nem uma côdea, e ninguém quer saber.", "meio dia na fila para voltar de mãos a abanar.", "e depois perguntam porque andamos magros."),
@@ -95,13 +113,15 @@ d.hunger = [
 ];
 
 d.fear = [
-  ...f({}, "ainda me tremem as mãos.", "não consigo dormir com medo de que volte.", "cada carroça que passa, julgo que é a terra.", "sentiste? A praça toda mexeu.", "hoje não ponho os pés no cais.", "não tiro os olhos das paredes.", "os cães voltaram a uivar antes de amanhecer.", "agora durmo de sapatos calçados.", "não gosto da cara do rio.", "as chávenas chocalharam na prateleira. Eu vi.", "mais um assim e vem tudo abaixo.", "já não entro numa sala sem ver por onde se foge.", "longe das cornijas, é o que eu digo.", "ainda acordo a pensar que a cama mexeu.", "uma pessoa nunca mais se fia no chão."),
+  ...f({ h: [5, 16] }, "os cães voltaram a uivar antes de amanhecer."),
+  ...f({}, "ainda me tremem as mãos.", "não consigo dormir com medo de que volte.", "cada carroça que passa, julgo que é a terra.", "sentiste? A praça toda mexeu.", "hoje não ponho os pés no cais.", "não tiro os olhos das paredes.", "agora durmo de sapatos calçados.", "não gosto da cara do rio.", "as chávenas chocalharam na prateleira. Eu vi.", "mais um assim e vem tudo abaixo.", "já não entro numa sala sem ver por onde se foge.", "longe das cornijas, é o que eu digo.", "ainda acordo a pensar que a cama mexeu.", "uma pessoa nunca mais se fia no chão."),
   ...f(WITNESS, "se vier como em cinquenta e cinco, o rio leva-nos a todos.", "eu estava cá em cinquenta e cinco. O rio subiu acima das casas.", "o meu irmão morreu na Patriarcal quando o teto caiu.", "dizem que a terra tremeu o tempo de um Credo."),
   ...f({ ...WITNESS, ...blunt }, "vi cinquenta e cinco. Não quero ver outro."),
   ...f({ from: 1790, to: 1890 }, "a minha avó nunca mais dormiu debaixo de telha."),
   ...f(devout, "já rezei o terço duas vezes, e vou rezar outra.", "a ira de Deus ainda não passou, tenho medo.", "São Francisco de Borja, segurai a terra.", "fui-me confessar, não vá o diabo tecê-las.", "Senhor, outra vez não, com os meus filhos tão pequenos."),
   ...f(talky, "a padeira diz que o poço ficou turvo. É sinal.", "a minha tia sentiu na cama, e a rua toda ficou a saber.", "dizem que há uma racha ao pé do Carmo que cabe um braço.", "um homem no mercado ouviu a um marinheiro: vem aí pior.", "bem disse eu ao sapateiro: sai desse último andar."),
-  ...f(moan, "a nós ninguém nos diz nada até as paredes caírem.", "e constroem outra vez em cima da mesma areia, claro.", "quando não é a fome, é o chão.", "há anos que não durmo uma noite inteira.", "e quem me havia de vir desenterrar, diz-me lá?"),
+  ...f({ ...moan, h: AWAKE }, "há anos que não durmo uma noite inteira."),
+  ...f(moan, "a nós ninguém nos diz nada até as paredes caírem.", "e constroem outra vez em cima da mesma areia, claro.", "quando não é a fome, é o chão.", "e quem me havia de vir desenterrar, diz-me lá?"),
   ...f(blunt, "não gosto disto.", "há de voltar.", "fico cá fora.", "afasta-te dessa parede.", "tenho medo, pronto."),
   ...f({ role: "builder", to: 1900 }, "fui eu que fiz essa gaiola, e não durmo descansado debaixo dela."),
   ...f({ kind: "sailor" }),
@@ -133,11 +153,15 @@ d.anger = [
 ];
 
 d.tired = [
-  ...f({}, "tenho as costas desfeitas.", "carrego pedra desde o nascer do sol.", "dormia em pé, como os cavalos.", "já não sinto os pés.", "adormeço antes de a sopa aquecer.", "ainda não me sentei desde que me levantei.", "mais um dia destes e podem enterrar-me.", "os meus joelhos são mais velhos do que eu.", "estou tão cansad{o|a} que nem me zango.", "as escadas ficam maiores todos os anos.", "só mais uma hora. Só mais uma.", "dava um dia de jorna por uma cadeira.", "tenho os braços de pau.", "estou mort{o|a}, e isto ainda não acabou.", "se me sento, já não me levanto."),
+  ...f({ h: [9, 22] }, "carrego pedra desde o nascer do sol."),
+  ...f({ h: [16, 23] }, "adormeço antes de a sopa aquecer."),
+  ...f({}, "tenho as costas desfeitas.", "dormia em pé, como os cavalos.", "já não sinto os pés.", "ainda não me sentei desde que me levantei.", "mais um dia destes e podem enterrar-me.", "os meus joelhos são mais velhos do que eu.", "estou tão cansad{o|a} que nem me zango.", "as escadas ficam maiores todos os anos.", "só mais uma hora. Só mais uma.", "dava um dia de jorna por uma cadeira.", "tenho os braços de pau.", "estou mort{o|a}, e isto ainda não acabou.", "se me sento, já não me levanto."),
   ...f(devout, "Deus descansou ao sétimo dia. Eu ainda estou à espera.", "ofereço os meus pés pelas almas do Purgatório.", "Deus dá o fardo e as costas, assim dizem.", "adormeci na missa, Deus me perdoe.", "São José é que sabia o que era um dia de trabalho."),
   ...f(talky, "dizia eu à vizinha de baixo: já nem sinto as pernas.", "nem acreditas no dia que tive, olha que eu conto-te.", "primeiro as escadas, depois a água, depois a prima do senhorio…", "a minha mãe diz que pareço ter mais dez anos. Palavras dela!", "a minha avó trabalhou até aos oitenta, e dizia-mo todos os dias."),
   ...f(moan, "ninguém pergunta se uma pessoa está cansada.", "quem trabalha é que não enriquece.", "punham-nos a trabalhar ao domingo, se os frades deixassem.", "doem-me sítios que eu nem sabia que tinha.", "e amanhã, a mesma coisa.", "o cansaço não se paga. Só se paga a carga."),
-  ...f(blunt, "estou cansad{o|a}.", "cama.", "por hoje chega.", "as costas já foram.", "preciso de me sentar."),
+  ...f({ ...blunt, h: [15, 23] }, "por hoje chega."),
+  ...f({ ...blunt, h: [17, 6] }, "cama."),
+  ...f(blunt, "estou cansad{o|a}.", "as costas já foram.", "preciso de me sentar."),
   ...f({ role: "porter" }, "hoje os sacos pesam todos."),
   ...f({ role: "builder" }, "cal nos olhos, pedra no ombro."),
   ...f({ role: "shipwright" }, "todo o dia de enxó, e já não abro as mãos."),
@@ -146,8 +170,10 @@ d.tired = [
   ...f({ kind: "elder" }, "na minha idade, o trabalho que quero é a sombra."),
   ...f({ kind: "varina" }, "canastra à cabeça do cais até Alfama. Experimenta."),
   ...f({ kind: "galego", to: 1900 }, "quarenta idas ao chafariz, e o barril não fica mais leve."),
-  ...f({ kind: "fisherman" }, "toda a noite no mar, e todo o dia a vender."),
-  ...f({ kind: "friar" }, "matinas à meia-noite. O corpo protesta."),
+  ...f({ kind: "fisherman", h: [9, 22] }, "toda a noite no mar, e todo o dia a vender."),
+  ...f({ kind: "fisherman" }),
+  ...f({ kind: "friar", h: [5, 14] }, "matinas à meia-noite. O corpo protesta."),
+  ...f({ kind: "friar" }),
   ...f({ kind: "nun" }, "os doentes não dormem, nós também não."),
   ...f({ kind: "beggar" }),
   ...f(low, "é um cansaço que o sono não cura."),
@@ -170,16 +196,19 @@ d.work = [
   ...f({ kind: "friar" }, "reza pela cidade, alma de Deus.", "tenho três para enterrar e um para batizar."),
   ...f({ kind: "nun" }, "a enfermaria voltou a encher."),
   ...f({ kind: "nun", to: 1850 }, "os pobres são muitos desde o terramoto."),
-  ...f({ role: "guard" }, "circulem, não há nada para ver.", "manhã sossegada, graças a Deus."),
+  ...f({ role: "guard", h: MORNING }, "manhã sossegada, graças a Deus."),
+  ...f({ role: "guard" }, "circulem, não há nada para ver."),
   ...f({ kind: "sailor" }, "já vi mais portos do que tu viste ruas."),
   ...f({ kind: "sailor", to: 1880 }, "daqui a um mês largamos para o Brasil.", "seis semanas até à Baía, se o vento ajudar."),
   ...f({ kind: "galego", to: 1900 }, "a água do chafariz está mais doce hoje.", "dois vinténs o barril, nem mais um real.", "vim da Galiza com um barril e estas duas pernas."),
-  ...f({ kind: "fisherman" }, "a sardinha anda boa ao largo de Cascais.", "remendar redes de manhã, vender peixe à tarde."),
+  ...f({ kind: "fisherman", h: AWAKE }, "remendar redes de manhã, vender peixe à tarde."),
+  ...f({ kind: "fisherman" }, "a sardinha anda boa ao largo de Cascais."),
   ...f({ kind: "varina" }, "sardinha fresquinha, ainda salta!", "já subi com esta canastra todas as colinas de Lisboa."),
   ...f({ kind: "elder", to: 1830 }, "no meu tempo o Paço era ali mesmo."),
   ...f({ kind: "elder" }, "estás a pegar nisso tudo mal. Dá cá."),
   ...f({ kind: "beggar" }, "uma esmolinha, pelo amor de Deus?", "esta esquina é minha, pergunta a quem quiseres."),
-  ...f({ kind: "maid" }, "a senhora quer a água antes do meio-dia.", "há sempre mais uma coisa, e é sempre comigo."),
+  ...f({ kind: "maid", h: [5, 12] }, "a senhora quer a água antes do meio-dia."),
+  ...f({ kind: "maid" }, "há sempre mais uma coisa, e é sempre comigo."),
   ...f({ kind: "gentleman" }, "os meus navios andam no mar, e o meu dinheiro com eles."),
   ...f({ kind: "gentleman", to: 1850 }, "negócio é negócio, seja quem for que esteja no trono.", "dizem que as casas novas aguentam qualquer tremor."),
   ...f({ kind: "lady", to: 1850 }, "já viu as arcadas novas?"),
@@ -199,7 +228,7 @@ d.work = [
   ...f({ ...MID, role: "porter" }, "agora há gruas no cais, e metade de nós foi para a rua."),
   ...f({ ...MID, role: "builder" }, "betão. Sobe depressa e não diz nada."),
   ...f(NOW, "agora a Baixa é só escritórios."),
-  ...f({ ...NOW, ...blunt }, "o contrato acaba em junho. Depois se vê."),
+  ...f({ ...NOW, ...blunt, season: [0, 1, 2, 3, 4, 5] }, "o contrato acaba em junho. Depois se vê."),
   ...f({ ...NOW, ...devout }, "acendo uma vela pelo emprego, e o meu filho ri-se."),
   ...f({ ...NOW, ...talky }, "a minha filha está em Paris, num escritório. Imagina!"),
   ...f({ ...NOW, ...moan }, "uma vida inteira de trabalho, e a reforma não dá para o pão."),
@@ -256,7 +285,8 @@ d.edict = [
 // The speaker's view of the governor shows in the mood asked for: high approves, low objects, the rest could go either way.
 d.governor = [
   ...f({}, "os do Paço sabem o que querem, isso é verdade.", "dizem que no Paço ninguém dorme.", "não queria o lugar dele, por mais que me pagassem.", "governam de trás de uma secretária, e daqui é longe.", "uma mão dá, a outra tira, e chamam-lhe governo.", "nunca se vê. Só se vê o que manda.", "toda a gente tem opinião sobre o Paço. A mim ninguém pergunta.", "governar a cidade da janela é fácil."),
-  ...f(COUNT, "o Conde de Oeiras ainda nos põe a todos em ruas direitas.", "o Conde trabalha a noite inteira, dizem. Deus nos acuda."),
+  ...f({ ...COUNT, h: AWAKE }, "o Conde trabalha a noite inteira, dizem. Deus nos acuda."),
+  ...f(COUNT, "o Conde de Oeiras ainda nos põe a todos em ruas direitas."),
   ...f(MARQUIS, "o Marquês ainda nos põe a todos em ruas direitas."),
   ...f({ ...high, to: 1850 }, "sem ele ainda vivíamos em barracas no meio das ruínas.", "enterrar os mortos e cuidar dos vivos, disse ele, e fez."),
   ...f({ ...low, to: 1850 }, "tem mão pesada. E não é só nos fidalgos.", "os Távoras foram ao cadafalso. E a seguir, quem é?"),
@@ -342,7 +372,8 @@ d.doubt = [
 
 d.console = [
   ...f({}, "já passou. Respira.", "fica aqui fora comigo até acalmar.", "depois da tempestade vem a bonança.", "não és só tu, sabes?", "anda lá, não é assim tão mau.", "senta-te um bocadinho. Pronto.", "já passámos por pior, tu e eu.", "quem canta seus males espanta.", "o que não tem remédio, remediado está.", "pronto, pronto. Isto passa.", "há males que vêm por bem.", "não há mal que sempre dure.", "bebe um golinho disto, que faz bem.", "fizeste o que podias.", "amanhã é outro dia."),
-  ...f(devout, "Deus aperta mas não afoga.", "Deus não dá mais do que se pode aguentar.", "logo rezo um terço por ti.", "Nossa Senhora já viu pior, e há de te valer.", "deixa isso nas mãos de Deus."),
+  ...f({ ...devout, h: [6, 20] }, "logo rezo um terço por ti."),
+  ...f(devout, "Deus aperta mas não afoga.", "Deus não dá mais do que se pode aguentar.", "Nossa Senhora já viu pior, e há de te valer.", "deixa isso nas mãos de Deus."),
   ...f(talky, "aconteceu o mesmo à minha comadre, e olha para ela agora!", "tinhas de ouvir o que passou o sapateiro, e está rijo.", "anda comer lá a casa, e contas-me tudo.", "fala comigo. Faz bem falar.", "lembras-te daquele meu desgosto? Passou. Passa tudo."),
   ...f(moan, "estamos todos no mesmo barco, e mete água.", "é duro, não digo que não. É duro para todos.", "mal de muitos, consolo é.", "chora, se quiseres. É de graça, a única coisa que é.", "se te serve de consolo, eu estou pior."),
   ...f(blunt, "isso passa.", "cabeça erguida.", "não é nada.", "anda. Levanta-te.", "toma. Agarra-te ao meu braço."),
@@ -447,7 +478,8 @@ d.scarBad = [
 
 d.scarGood = [
   ...f({}, "não me esqueço do que {who} fez por mim.", "não há muitos como {who}.", "devo a {who} mais do que sei dizer.", "quando mais ninguém quis, {who} quis.", "por {who} fazia tudo, é a verdade.", "boa alma, {who}.", "lembro-me muitas vezes do que {who} fez.", "foi um bom dia, aquele em que conheci {who}."),
-  ...f(devout, "ponho {who} nas minhas orações, todas as noites.", "Deus há de pagar a {who}. Eu não posso."),
+  ...f({ ...devout, h: AWAKE }, "ponho {who} nas minhas orações, todas as noites."),
+  ...f(devout, "Deus há de pagar a {who}. Eu não posso."),
   ...f(talky, "digo a toda a gente o que {who} fez, já devem estar fartos.", "alguma vez te contei daquele dia com {who}?"),
   ...f(moan, "hoje ninguém faz nada por ninguém, tirando {who}.", "se não fosse {who}, nem sei."),
   ...f(blunt, "{who} é boa gente.", "{who} esteve comigo."),
@@ -482,7 +514,9 @@ d["aim.job"] = [
 ];
 
 d["aim.friend"] = [
-  ...f({}, "há muito que ninguém me pergunta como estou.", "nesta rua não conheço vivalma, a sério.", "és a primeira pessoa com quem falo hoje.", "custa, não ter ninguém com quem estar.", "não há um sítio onde a gente se junte, à noitinha?", "gostava de ter com quem partilhar um copo, mais nada.", "não queres vir comigo até ali?", "longe da vista, longe do coração, e eu cá sozinh{o|a}."),
+  ...f({ h: [10, 22] }, "és a primeira pessoa com quem falo hoje."),
+  ...f({ h: [10, 23] }, "não há um sítio onde a gente se junte, à noitinha?"),
+  ...f({}, "há muito que ninguém me pergunta como estou.", "nesta rua não conheço vivalma, a sério.", "custa, não ter ninguém com quem estar.", "gostava de ter com quem partilhar um copo, mais nada.", "não queres vir comigo até ali?", "longe da vista, longe do coração, e eu cá sozinh{o|a}."),
   ...f(devout, "falo com Nossa Senhora. Só Ela me ouve.", "depois da missa vão todos juntos, e eu vou para casa."),
   ...f(talky, "falo com as paredes, sabes? E elas não respondem.", "eu falo muito, bem sei. Mas a quem hei de contar?"),
   ...f(moan, "nunca ninguém me bate à porta, nem uma vez.", "todos têm alguém. Eu não mordo, sabes?"),
@@ -507,9 +541,11 @@ d["aim.house"] = [
 ];
 
 d["aim.fear"] = [
-  ...f({}, "quero morar lá em cima, longe do rio.", "não durmo nem mais uma noite cá em baixo.", "tenho de me afastar destas paredes, já não aguento.", "um sítio sem terceiro andar. É tudo o que quero.", "ando a pensar na casa da minha irmã, para os lados de Benfica.", "é para o alto que eu vou, ouve o que te digo.", "já vi rio que chegue. Vou-me embora daqui.", "deixa-me só tirar os meus daqui para fora."),
+  ...f({ h: [12, 24] }, "não durmo nem mais uma noite cá em baixo."),
+  ...f({}, "quero morar lá em cima, longe do rio.", "tenho de me afastar destas paredes, já não aguento.", "um sítio sem terceiro andar. É tudo o que quero.", "ando a pensar na casa da minha irmã, para os lados de Benfica.", "é para o alto que eu vou, ouve o que te digo.", "já vi rio que chegue. Vou-me embora daqui.", "deixa-me só tirar os meus daqui para fora."),
   ...f(devout, "fiz uma promessa, se sair viv{o|a} da Baixa.", "vou para onde haja igreja em cima de rocha."),
-  ...f(talky, "a minha tia mora na Graça, e lá nunca mexeu. Diz ela.", "já disse a todos: pelo São Miguel já cá não estou."),
+  ...f({ ...talky, season: [2, 3, 4, 5, 6, 7, 8] }, "já disse a todos: pelo São Miguel já cá não estou."),
+  ...f(talky, "a minha tia mora na Graça, e lá nunca mexeu. Diz ela."),
   ...f(moan, "vão dizer que sou cobarde. Pois que durmam eles aqui."),
   ...f(blunt, "vou para cima.", "aqui não fico."),
 ];
@@ -525,7 +561,8 @@ d["aim.leave"] = [
 ];
 
 d.aimMet = [
-  ...f({}, "ora bem! Até que enfim.", "nunca pensei ver este dia.", "disse que fazia, e fiz.", "pronto. Menos uma coisa na cabeça.", "demorou, mas está feito.", "até cantava, se soubesse.", "por uma vez, correu como eu queria.", "hoje durmo descansad{o|a}, digo-te eu."),
+  ...f({ h: AWAKE }, "hoje durmo descansad{o|a}, digo-te eu."),
+  ...f({}, "ora bem! Até que enfim.", "nunca pensei ver este dia.", "disse que fazia, e fiz.", "pronto. Menos uma coisa na cabeça.", "demorou, mas está feito.", "até cantava, se soubesse.", "por uma vez, correu como eu queria."),
   ...f(devout, "graças a Deus e a Santo António.", "agora vou pagar a promessa. Deus ouviu-me."),
   ...f(talky, "nem adivinhas! Senta-te, que eu conto-te tudo.", "tenho de ir contar isto ao barbeiro."),
   ...f(moan, "até que enfim. E depois disto tudo, não é grande coisa.", "está feito, valha o que valer."),
@@ -542,11 +579,13 @@ d.aimFailed = [
 
 // Said to nobody: someone alone, thinking aloud, and not in an emergency.
 d.mutter = [
-  ...f({}, "ora o que é que eu vinha cá fazer?", "onde é que deixei aquilo?", "mais um dia, mais um dia…", "devia ter dito qualquer coisa.", "o que diria a minha mãe…", "tenho de mandar arranjar estes sapatos.", "se ao menos parasse, nem que fosse uma hora…", "aquela parede não está direita, olha que não.", "daqui a pouco querem a ceia.", "aquele homem olhou para mim, juro.", "quantos eram? Três? Quatro?", "será que ainda vou a tempo?", "ora, ora, ora…", "não que alguém me pergunte…", "quem diria…"),
+  ...f({ h: [14, 20] }, "daqui a pouco querem a ceia."),
+  ...f({}, "ora o que é que eu vinha cá fazer?", "onde é que deixei aquilo?", "mais um dia, mais um dia…", "devia ter dito qualquer coisa.", "o que diria a minha mãe…", "tenho de mandar arranjar estes sapatos.", "se ao menos parasse, nem que fosse uma hora…", "aquela parede não está direita, olha que não.", "aquele homem olhou para mim, juro.", "quantos eram? Três? Quatro?", "será que ainda vou a tempo?", "ora, ora, ora…", "não que alguém me pergunte…", "quem diria…"),
   ...f(devout, "Senhor, tende piedade de nós.", "Santa Maria, Mãe de Deus…", "rogai por nós, pecadores, agora e na hora…", "Santo António, onde é que eu pus aquilo?", "Avé Maria, cheia de graça…"),
   ...f(talky, "e devia ter-lhe dito, devia ter-lhe dito logo…", "então eu digo-lhe, e ele diz-me…", "tenho de me lembrar de contar isto no chafariz.", "espera até saberem disto no barbeiro.", "havia uma coisa que eu queria contar a alguém…"),
   ...f(moan, "como se eu não tivesse mais que fazer.", "ai, os meus pés…", "nem uma palavra de agradecimento, nem uma.", "isto nunca mais acaba, nunca mais acaba…", "e a culpa ainda há de ser minha."),
-  ...f(blunt, "pronto.", "hum.", "toca a andar.", "basta disso.", "frio."),
+  ...f({ ...blunt, season: COLD }, "frio."),
+  ...f(blunt, "pronto.", "hum.", "toca a andar.", "basta disso."),
   ...f(low, "outra vez não, outra vez não…", "ainda está a tremer, ou sou eu?", "longe das paredes…", "meu Deus, o rio…", "para quê, afinal?", "estou tão cansad{o|a} disto tudo."),
   ...f(high, "ora aqui está uma coisa boa.", "lá-lá-lá…", "afinal não foi mau dia."),
   ...f({ role: "porter" }, "com as pernas, com as pernas…"),

@@ -16,6 +16,12 @@ const LATE = { from: 1850, to: 1910 };
 const MID = { from: 1910, to: 1960 };
 const NOW = { from: 1960 };
 
+const MORNING = [5, 12]; // hours, from and to
+const DAYLIGHT = [6, 20];
+const AWAKE = [6, 22];
+const COLD = [10, 11, 0, 1, 2]; // months, 0 being January
+const WARM = [5, 6, 7, 8];
+
 const d = {};
 
 d.greet = [
@@ -45,41 +51,53 @@ d.greet = [
 ];
 
 d.weather = [
-  ...f({}, "the fog's lifting off the river.", "a fine day for the boats.", "wind from the north: there'll be ships in.", "you can't trust the sky over this river.", "my knee says it'll turn by Sunday.", "it can't make up its mind today.", "the river's the colour of slate.", "it's the damp that gets in your bones.", "I've seen worse, and I've seen better.", "the gulls have all come inland. I don't like it.", "a good sky, for once.", "when Lisbon's fine there's nowhere finer.", "there's salt on the air right up the Rua Augusta.", "the washing won't dry in this.", "it smells like rain, or else like fish."),
-  ...f(devout, "God sends the weather, and we take it.", "a clear sky, thanks be to God.", "pray it holds for the feast day.", "Saint Peter's in a good humour today.", "the Lord has a mind to wash us, it seems."),
+  ...f({ h: MORNING }, "the fog's lifting off the river."),
+  ...f({ h: DAYLIGHT }, "a fine day for the boats."),
+  ...f({ h: DAYLIGHT }, "a good sky, for once."),
+  ...f({}, "wind from the north: there'll be ships in.", "you can't trust the sky over this river.", "my knee says it'll turn by Sunday.", "it can't make up its mind today.", "the river's the colour of slate.", "it's the damp that gets in your bones.", "I've seen worse, and I've seen better.", "the gulls have all come inland. I don't like it.", "when Lisbon's fine there's nowhere finer.", "there's salt on the air right up the Rua Augusta.", "the washing won't dry in this.", "it smells like rain, or else like fish."),
+  ...f({ ...devout, h: DAYLIGHT }, "a clear sky, thanks be to God."),
+  ...f({ ...devout, h: DAYLIGHT }, "Saint Peter's in a good humour today."),
+  ...f(devout, "God sends the weather, and we take it.", "pray it holds for the feast day.", "the Lord has a mind to wash us by Sunday, it seems."),
   ...f(talky, "the barber's knee and mine never agree on the weather.", "I said to the baker: this wind will bring something.", "they say at Sintra they've had it worse. They always do.", "my mother could smell rain two days off, God rest her.", "it was just like this the day my godson was christened."),
   ...f(moan, "too hot or too cold, never anything between.", "it'll rain on my washing, you'll see.", "this wind goes straight through you.", "the dust! You can't breathe in this town.", "and they call this a good climate."),
-  ...f(blunt, "wind's getting up.", "it'll rain.", "no ships in this.", "clear now. It won't last.", "cold on the water."),
+  ...f({ ...blunt, h: DAYLIGHT }, "clear now. It won't last."),
+  ...f({ ...blunt, season: COLD }, "cold on the water."),
+  ...f(blunt, "wind's getting up.", "it'll rain.", "no ships in this."),
   ...f({ kind: "sailor" }, "the Tagus is kind today.", "I don't like that sky to the west."),
   ...f({ kind: "fisherman" }, "the swell's up beyond the bar.", "no boat goes out in that, not if she's mine."),
   ...f({ role: "builder" }, "lime won't set in this damp.", "wind like this, you tie down the scaffold."),
   ...f({ role: "shipwright" }),
   ...f({ kind: "elder" }),
-  ...f({ kind: "maid" }, "two days to dry one sheet, and she wants it by tonight."),
+  ...f({ kind: "maid", h: [6, 18] }, "two days to dry one sheet, and she wants it by tonight."),
+  ...f({ kind: "maid" }),
   ...f({ role: "guard" }),
-  ...f(LATE, "the smoke of the steamers lies all along the river.", "the steamers have been hooting in this fog all day."),
+  ...f({ ...LATE, h: [12, 22] }, "the steamers have been hooting in this fog all day."),
+  ...f(LATE, "the smoke of the steamers lies all along the river."),
   ...f({ ...LATE, ...blunt }, "soot and fog. That's the river now."),
   ...f({ ...LATE, ...devout }, "God's own fog, and all the steamers' smoke in it."),
   ...f({ ...LATE, ...talky }, "they've a machine at the Observatory that tells the weather."),
   ...f({ ...LATE, ...moan }, "the soot comes down on my clean washing now."),
   ...f(MID, "the trams run with their lamps lit in this."),
-  ...f({ ...MID, ...blunt }, "wet rails. The tram will be late."),
+  ...f({ ...MID, ...blunt }, "there's rain coming, and the tram will be late."),
   ...f({ ...MID, ...devout }, "a fine day, God be thanked, trams or no trams."),
-  ...f({ ...MID, ...moan }, "wet through, and the tram went by full."),
-  ...f({ from: 1925, to: 1960, ...talky }, "the wireless promised sun. You tell it that."),
-  ...f(NOW, "the summers are longer than they were.", "the forecast said otherwise."),
+  ...f({ ...MID, ...moan }, "last week I stood in the rain, and the tram went by full."),
+  ...f({ from: 1925, to: 1960, ...talky, h: DAYLIGHT }, "the wireless promised sun. You tell it that."),
+  ...f({ ...NOW, season: WARM }, "the summers are longer than they were."),
+  ...f(NOW, "the forecast said otherwise."),
   ...f({ from: 1966 }, "you can't see the bridge at all for the fog."),
   ...f({ ...NOW, ...blunt }, "the television said rain. It's wrong again."),
   ...f({ ...NOW, ...devout }, "nobody looks up at the sky any more, God forgive us."),
   ...f({ from: 2005, ...talky }, "my grandson has the weather on a little screen. Still gets wet."),
   ...f({ ...NOW, ...talky }, "they say it's the satellites that have upset the weather."),
-  ...f({ ...NOW, ...moan }, "no winter any more, and no summer you can stand."),
+  ...f({ ...NOW, ...moan, season: COLD }, "no winter any more, and no summer you can stand."),
 ];
 
 d.hunger = [
-  ...f({}, "bread is so dear these days.", "my children had bread and water for supper.", "if a ship doesn't come in soon, God help us.", "I could eat the mule and the cart.", "there's been nothing in my belly since yesterday.", "the smell from that oven is a cruelty.", "soup again, and thinner than the last.", "I've forgotten what a sardine tastes like.", "half a loaf, and that was for the whole house.", "you can't work on an empty belly.", "I'd sell my shoes for a bowl of beans.", "the queue was longer than the bread.", "my stomach's making more noise than the works.", "when did you last eat your fill?", "nothing in the pot, and nothing in the purse."),
+  ...f({ h: AWAKE }, "my children had bread and water for supper."),
+  ...f({}, "bread is so dear these days.", "if a ship doesn't come in soon, God help us.", "I could eat the mule and the cart.", "there's been nothing in my belly since yesterday.", "the smell from that oven is a cruelty.", "soup again, and thinner than the last.", "I've forgotten what a sardine tastes like.", "half a loaf, and that was for the whole house.", "you can't work on an empty belly.", "I'd sell my shoes for a bowl of beans.", "the queue was longer than the bread.", "my stomach's making more noise than the works.", "when did you last eat your fill?", "nothing in the pot, and nothing in the purse."),
   ...f(devout, "give us this day our daily bread, I say, and I mean it.", "the friars gave me soup, God reward them.", "we fast enough, without Lent coming into it.", "Our Lord fed five thousand. I'd settle for us five.", "I offer it up. My stomach doesn't."),
-  ...f(talky, "my neighbour's boy ate a raw onion and thanked God for it.", "my cousin says there's bread at Belém. There never is.", "you should have seen the table at my godson's wedding!", "I dreamed of a whole ham last night, I'll tell you all of it.", "I told the baker's wife, I said: that loaf has shrunk."),
+  ...f({ ...talky, h: MORNING }, "I dreamed of a whole ham last night, I'll tell you all of it."),
+  ...f(talky, "my neighbour's boy ate a raw onion and thanked God for it.", "my cousin says there's bread at Belém. There never is.", "you should have seen the table at my godson's wedding!", "I told the baker's wife, I said: that loaf has shrunk."),
   ...f(moan, "they keep the good flour for those who've no need of it.", "the loaves get smaller and the price gets bigger.", "not a crust, and nobody cares.", "I queue half the day to go home with nothing.", "and they ask why we're thin."),
   ...f(blunt, "I'm hungry.", "no bread.", "got anything to eat?", "empty belly, short temper.", "nothing today."),
   ...f({ role: "porter" }, "you can't carry sacks of flour on no flour.", "I carry grain all day and go home hungry."),
@@ -94,13 +112,16 @@ d.hunger = [
 ];
 
 d.fear = [
-  ...f({}, "my hands are still shaking.", "I can't sleep for fear it'll come again.", "every cart that rumbles past, I think it's the ground.", "did you feel it? The whole square moved.", "I'll not set foot on the quay today.", "I keep looking at the walls.", "the dogs were howling again before dawn.", "I sleep with my shoes on now.", "I don't like the look of the river.", "the cups rattled on the shelf. I saw them.", "one more like that and the whole lot comes down.", "I always know the way out of a room now.", "keep clear of the cornices, that's all I say.", "I still wake up thinking the bed moved.", "you never quite trust the floor again."),
+  ...f({ h: [5, 16] }, "the dogs were howling again before dawn."),
+  ...f({}, "my hands are still shaking.", "I can't sleep for fear it'll come again.", "every cart that rumbles past, I think it's the ground.", "did you feel it? The whole square moved.", "I'll not set foot on the quay today.", "I keep looking at the walls.", "I sleep with my shoes on now.", "I don't like the look of the river.", "the cups rattled on the shelf. I saw them.", "one more like that and the whole lot comes down.", "I always know the way out of a room now.", "keep clear of the cornices, that's all I say.", "I still wake up thinking the bed moved.", "you never quite trust the floor again."),
   ...f(WITNESS, "if it comes like fifty-five, the river will take us all.", "I was here in fifty-five. The river rose higher than the houses.", "my brother died in the Patriarchal when the roof came down.", "they say the shaking went on as long as a Credo."),
   ...f({ ...WITNESS, ...blunt }, "I saw fifty-five. I don't want to see it twice."),
   ...f({ from: 1790, to: 1890 }, "my grandmother never slept under a stone roof again."),
-  ...f(devout, "I've said my rosary twice since noon, and I'll say it again.", "God's wrath isn't spent, I fear.", "Saint Francis Borgia, keep the ground still.", "I went to confession, in case.", "Lord, not again, not while my children are small."),
+  ...f({ ...devout, h: [13, 23] }, "I've said my rosary twice since noon, and I'll say it again."),
+  ...f(devout, "God's wrath isn't spent, I fear.", "Saint Francis Borgia, keep the ground still.", "I went to confession, in case.", "Lord, not again, not while my children are small."),
   ...f(talky, "the baker's wife says the well has gone cloudy. It's a sign.", "my aunt felt it through the bed, she told the whole street.", "they say there's a crack by the Carmo as wide as your arm.", "a man at the market had it from a sailor: there's worse coming.", "I told the cobbler, get out of that top floor."),
-  ...f(moan, "nobody tells us anything until the walls are coming down.", "of course they build it all back on the same sand.", "if it isn't hunger it's the ground.", "I haven't had one whole night's sleep in years.", "and who'd come and dig me out, I ask you?"),
+  ...f({ ...moan, h: AWAKE }, "I haven't had one whole night's sleep in years."),
+  ...f(moan, "nobody tells us anything until the walls are coming down.", "of course they build it all back on the same sand.", "if it isn't hunger it's the ground.", "and who'd come and dig me out, I ask you?"),
   ...f(blunt, "I don't like it.", "it'll come again.", "I'm staying out of doors.", "stay away from that wall.", "I'm frightened. There."),
   ...f({ role: "builder", to: 1900 }, "I built that cage myself, and I still don't sleep under it."),
   ...f({ kind: "sailor" }),
@@ -132,11 +153,15 @@ d.anger = [
 ];
 
 d.tired = [
-  ...f({}, "my back is killing me.", "I've carried stone since dawn.", "I could sleep standing, like a horse.", "my feet are not my own.", "I'll be asleep before the soup's hot.", "I've not sat down since I got up.", "another day like this and they can bury me.", "my knees are older than I am.", "I'm too tired to be angry.", "the stairs get longer every year.", "one more hour. Just one more.", "I'd give a day's pay for a chair.", "my arms have gone to wood.", "I'm done in, and it's not over yet.", "if I sit down, I won't get up."),
+  ...f({ h: [9, 22] }, "I've carried stone since dawn."),
+  ...f({ h: [16, 23] }, "I'll be asleep before the soup's hot."),
+  ...f({}, "my back is killing me.", "I could sleep standing, like a horse.", "my feet are not my own.", "I've not sat down since I got up.", "another day like this and they can bury me.", "my knees are older than I am.", "I'm too tired to be angry.", "the stairs get longer every year.", "one more hour. Just one more.", "I'd give a day's pay for a chair.", "my arms have gone to wood.", "I'm done in, and it's not over yet.", "if I sit down, I won't get up."),
   ...f(devout, "the Lord rested on the seventh day. I'm still waiting.", "I offer up my feet to the holy souls.", "God gives the burden, and the back, they say.", "I fell asleep at Mass, God forgive me.", "Saint Joseph knew what a day's work was."),
   ...f(talky, "I was telling the woman downstairs: I can't feel my legs.", "you'd not believe the day I've had, let me tell you.", "first the stairs, then the water, then the landlord's cousin…", "my own mother says I look ten years older. Her words!", "my mother worked till she was eighty, and told me so daily."),
   ...f(moan, "nobody ever asks if you're tired.", "they'd have us work on Sundays if the friars let them.", "I ache in places I didn't know I had.", "and tomorrow it's the same again.", "they don't pay for this. They only pay for the carrying."),
-  ...f(blunt, "I'm tired.", "bed.", "enough for one day.", "my back's gone.", "I need to sit."),
+  ...f({ ...blunt, h: [15, 23] }, "enough for one day."),
+  ...f({ ...blunt, h: [17, 6] }, "bed."),
+  ...f(blunt, "I'm tired.", "my back's gone.", "I need to sit."),
   ...f({ role: "porter" }, "heavy sacks today, the lot of them."),
   ...f({ role: "builder" }, "lime in my eyes, stone on my shoulder."),
   ...f({ role: "shipwright" }, "an adze all day, and my hands won't open."),
@@ -145,8 +170,10 @@ d.tired = [
   ...f({ kind: "elder" }, "at my age the shade is all the work I want."),
   ...f({ kind: "varina" }, "a basket of fish on your head from the quay to Alfama. You try it."),
   ...f({ kind: "galego", to: 1900 }, "forty trips to the fountain, and the barrel doesn't get lighter."),
-  ...f({ kind: "fisherman" }, "out all night, and sell it all day."),
-  ...f({ kind: "friar" }, "matins at midnight. The body complains."),
+  ...f({ kind: "fisherman", h: [9, 22] }, "out all night, and sell it all day."),
+  ...f({ kind: "fisherman" }),
+  ...f({ kind: "friar", h: [5, 14] }, "matins at midnight. The body complains."),
+  ...f({ kind: "friar" }),
   ...f({ kind: "nun" }, "the sick don't sleep, so nor do we."),
   ...f({ kind: "nun" }),
   ...f({ kind: "beggar" }),
@@ -170,16 +197,19 @@ d.work = [
   ...f({ kind: "friar" }, "pray for the city, friend.", "I've three to bury and one to baptise."),
   ...f({ kind: "nun" }, "the sick ward is full again."),
   ...f({ kind: "nun", to: 1850 }, "the poor are many since the earthquake."),
-  ...f({ role: "guard" }, "keep moving, nothing to see.", "quiet morning, God be thanked."),
+  ...f({ role: "guard", h: MORNING }, "quiet morning, God be thanked."),
+  ...f({ role: "guard" }, "keep moving, nothing to see."),
   ...f({ kind: "sailor" }, "I've seen more ports than you've seen streets."),
   ...f({ kind: "sailor", to: 1880 }, "we sail for Brazil within the month.", "it's six weeks to Bahia, if the wind's kind."),
   ...f({ kind: "galego", to: 1900 }, "the water's sweeter at the fountain today.", "two vintens a barrel, not a real more.", "I came from Galicia with a barrel and my two legs."),
-  ...f({ kind: "fisherman" }, "the sardine's running well off Cascais.", "mend nets all morning, sell fish all afternoon."),
+  ...f({ kind: "fisherman", h: AWAKE }, "mend nets all morning, sell fish all afternoon."),
+  ...f({ kind: "fisherman" }, "the sardine's running well off Cascais."),
   ...f({ kind: "varina" }, "fresh sardines! Still jumping, my love.", "I've walked this basket up every hill in Lisbon."),
   ...f({ kind: "elder", to: 1830 }, "in my day the Paço stood right there."),
   ...f({ kind: "elder" }, "you're holding that all wrong. Give it here."),
   ...f({ kind: "beggar" }, "a coin, for the love of God?", "this corner's mine, ask anyone."),
-  ...f({ kind: "maid" }, "the mistress wants water before noon.", "there's always one more thing, and it's always me."),
+  ...f({ kind: "maid", h: [5, 12] }, "the mistress wants water before noon."),
+  ...f({ kind: "maid" }, "there's always one more thing, and it's always me."),
   ...f({ kind: "gentleman" }, "my ships are at sea, and my money with them."),
   ...f({ kind: "gentleman", to: 1850 }, "trade is trade, whoever's on the throne.", "they say the new houses will stand any tremor."),
   ...f({ kind: "lady", to: 1850 }, "have you seen the new arcades?"),
@@ -199,7 +229,7 @@ d.work = [
   ...f({ ...MID, role: "porter" }, "cranes on the quay now, and half of us let go."),
   ...f({ ...MID, role: "builder" }, "concrete. It goes up fast and tells you nothing."),
   ...f(NOW, "half of the Baixa's offices now, you know."),
-  ...f({ ...NOW, ...blunt }, "contract's up in June. Then we'll see."),
+  ...f({ ...NOW, ...blunt, season: [0, 1, 2, 3, 4, 5] }, "contract's up in June. Then we'll see."),
   ...f({ ...NOW, ...devout }, "I light a candle for the job, and my boy laughs."),
   ...f({ ...NOW, ...talky }, "my daughter's in Paris, she runs an office there. Imagine!"),
   ...f({ ...NOW, ...moan }, "a whole life's work, and my pension won't buy my bread."),
@@ -256,7 +286,8 @@ d.edict = [
 // The speaker's view of the governor shows in the mood asked for: high approves, low objects, the rest could go either way.
 d.governor = [
   ...f({}, "those at the Paço know what they want, you have to grant it.", "they say nobody at the Paço sleeps.", "I'd not have his job, whoever he answers to.", "they rule from behind a desk. It's a long way from here.", "one hand gives, the other takes, and that's government.", "you never see him. You only see what he's ordered.", "everyone has an opinion on the Paço. Nobody asks mine.", "it's easy to govern a city from a window."),
-  ...f(COUNT, "the Count of Oeiras will have us all in straight streets.", "the Count works all night, they say. God help us when he wakes."),
+  ...f({ ...COUNT, h: AWAKE }, "the Count works all night, they say. God help us when he wakes."),
+  ...f(COUNT, "the Count of Oeiras will have us all in straight streets."),
   ...f(MARQUIS, "the Marquis will have us all in straight streets."),
   ...f({ ...high, to: 1850 }, "without him we'd still be living in tents among the ruins.", "bury the dead and feed the living, he said, and he did."),
   ...f({ ...low, to: 1850 }, "hard hand, that one. The nobles aren't the only ones to feel it.", "the Távoras went on the scaffold. Who's next?"),
@@ -342,7 +373,8 @@ d.doubt = [
 
 d.console = [
   ...f({}, "it's passed. Breathe.", "stay out here with me till it's quiet.", "it'll look better tomorrow.", "you're not the only one, you know.", "come, it's not as bad as all that.", "sit down a moment. There.", "we've come through worse, you and I.", "don't take on so.", "it won't always be like this.", "there, there. It'll pass.", "you've people who care for you.", "you'll get through this as you got through the rest.", "have a sip of this. It helps.", "you did what you could.", "tomorrow's another day."),
-  ...f(devout, "God tightens the rope but doesn't strangle.", "the Lord won't send more than you can bear.", "I'll say a rosary for you tonight.", "Our Lady has seen worse, and she'll see you through.", "put it in God's hands."),
+  ...f({ ...devout, h: [6, 20] }, "I'll say a rosary for you tonight."),
+  ...f(devout, "God tightens the rope but doesn't strangle.", "the Lord won't send more than you can bear.", "Our Lady has seen worse, and she'll see you through.", "put it in God's hands."),
   ...f(talky, "the same thing happened to my godmother, and now look at her!", "you should hear what the cobbler went through, and he's fine.", "come and eat with us, and tell me all of it.", "talk to me. It does you good to talk.", "you remember when I had that trouble? It passed. It all does."),
   ...f(moan, "we're all in the same boat, and she leaks.", "it's hard, I won't say it's not. It's hard on all of us.", "at least you've your health. I haven't got that.", "cry if you like. It's free, it's the only thing that is.", "if it's any comfort, I'm worse off."),
   ...f(blunt, "you'll live.", "head up.", "it'll pass.", "come on. Up.", "here. Take my arm."),
@@ -447,7 +479,8 @@ d.scarBad = [
 
 d.scarGood = [
   ...f({}, "I'll not forget what {who} did for me.", "there aren't many like {who}.", "I owe {who} more than I can say.", "when nobody else would, {who} did.", "I'd do anything for {who}, and that's the truth.", "a good soul, {who}.", "I think of it often, what {who} did.", "God was kind the day I met {who}."),
-  ...f(devout, "I name {who} in my prayers every night.", "God will reward {who}. I can't."),
+  ...f({ ...devout, h: AWAKE }, "I name {who} in my prayers every night."),
+  ...f(devout, "God will reward {who}. I can't."),
   ...f(talky, "I tell everyone what {who} did, they must be sick of it.", "did I ever tell you about {who} and that day?"),
   ...f(moan, "nobody does a thing for you these days, except {who}.", "if it hadn't been for {who}, I don't know."),
   ...f(blunt, "{who} is all right.", "{who} stood by me."),
@@ -482,7 +515,10 @@ d["aim.job"] = [
 ];
 
 d["aim.friend"] = [
-  ...f({}, "it's a long while since anyone asked how I am.", "I don't know a soul on this street, not really.", "you're the first person I've talked to today.", "it's hard, having nobody to sit with.", "is there a place where people gather, in the evenings?", "I'd like someone to share a jug with, that's all.", "you wouldn't care to walk that way with me?", "evenings are long when you're on your own."),
+  ...f({ h: [10, 22] }, "you're the first person I've talked to today."),
+  ...f({ h: [10, 23] }, "is there a place where people gather, in the evenings?"),
+  ...f({ h: [15, 23] }, "evenings are long when you're on your own."),
+  ...f({}, "it's a long while since anyone asked how I am.", "I don't know a soul on this street, not really.", "it's hard, having nobody to sit with.", "I'd like someone to share a jug with, that's all.", "you wouldn't care to walk that way with me?"),
   ...f(devout, "I talk to Our Lady. She's the only one who listens.", "after Mass they all go off together, and I go home."),
   ...f(talky, "I talk to the walls, you know. The walls don't answer.", "I do go on, I know. But who else have I got to tell?"),
   ...f(moan, "nobody ever calls on me, not once.", "they've all got someone. It's not as if I'd bite."),
@@ -509,10 +545,11 @@ d["aim.house"] = [
 ];
 
 d["aim.fear"] = [
-  ...f({}, "I want to live up the hill, away from the river.", "I'll not sleep another night on this low ground.", "I've to get away from these walls, I can't stand it.", "somewhere with no third floor. That's all I want.", "I'm thinking of my sister's house, out by Benfica.", "the higher ground, that's where you'll find me.", "I've looked at the river enough. I'm getting away.", "let me just get my people away from here."),
+  ...f({ h: [12, 24] }, "I'll not sleep another night on this low ground."),
+  ...f({}, "I want to live up the hill, away from the river.", "I've to get away from these walls, I can't stand it.", "somewhere with no third floor. That's all I want.", "I'm thinking of my sister's house, out by Benfica.", "the higher ground, that's where you'll find me.", "I've looked at the river enough. I'm getting away.", "let me just get my people away from here."),
   ...f(devout, "I've made a vow, if I get out of the Baixa alive.", "I'm going where there's a church on rock."),
   ...f(talky, "my aunt lives up at Graça, and it never moved there. She says."),
-  ...f(talky, "I told them all: I'll be out of here by Michaelmas."),
+  ...f({ ...talky, season: [2, 3, 4, 5, 6, 7, 8] }, "I told them all: I'll be out of here by Michaelmas."),
   ...f(moan, "they'll say I'm a coward. They can sleep here then."),
   ...f(blunt, "I'm moving uphill.", "I won't stay here."),
 ];
@@ -528,7 +565,8 @@ d["aim.leave"] = [
 ];
 
 d.aimMet = [
-  ...f({}, "well! It's done at last.", "I never thought I'd see the day.", "I said I would, and I have.", "there. That's one thing off my mind.", "it took long enough, but there it is.", "I could sing, if I knew how.", "for once, it went the way I wanted.", "I'll sleep tonight, I'll tell you."),
+  ...f({ h: AWAKE }, "I'll sleep tonight, I'll tell you."),
+  ...f({}, "well! It's done at last.", "I never thought I'd see the day.", "I said I would, and I have.", "there. That's one thing off my mind.", "it took long enough, but there it is.", "I could sing, if I knew how.", "for once, it went the way I wanted."),
   ...f(devout, "thanks be to God, and to Saint Anthony.", "I'll keep my vow now. God heard me."),
   ...f(talky, "you'll never guess! Sit down, let me tell you the whole thing.", "I must go and tell them at the barber's."),
   ...f(moan, "at last. And after all that, it's nothing much.", "it's done, for what it's worth."),
@@ -545,11 +583,13 @@ d.aimFailed = [
 
 // Said to nobody: someone alone, thinking aloud, and not in an emergency.
 d.mutter = [
-  ...f({}, "now what did I come out for?", "where did I leave that?", "one more day, one more day…", "I should have said something.", "what would my mother have said…", "I ought to get those shoes mended.", "if only it would stop, just for an hour…", "that wall's not straight, you know.", "they'll be wanting supper.", "I'd swear that man looked at me.", "how many was it? Three? Four?", "I wonder if it's too late.", "well, well, well…", "not that anybody asked me…", "who'd have thought it…"),
+  ...f({ h: [14, 20] }, "they'll be wanting supper."),
+  ...f({}, "now what did I come out for?", "where did I leave that?", "one more day, one more day…", "I should have said something.", "what would my mother have said…", "I ought to get those shoes mended.", "if only it would stop, just for an hour…", "that wall's not straight, you know.", "I'd swear that man looked at me.", "how many was it? Three? Four?", "I wonder if it's too late.", "well, well, well…", "not that anybody asked me…", "who'd have thought it…"),
   ...f(devout, "Lord have mercy on us.", "Holy Mary, Mother of God…", "pray for us sinners, now and at the hour…", "Saint Anthony, what have I done with it?", "Hail Mary, full of grace…"),
   ...f(talky, "and I should have told her, I should have said to her…", "so then I'll say to him, and he'll say to me…", "I must remember to tell them at the fountain.", "wait till they hear about this at the barber's.", "there was something I wanted to tell someone…"),
   ...f(moan, "as if I hadn't enough to do.", "my poor feet…", "not one word of thanks, not one.", "it never ends, it never ends…", "and it'll be me who's blamed."),
-  ...f(blunt, "right.", "hm.", "get on with it.", "enough of that.", "cold."),
+  ...f({ ...blunt, season: COLD }, "cold."),
+  ...f(blunt, "right.", "hm.", "get on with it.", "enough of that."),
   ...f(low, "not again, not again…", "is it still shaking, or is it me?", "keep away from the walls…", "my God, the river…", "what's the use?", "I'm so tired of it all."),
   ...f(high, "there's a fine thing, now.", "la, la, la…", "not such a bad day, all told."),
   ...f({ role: "porter" }, "lift with the legs, lift with the legs…"),

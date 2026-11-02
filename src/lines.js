@@ -7,6 +7,8 @@ import pt from "./linedata.pt.js";
 export const VOICES = ["blunt", "devout", "talkative", "complaining"];
 const REMEMBER = 12; // how many of their own lines a person keeps in mind
 const FLOURISH = 0.3; // how often an opening or a close is added to the core
+const WIDE = 0.35; // how often someone says what anybody might, and not what is most their own
+const LONGEST = 90; // a balloon holds this much; past it the close goes, then the opening
 
 // The way a person talks follows their nature: the pious are devout, the sociable go on, the impatient grumble.
 export function voiceFor(t) {
@@ -17,7 +19,8 @@ export function voiceFor(t) {
 }
 
 const store = { en: {}, pt: {} };
-// Adds pieces of speech to the language: { intent: [ { t, voice?, role?, kind?, mood?, from?, to?, part? } ] }.
+// Adds pieces of speech to the language: { intent: [ { t, voice?, role?, kind?, mood?, from?, to?, h?, season?, part? } ] }.
+// h is [from, to] in hours, which may run through midnight; season is a list of months, 0 being January.
 export function addFragments(lang, data) {
   const into = (store[lang] ||= {});
   for (const [intent, list] of Object.entries(data)) (into[intent] ||= []).push(...list);
@@ -28,9 +31,13 @@ addFragments("pt", pt);
 // A mood is low or high, whether kept as a word or as a number from -1 to 1 (the middle is neither).
 const moodOf = (m) => (m === "low" || m === "high" ? m : typeof m === "number" ? (m < -0.3 ? "low" : m > 0.3 ? "high" : null) : null);
 
-// Whether the piece suits the speaker, and how closely: each thing it asks for and gets counts once.
-function fit(f, p, year) {
+const inHours = ([a, b], h) => (a <= b ? h >= a && h < b : h >= a || h < b);
+
+// Whether the piece suits the speaker and the moment, and how closely: each thing it asks of the speaker and gets counts once.
+function fit(f, p, { year, h, month }) {
   if (year != null && ((f.from != null && year < f.from) || (f.to != null && year > f.to))) return -1;
+  if (h != null && f.h && !inHours(f.h, h)) return -1;
+  if (month != null && f.season && !f.season.includes(month)) return -1;
   let n = 0;
   for (const k of ["voice", "role", "kind"]) {
     if (f[k] == null) continue;
@@ -49,13 +56,13 @@ const say = (t, p, vars) => t.replace(/\{([^{}|]*)\|([^{}|]*)\}/g, (_, m, f) => 
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // One thing for this person to say about this, or null when there is nothing for them to say.
-// env: { year, near (was this just said close by?), lang, r (a chance) }.
+// env: { year, h (the hour), month, near (was this just said close by?), lang, r (a chance) }.
 export function line(p, intent, vars = {}, env = {}) {
   const all = store[env.lang || LANG]?.[intent];
   if (!all?.length) return null;
   const r = env.r || Math.random;
   const spoken = (p.spoken ||= []);
-  const suits = all.map((f) => [f, fit(f, p, env.year)]).filter(([, n]) => n >= 0);
+  const suits = all.map((f) => [f, fit(f, p, env)]).filter(([, n]) => n >= 0);
   const cores = suits.filter(([f]) => (f.part || "core") === "core");
   if (!cores.length) return null;
   // an opening or a close is chosen first, so what is checked against the neighbours is the whole sentence
@@ -67,7 +74,11 @@ export function line(p, intent, vars = {}, env = {}) {
     return say(top[Math.floor(r() * top.length)][0].t, p, vars).trim();
   };
   const open = piece("open"), close = piece("close");
-  const whole = (f) => capital([open, say(f.t, p, vars).trim(), close].filter(Boolean).join(" "));
+  const whole = (f) => {
+    const core = say(f.t, p, vars).trim();
+    const join = (...parts) => capital(parts.filter(Boolean).join(" "));
+    return [join(open, core, close), join(open, core)].find((s) => s.length <= LONGEST) ?? join(core);
+  };
   // the closest fit among those not said lately and not just said nearby, else among those not said lately,
   // else the one said longest ago
   const fresh = cores.filter(([f]) => !spoken.includes(f.t));
@@ -76,7 +87,7 @@ export function line(p, intent, vars = {}, env = {}) {
   let core;
   if (pool.length) {
     const best = Math.max(...pool.map(([, n]) => n));
-    const top = pool.filter(([, n]) => n === best);
+    const top = r() < WIDE ? pool : pool.filter(([, n]) => n === best);
     core = top[Math.floor(r() * top.length)][0];
   } else core = cores.reduce((a, b) => (spoken.indexOf(b[0].t) < spoken.indexOf(a[0].t) ? b : a))[0];
   const sentence = whole(core);

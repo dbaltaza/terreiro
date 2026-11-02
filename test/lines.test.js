@@ -111,6 +111,7 @@ const COMMON = ["greet", "weather", "hunger", "fear", "anger", "tired", "work", 
 const LANGS = ["en", "pt"];
 const isCore = (f) => (f.part || "core") === "core";
 const everyFragment = (data) => Object.entries(data).flatMap(([intent, list]) => list.map((f) => [intent, f]));
+// (an hour or a month does not make a fragment anyone's own, so it may still count as plain)
 const plain = (f) => f.voice == null && f.role == null && f.kind == null && f.mood == null && f.from == null && f.to == null;
 const SAMPLE_VARS = { who: "Teresa Lopes", res: "olive oil", stall: "bread stall", work: "a fountain", district: "the Baixa", ship: "São João", place: "the quay" };
 
@@ -162,7 +163,7 @@ test("a line reads as one sentence whichever opening and close it gets", () => {
       else {
         assert.ok(/[.!?…]$/.test(f.t), tag);
         assert.ok(!/^\p{Lu}/u.test(f.t) || proper.test(f.t), tag);
-        assert.ok(f.t.length <= 66, tag);
+        assert.ok(f.t.length <= 70, tag);
       }
     }
 });
@@ -183,6 +184,83 @@ test("nothing of the old days is said in the new", () => {
   const old = /\b(Count|Marquis|King|Majesty|vint[eé]ns?|vint[eé]m|fifty-five|Conde|Marquês|Rei|El-Rei|cinquenta e cinco|vossemecê|pregoeiro|crier|réis|reis)\b/;
   for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) if (old.test(f.t)) assert.ok(f.to != null && f.to <= 1910, `${l} ${intent}: ${f.t}`);
 });
+test("anyone may say what is nobody's in particular: plain fragments are said by someone with a voice", () => {
+  const r = rng(5);
+  for (const l of LANGS) {
+    const plainOnes = new Set(DATA[l].weather.filter((f) => isCore(f) && f.voice == null && f.role == null && f.kind == null && f.mood == null).map((f) => f.t));
+    let said = 0;
+    const seen = new Set();
+    const p = { fem: false, voice: "blunt", role: "resident", kind: "capote", spoken: [] };
+    for (let i = 0; i < 1000; i++) {
+      line(p, "weather", SAMPLE_VARS, { lang: l, r, year: 1770 });
+      const t = p.spoken[p.spoken.length - 1];
+      if (plainOnes.has(t)) said++, seen.add(t);
+    }
+    assert.ok(said > 150, `${l}: ${said} of 1000`);
+    assert.ok(seen.size >= 8, `${l}: only ${seen.size} different`);
+  }
+});
+test("what names an hour or a month is said only then, and anywhere when the moment is not given", () => {
+  addFragments("pt", { "t.time": [{ t: "bom dia", h: [5, 12] }, { t: "boa noite", h: [20, 6] }, { t: "que frio", season: [11, 0, 1] }] });
+  const said = (env) => new Set(Array.from({ length: 40 }, (_, i) => line(who(), "t.time", {}, { lang: "pt", r: rng(i), ...env })));
+  assert.deepEqual([...said({ h: 8, month: 6 })], ["Bom dia"]);
+  assert.deepEqual([...said({ h: 23, month: 6 })], ["Boa noite"]);
+  assert.deepEqual([...said({ h: 3, month: 6 })], ["Boa noite"]);
+  assert.deepEqual([...said({ h: 15, month: 0 })], ["Que frio"]);
+  assert.equal(line(who(), "t.time", {}, { lang: "pt", h: 15, month: 6 }), null);
+  assert.equal(said({}).size, 3);
+  assert.equal(said({ h: 8 }).size, 2); // the month not given, the cold is not ruled out
+  assert.equal(said({ month: 6 }).size, 2); // nor the hour
+});
+test("in the fragments, whatever names an hour or a season carries its bound", () => {
+  const NAMES = {
+    en: /\b(mornings?|noon|afternoons?|evenings?|nights?|tonight|midnight|dawn|supper|summers?|winters?|Michaelmas|June)\b/i,
+    pt: /\b(manhãs?|meio-dia|à tarde|tardes|noites?|noitinha|meia-noite|amanhecer|nascer do sol|ceia|cearam|verões|verão|invernos?|São Miguel|junho)\b/i,
+  };
+  for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) if (NAMES[l].test(f.t)) assert.ok(f.h || f.season, `${l} ${intent}: ${f.t}`);
+  for (const l of LANGS)
+    for (const [intent, f] of everyFragment(DATA[l])) {
+      if (f.h) assert.ok(f.h.length === 2 && f.h.every((x) => x >= 0 && x <= 24), `${l} ${intent}: ${f.t}`);
+      if (f.season) assert.ok(f.season.length && f.season.every((m) => Number.isInteger(m) && m >= 0 && m <= 11), `${l} ${intent}: ${f.t}`);
+    }
+});
+test("the morning is not spoken of at night, nor the cold in August", () => {
+  const r = rng(9);
+  for (const l of LANGS) {
+    const bounded = everyFragment(DATA[l]).filter(([, f]) => isCore(f) && (f.h || f.season));
+    const late = new Set(bounded.filter(([, f]) => f.h?.[1] === 12).map(([, f]) => f.t));
+    const cold = new Set(bounded.filter(([, f]) => f.season?.includes(0) && !f.season.includes(7)).map(([, f]) => f.t));
+    assert.ok(late.size >= 2 && cold.size >= 2, l);
+    for (const voice of VOICES)
+      for (const kind of ["soldier", "fisherman", "capote", "maid"]) {
+        const p = { fem: false, voice, kind, role: kind === "soldier" ? "guard" : "resident", spoken: [] };
+        for (let i = 0; i < 300; i++) {
+          line(p, "weather", SAMPLE_VARS, { lang: l, r, year: 1980, h: 21, month: 7 });
+          const t = p.spoken[p.spoken.length - 1];
+          assert.ok(!late.has(t) && !cold.has(t), `${l}: ${t}`);
+        }
+      }
+  }
+});
+test("no fragment says it is raining now, for it never does on screen", () => {
+  const RAINING = { en: /\b(raining|it rains|pouring|downpour|soaked|drenched|wet through|wet rails)\b/i, pt: /(a chover|está chovendo|chuvada|encharcad|molhad|aguaceiro)/i };
+  for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) assert.ok(!RAINING[l].test(f.t), `${l} ${intent}: ${f.t}`);
+});
+test("a line too long for the balloon loses its close, then its opening", () => {
+  const core = "x".repeat(60);
+  const parts = (open, close) => [{ t: open, part: "open" }, { t: core }, { t: close, part: "close" }];
+  addFragments("pt", {
+    "t.fits": parts("a".repeat(13) + ",", "B".repeat(13) + "."),
+    "t.noclose": parts("a".repeat(13) + ",", "B".repeat(20) + "."),
+    "t.noopen": parts("a".repeat(35) + ",", "B".repeat(20) + "."),
+    "t.long": [{ t: "ai,", part: "open" }, { t: "y".repeat(95) }, { t: "Pois.", part: "close" }],
+  });
+  const all = { lang: "pt", r: () => 0 };
+  assert.equal(line(who(), "t.fits", {}, all).length, 90);
+  assert.equal(line(who(), "t.noclose", {}, all), "A".padEnd(13, "a") + ", " + core);
+  assert.equal(line(who(), "t.noopen", {}, all), "X".padEnd(60, "x"));
+  assert.equal(line(who(), "t.long", {}, all), "Y".padEnd(95, "y"));
+});
 test("nothing is left unfilled in 5000 random lines", () => {
   const r = rng(7);
   const intents = Object.keys(INTENT_VARS);
@@ -195,12 +273,27 @@ test("nothing is left unfilled in 5000 random lines", () => {
       for (let i = 0; i < 2500; i++) {
         const intent = pick(intents);
         const year = 1765 + Math.floor(r() * 250);
-        const s = line(pick(people), intent, SAMPLE_VARS, { lang: l, r, year });
+        const s = line(pick(people), intent, SAMPLE_VARS, { lang: l, r, year, h: r() * 24, month: Math.floor(r() * 12) });
         assert.ok(s, `${l} ${intent} ${year}: nothing to say`);
         assert.ok(!/[{}|]|undefined|null| {2}/.test(s), `${l} ${intent}: ${s}`);
-        assert.ok(s.length <= 105, `${l} ${intent}: ${s}`);
       }
     }
+});
+test("in 5000 random lines nothing passes 90 characters, unless the core itself does", () => {
+  const r = rng(13);
+  const LONG_VARS = { en: { who: "Dom Sebastião Carvalho", res: "roof tiles", work: "the triumphal arch on the Rua Augusta", place: "the shipyard" }, pt: { who: "Dom Sebastião Carvalho", res: "madeira", work: "o arco triunfal da Rua Augusta", place: "a Ribeira das Naus" } };
+  const pick = (a) => a[Math.floor(r() * a.length)];
+  const intents = Object.keys(INTENT_VARS);
+  for (const l of LANGS) {
+    const fill = (t) => t.replace(/\{[^{}|]*\|([^{}|]*)\}/g, "$1").replace(/\{(\w+)\}/g, (_, k) => LONG_VARS[l][k]);
+    const cores = new Set(everyFragment(DATA[l]).filter(([, f]) => isCore(f)).map(([, f]) => fill(f.t).toLowerCase()));
+    const fm = () => ({ fem: true, voice: pick(VOICES), role: pick(["porter", "builder", "guard", "resident"]), kind: pick(["lady", "maid", "varina", "capote"]), mood: pick([-0.7, 0, 0.7]), spoken: [] });
+    for (let i = 0; i < 2500; i++) {
+      const s = line(fm(), pick(intents), LONG_VARS[l], { lang: l, r: () => (r() < 0.7 ? 0 : r()), year: 1765 + Math.floor(r() * 250) });
+      assert.ok(s.length <= 90 || cores.has(s.toLowerCase()), `${l}: ${s.length}: ${s}`);
+    }
+    for (const [intent, f] of everyFragment(DATA[l])) if (isCore(f)) assert.ok(f.t.length <= 70, `${l} ${intent}: ${f.t}`);
+  }
 });
 test("urgent cries are not in these files", () => {
   const CRIES = {
