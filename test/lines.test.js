@@ -1,9 +1,12 @@
 import "./seed.js";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { rng } from "../src/iso.js";
 import { nameFor, femOf } from "../src/text.js";
 import { line, addFragments, VOICES } from "../src/lines.js";
+import en from "../src/linedata.en.js";
+import ptData from "../src/linedata.pt.js";
 
 const pt = { lang: "pt", r: () => 0.99 }; // (a high roll: no opening or close unless a test asks for one)
 const who = (o = {}) => ({ fem: false, spoken: [], ...o });
@@ -92,4 +95,125 @@ test("a numeric mood runs from -1 to 1, the middle being neither low nor high", 
 test("what is checked against the neighbours is the whole sentence said", () => {
   addFragments("pt", { "t.whole": [{ t: "ai, ", part: "open" }, { t: "um" }, { t: "dois" }] });
   for (let i = 0; i < 10; i++) assert.equal(line(who(), "t.whole", {}, { lang: "pt", r: () => 0, near: (s) => s === "Ai, um" }), "Ai, dois");
+});
+
+// The fragments themselves: what the city says, in both languages.
+const DATA = { en, pt: ptData };
+// What each intent is given by whoever asks for a line. Everything else in a line is the speaker's own.
+const INTENT_VARS = {
+  greet: [], weather: [], hunger: [], fear: [], anger: [], tired: [], work: [], proud: [], dear: ["res"], edict: [], governor: [], workView: ["work"],
+  agree: [], disagree: [], doubt: [], console: [], mock: [], deflect: [], cutShort: [], part: [], apology: [], forgive: [],
+  scarBad: ["who"], scarGood: ["who"],
+  "aim.peace": ["who"], "aim.score": ["who"], "aim.job": [], "aim.friend": [], "aim.work": ["work"], "aim.house": [], "aim.fear": [], "aim.leave": [],
+  aimMet: [], aimFailed: [], mutter: [], invite: ["place"], inviteYes: [], inviteNo: [], habit: ["place"],
+};
+const COMMON = ["greet", "weather", "hunger", "fear", "anger", "tired", "work", "agree", "disagree", "doubt", "console", "deflect", "cutShort", "part", "mutter"];
+const LANGS = ["en", "pt"];
+const isCore = (f) => (f.part || "core") === "core";
+const everyFragment = (data) => Object.entries(data).flatMap(([intent, list]) => list.map((f) => [intent, f]));
+const plain = (f) => f.voice == null && f.role == null && f.kind == null && f.mood == null && f.from == null && f.to == null;
+const SAMPLE_VARS = { who: "Teresa Lopes", res: "olive oil", stall: "bread stall", work: "a fountain", district: "the Baixa", ship: "São João", place: "the quay" };
+
+test("English and Portuguese have the same intents", () => {
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(ptData).sort());
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(INTENT_VARS).sort());
+});
+test("each language has at least 800 fragments", () => {
+  for (const l of LANGS) assert.ok(new Set(everyFragment(DATA[l]).filter(([, f]) => isCore(f)).map(([, f]) => f.t)).size >= 800, l);
+});
+test("every intent has enough to say before any voice, trade or era is counted", () => {
+  for (const l of LANGS)
+    for (const [intent, list] of Object.entries(DATA[l])) {
+      const need = COMMON.includes(intent) ? 15 : 8;
+      assert.ok(list.filter((f) => isCore(f) && plain(f)).length >= need, `${l} ${intent}`);
+    }
+});
+test("every voice has its own words for every intent, and each trade has talk", () => {
+  const trades = { role: ["porter", "builder", "guard", "shipwright"], kind: ["friar", "sailor", "galego", "fisherman", "elder", "beggar", "nun", "maid", "gentleman", "lady"] };
+  for (const l of LANGS) {
+    for (const [intent, list] of Object.entries(DATA[l])) for (const v of VOICES) assert.ok(list.some((f) => isCore(f) && f.voice === v), `${l} ${intent} ${v}`);
+    for (const [k, names] of Object.entries(trades)) for (const n of names) assert.ok(everyFragment(DATA[l]).filter(([, f]) => isCore(f) && f[k] === n).length >= 8, `${l} ${n}`);
+  }
+});
+test("governor, work and weather have words of their own after 1850, 1910 and 1960", () => {
+  for (const l of LANGS)
+    for (const intent of ["governor", "work", "weather"])
+      for (const from of [1850, 1910, 1960]) assert.ok(DATA[l][intent].some((f) => isCore(f) && f.from >= from && f.from < from + 50), `${l} ${intent} ${from}`);
+});
+test("every fragment's variables are ones its intent is given", () => {
+  for (const l of LANGS)
+    for (const [intent, f] of everyFragment(DATA[l]))
+      for (const [, k] of f.t.matchAll(/\{(\w+)\}/g)) assert.ok(INTENT_VARS[intent].includes(k), `${l} ${intent}: ${f.t}`);
+});
+test("gender marks are well formed, and only in Portuguese", () => {
+  for (const [, f] of everyFragment(en)) assert.ok(!f.t.includes("|"), f.t);
+  for (const [, f] of everyFragment(ptData)) {
+    const left = f.t.replace(/\{[^{}|]*\|[^{}|]*\}/g, "").replace(/\{\w+\}/g, "");
+    assert.ok(!/[{}|]/.test(left), f.t);
+  }
+});
+test("a line reads as one sentence whichever opening and close it gets", () => {
+  const proper = /^(I\b|I'|God|Lord|Our\b|Heaven|Christ|Saint|Holy|Hail|Pater|Galicia|Lisbon|Brazil|Tagus|Deus|Nossa\b|Nosso\b|Senhor|Santa|Santo|São|Virgem|Cristo|Jesus|Avé|Pai\b|Galiza|Lisboa|Brasil|Tejo|Alfama|Terreiro|Baixa)/;
+  for (const l of LANGS)
+    for (const [intent, f] of everyFragment(DATA[l])) {
+      const tag = `${l} ${intent}: ${f.t}`;
+      if (f.part === "open") assert.ok(/[,:—]$/.test(f.t), tag);
+      else if (f.part === "close") assert.ok(/^\p{Lu}.*[.!?…]$/u.test(f.t), tag);
+      else {
+        assert.ok(/[.!?…]$/.test(f.t), tag);
+        assert.ok(!/^\p{Lu}/u.test(f.t) || proper.test(f.t), tag);
+        assert.ok(f.t.length <= 66, tag);
+      }
+    }
+});
+test("no preposition stands before a place or a work in Portuguese, since nothing folds it into the article", () => {
+  for (const [intent, f] of everyFragment(ptData)) assert.ok(!/\b(em|de|por|a|ao|do|da|no|na|pelo|pela|num|numa|dos|das|até) \{(place|work|district)\}/.test(f.t), `${intent}: ${f.t}`);
+});
+test("nobody repeats a fragment within an intent", () => {
+  for (const l of LANGS)
+    for (const [intent, list] of Object.entries(DATA[l])) {
+      const seen = new Set();
+      for (const f of list) {
+        assert.ok(!seen.has(f.t), `${l} ${intent}: ${f.t}`);
+        seen.add(f.t);
+      }
+    }
+});
+test("nothing of the old days is said in the new", () => {
+  const old = /\b(Count|Marquis|King|Majesty|vint[eé]ns?|vint[eé]m|fifty-five|Conde|Marquês|Rei|El-Rei|cinquenta e cinco|vossemecê|pregoeiro|crier|réis|reis)\b/;
+  for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) if (old.test(f.t)) assert.ok(f.to != null && f.to <= 1910, `${l} ${intent}: ${f.t}`);
+});
+test("nothing is left unfilled in 5000 random lines", () => {
+  const r = rng(7);
+  const intents = Object.keys(INTENT_VARS);
+  const pick = (a) => a[Math.floor(r() * a.length)];
+  const roles = ["porter", "builder", "guard", "shipwright", "friar", "resident", "merchant", "seller", "varina"];
+  const kinds = ["galego", "sailor", "fisherman", "labourer", "varina", "soldier", "friar", "nun", "gentleman", "lady", "capote", "maid", "elder", "beggar"];
+  for (const l of LANGS)
+    for (const fem of [false, true]) {
+      const people = Array.from({ length: 60 }, () => ({ fem, voice: pick(VOICES), role: pick(roles), kind: pick(kinds), mood: pick([-0.7, 0, 0.7]), spoken: [] }));
+      for (let i = 0; i < 2500; i++) {
+        const intent = pick(intents);
+        const year = 1765 + Math.floor(r() * 250);
+        const s = line(pick(people), intent, SAMPLE_VARS, { lang: l, r, year });
+        assert.ok(s, `${l} ${intent} ${year}: nothing to say`);
+        assert.ok(!/[{}|]|undefined|null| {2}/.test(s), `${l} ${intent}: ${s}`);
+        assert.ok(s.length <= 105, `${l} ${intent}: ${s}`);
+      }
+    }
+});
+test("urgent cries are not in these files", () => {
+  const CRIES = {
+    en: { fire: "Fire in {district}!", thief: "Watch {who}, a thief!", robbed: "Thief! Stop him!", halt: "Halt, in the King's name!", buckets: "Water! Bring buckets!", run: "Away from the river!", run2: "Get off the quay, all of you!", run3: "Up the Rua Augusta, quick!", run4: "Leave it! Leave it and run!", wave: "Run, the water's coming!", repent: "Repent! God's wrath is not spent!", crier: "Hear ye! An edict of His Majesty!" },
+    pt: { fire: "Fogo em {district}!", thief: "Cuidado com {who}, que rouba!", robbed: "Ladrão! Agarra que é ladrão!", halt: "Alto, em nome d'El-Rei!", buckets: "Água! Tragam baldes!", run: "Fujam do rio!", run2: "Saiam do cais, todos!", run3: "Pela Rua Augusta acima, depressa!", run4: "Larga isso! Larga e foge!", wave: "Corram, que vem aí a água!", repent: "Arrependei-vos! A ira de Deus não acabou!", crier: "Ouvi, ouvi! Edital de Sua Majestade!" },
+  };
+  const text = readFileSync(new URL("../src/text.js", import.meta.url), "utf8");
+  for (const l of LANGS) {
+    const said = new Set(everyFragment(DATA[l]).map(([, f]) => f.t.toLowerCase()));
+    for (const [key, cry] of Object.entries(CRIES[l])) {
+      assert.ok(!(key in DATA[l]), key);
+      assert.ok(!said.has(cry.toLowerCase()), cry);
+      assert.ok(text.includes(`${key}: ${JSON.stringify(cry)},`), cry);
+    }
+  }
 });

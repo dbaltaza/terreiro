@@ -1,6 +1,8 @@
 // What people say: small pieces of speech, chosen by who is speaking, and put together so that nobody
 // repeats themselves and nobody talks like the neighbour.
 import { LANG } from "./text.js";
+import en from "./linedata.en.js";
+import pt from "./linedata.pt.js";
 
 export const VOICES = ["blunt", "devout", "talkative", "complaining"];
 const REMEMBER = 12; // how many of their own lines a person keeps in mind
@@ -20,6 +22,8 @@ export function addFragments(lang, data) {
   const into = (store[lang] ||= {});
   for (const [intent, list] of Object.entries(data)) (into[intent] ||= []).push(...list);
 }
+addFragments("en", en);
+addFragments("pt", pt);
 
 // A mood is low or high, whether kept as a word or as a number from -1 to 1 (the middle is neither).
 const moodOf = (m) => (m === "low" || m === "high" ? m : typeof m === "number" ? (m < -0.3 ? "low" : m > 0.3 ? "high" : null) : null);
