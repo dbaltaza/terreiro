@@ -15,7 +15,8 @@ import { T, workName, res as resName, stallName, districtName, nameFor, gist, hu
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
 import { shops, nearestShop, marketDoor, marketShop, isOpen, shut, initShops } from "./shops.js";
 import { buildings, buildingLots } from "./world.js";
-import { clock, hour, isNight, DAY, year, anim } from "./time.js";
+import { clock, hour, month, isNight, DAY, year, anim } from "./time.js";
+import { heat, inShadeAt, shadeNear } from "./shade.js";
 import { quench, endPreacher } from "./events.js";
 import { seeded } from "./run.js";
 
@@ -622,6 +623,32 @@ function goHome(p, hungry) {
   return true;
 }
 
+// Into the shade, and there until the sun comes round to them or the day cools.
+const canStand = (x, y) => {
+  const c = cellAt(x, y);
+  return free(c) && reachable(c);
+};
+function seekShade(p) {
+  const sit = (p) => {
+    if (r() < 0.45) say(p, p.kind === "elder" ? "shadeOld" : "shade");
+    stay(p, 10 + r() * 12, "shade", {}, {
+      kind: "idle",
+      tick: (p) => {
+        if (inShadeAt(p.x, p.y)) return true;
+        if (r() < 0.5) say(p, "shadeGone"); // it has moved off them
+        return false;
+      },
+    });
+  };
+  if (inShadeAt(p.x, p.y)) return sit(p);
+  const spot = shadeNear(p.x, p.y, 16, canStand);
+  if (!spot) {
+    p.noShadeT = clock.t + 30; // not a scrap of it about: no use going on looking
+    if (r() < 0.5) say(p, "noShade");
+    return stroll(p);
+  }
+  go(p, spot[0], spot[1], "seekShade", {}, sit, { loose: true, near: 2 });
+}
 function stroll(p) {
   const spots = shownOf(STROLL, [STATUE]);
   const near = spots.filter(([x, y]) => Math.hypot(x - p.x, y - p.y) < 30);
@@ -932,9 +959,10 @@ function workAt(p, s) {
 
 function cryFish(p) {
   {
-    // cry the fish from one corner of the square to the next
+    // cry the fish from one corner of the square to the next; in the heat, from where there is some shade
     const spots = shownOf(STROLL.filter(([x, y]) => x > 55 && x < 125 && y < 50), [STATUE]);
-    const [x, y] = pick(spots);
+    const cool = heat() > 0.5 ? spots.filter(([x, y]) => inShadeAt(x, y)) : [];
+    const [x, y] = pick(cool.length ? cool : spots);
     return go(p, x + (r() - 0.5) * 3, y + (r() - 0.5) * 3, "varinaSell", {}, (p) =>
       stay(p, 9, "varinaSell", {}, {
         icon: E.iconOf("fish"),
@@ -1064,6 +1092,15 @@ function seller(p) {
       return stay(p, 3, "eatStall", { res: resName(g) }, { icon: E.iconOf(g), kind: "stall", face: [s.x, s.y - 3] });
     }
     if (buyFood(p)) return;
+  }
+  // the worst of the heat, nobody waiting, and the stall out in the sun: they step into the shade for a while
+  if (heat() > 0.7 && !(p.shadeNext > clock.t) && !inShadeAt(...behind(s)) && !people.some((q) => q.act?.kind === "queue" && dist(q, s) < 5)) {
+    p.shadeNext = clock.t + 45;
+    const spot = shadeNear(...behind(s), 10, canStand);
+    if (spot) {
+      say(p, "sellerShade");
+      return go(p, spot[0], spot[1], "sellerShade", { stall: stallName(s) }, (p) => stay(p, 10 + r() * 6, "sellerShade", { stall: stallName(s) }, { kind: "idle", face: [s.x, s.y], tick: (p) => !people.some((q) => q.act?.kind === "queue" && dist(q, s) < 5) }), { loose: true, near: 2 });
+    }
   }
   if (Math.hypot(p.x - behind(s)[0], p.y - behind(s)[1]) > 0.8) return go(p, ...behind(s), "stroll", { place: stallName(s) }, () => {}, { near: 2 });
   stay(p, 5, null, null, {
@@ -1466,7 +1503,7 @@ function said(p, key, seen, heard, vars = {}) {
 const fearSince = (p) => (p.fearWhy && !(p.fearWhy.k === "rumour" && p.know.rumour) ? T("mind.fearOf." + p.fearWhy.k, { who: p.fearWhy.who, ago: ago(p.fearWhy.t) }) : "");
 const afraid = (p) => T("mind.afraid", { n: pct(fearOf(p)) }) + fearSince(p);
 const prideIn = (p) => (p.proud > 0.15 && p.proudWhy ? T("mind.prideOf." + p.proudWhy.k, { what: p.proudWhy.what }) : null);
-const IDLE_GOALS = new Set(["stroll", "company", "curious", "shop", "sights", "pray", "fear"]); // plans held loosely
+const IDLE_GOALS = new Set(["stroll", "company", "curious", "shop", "sights", "pray", "fear", "shade"]); // plans held loosely
 const urge = (h) => Math.max(0, (h - 0.3) / 0.7) ** 1.4 * 1.2; // how much hunger presses
 const pct = (v) => Math.round(Math.min(1, v) * 100);
 
@@ -1690,6 +1727,14 @@ function weigh(p) {
       const q = around(p, 12).find((q) => q !== p && !q.inside && foodCarried(q) && q.role !== "guard");
       if (q) add("steal", (p.hunger - 0.65) * 2 * (1 - t.piety) * (1.3 - t.patience) * (city.projects?.poorhouse ? 0.4 : 1), T("goal.steal", { what: foodCarried(q), who: q.name }), [T("mind.hungry", { n: pct(p.hunger) }), T("mind.noFoodAnywhere"), T("mind.carrying", { who: q.name, what: foodCarried(q) })], (p) => steal(p, q));
     }
+  }
+  // the heat of the day: whoever is out in it with nothing pressing looks for the shade, the old first; those
+  // already in it are in no hurry to leave
+  const hot = heat(h, month());
+  if (hot > 0.3 && !["guard", "seller", "crier", "marques", "preacher"].includes(p.role) && !(p.noShadeT > clock.t)) {
+    const old = p.kind === "elder" || p.kind === "beggar",
+      here = inShadeAt(p.x, p.y);
+    add("shade", hot * (0.34 + 0.3 * (1 - p.energy) + (old ? 0.28 : 0)) * (here ? 0.85 : 1), T(here ? "goal.stayShade" : "goal.shade"), [T("mind.hot"), old && T("mind.oldBones"), here && T("mind.shadeHere")], (p) => seekShade(p));
   }
   // and there is always a turn about the square
   add("stroll", 0.1 + 0.08 * t.curiosity, T("goal.stroll"), [T("mind.nothing")], (p) => stroll(p));
@@ -2950,7 +2995,7 @@ export function personAt(mx, my) {
 // (the longer the chain, the better), or is caught up in what is happening; not the same few again.
 const CAUGHT_UP = new Set(["fetchWater", "throwWater", "fireGuard", "fleeFire", "chase", "snatch", "runAway", "robbed", "flee", "helpFriend", "ledToChurch", "toFriars", "hurt", "vote", "persuade", "listenPreacher", "silence", "guardFight", "angry", "askFriend", "complain", "petition", "arrested"]);
 const pickedLately = [];
-const OPEN_GROUND = new Set([M.SQUARE, M.QUAY, M.YARD, M.SLIP, M.PIER, M.STEPS, M.BEACH, M.GRASS]);
+const OPEN_GROUND = new Set([M.SQUARE, M.QUAY, M.YARD, M.SLIP, M.PIER, M.STEPS, M.BEACH, M.GRASS, M.GRAVEL]);
 export function interesting() {
   let best = null,
     bs = 0,

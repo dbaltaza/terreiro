@@ -29,7 +29,9 @@ const POTS = ["#c4553f", "#5f8a3e", "#d8b25a"].map(hex);
 const SHUTTERS = ["#3f6b4a", "#6e4a33"].map(hex); // (green on one floor, brown on the next)
 const LAUNDRY = ["#efe9da", "#9ab8d0", "#c4553f", "#efe9da"].map(hex);
 
-const LIGHT = { S: 1.06, E: 0.75, rS: 1.08, rE: 0.8, rW: 0.96, rN: 0.68, flat: 1 };
+// The light each surface is drawn in, with the sun full on it: what the sun does at each hour is laid over the
+// sprites as they are drawn (shadeOver in ground.js), for the sun moves and they do not.
+const LIGHT = { S: 1.06, E: 0.98, rS: 1.08, rE: 1, rW: 0.96, rN: 0.82, flat: 1 };
 
 // Finished houses side by side share one roof, as in the Baixa: the ridge runs on along the street from
 // house to house, and only the party walls (firewalls, drawn in addFeatures) rise through it. Each lot's
@@ -1349,6 +1351,9 @@ function renderPart(g, rect) {
   const rgb = new Float32Array(w * h * 3);
   const sid = new Int32Array(w * h); // surface id, 0 = empty
   const pane = new Uint8Array(w * h); // window glass on a finished house, for the lights at night
+  const zs = new Float32Array(w * h).fill(-1), // the height of what is seen at each pixel, and which way it faces
+    kinds = new Uint8Array(w * h),
+    unders = new Uint8Array(w * h).fill(255); // how far below its eaves a wall's pixel is
   const step = c.lots.some((l) => l.state !== "done") ? 0.5 : 1;
 
   for (let j = 0; j < h; j++) {
@@ -1451,6 +1456,9 @@ function renderPart(g, rect) {
         code = { rS: 3, rE: 4, rW: 5, rN: 6, flat: 7 }[plane];
       }
       const n = j * w + i;
+      zs[n] = z;
+      kinds[n] = t ? (face === "S" ? 1 : face === "E" ? 2 : 7) : code;
+      if (!t && code <= 2 && l.state === "done" && l.style !== "castle" && l.style !== "arch") unders[n] = Math.min(254, Math.max(0, l.eave - z));
       rgb[n * 3] = col[0];
       rgb[n * 3 + 1] = col[1];
       rgb[n * 3 + 2] = col[2];
@@ -1501,7 +1509,7 @@ function renderPart(g, rect) {
       const n = j * w + i;
       if (pane[n] && !pane[n - 1] && !pane[n - w] && sid[n] > 0) windows.push(sx0 + i, sy0 + j);
     }
-  return { canvas, sx: sx0, sy: sy0, rect, windows };
+  return { canvas, sx: sx0, sy: sy0, rect, windows, zs, kinds, unders };
 }
 
 // The iron cross on the top of each church tower (too fine for the height field: drawn over the sprite).
@@ -1535,11 +1543,25 @@ export function heightGrid(c, w, r) {
   const nx = Math.ceil((x1 - w.x0) * r) - i0,
     ny = Math.ceil((y1 - w.y0) * r) - j0;
   const data = new Float32Array(nx * ny);
-  for (let j = 0; j < ny; j++)
+  const g = c.g;
+  for (let j = 0; j < ny; j++) {
+    const y = w.y0 + (j0 + j + 0.5) / r,
+      gj = Math.floor((y - g.by0) * G);
+    if (gj < 0 || gj >= g.ny) continue;
     for (let i = 0; i < nx; i++) {
-      if (probe(c.g, w.x0 + (i0 + i + 0.5) / r, w.y0 + (j0 + j + 0.5) / r) < 0) continue;
-      const l = c.lots[pK]; // walls and roof only: dormers and chimneys would fray the shadow edge
-      data[j * nx + i] = l.style === "arch" ? AR.cornice : l.state === "done" ? l.eave + Math.min(l.slope * Math.max(pD, 0), l.cap) : l.state === "cage" ? l.eave : 0;
+      const x = w.x0 + (i0 + i + 0.5) / r,
+        gi = Math.floor((x - g.bx0) * G);
+      if (gi < 0 || gi >= g.nx) continue;
+      const n = gj * g.nx + gi,
+        k = g.id[n];
+      if (k < 0) continue;
+      const l = c.lots[k]; // walls and roof, and all that stands on it: chimneys, dormers, firewalls, spires
+      if (l.style === "arch") data[j * nx + i] = AR.cornice;
+      else if (g.extT[n]) {
+        probe(g, x, y); // (only what stands on the roof needs working out exactly)
+        data[j * nx + i] = pT ? pH : l.state === "done" ? l.eave + Math.min(l.slope * Math.max(pD, 0), l.cap) : l.state === "cage" ? l.eave : 0;
+      } else data[j * nx + i] = l.state === "done" ? l.eave + Math.min(l.slope * Math.max(g.d[n], 0), l.cap) : l.state === "cage" ? l.eave : 0;
     }
+  }
   return { i0, j0, nx, ny, data };
 }

@@ -2,7 +2,7 @@
 // the evening, and the blue of the night.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { skyTint } from "../src/time.js";
+import { skyTint, sunAt } from "../src/time.js";
 
 const white = [255, 255, 255];
 
@@ -45,4 +45,51 @@ test("a city with electric light is never quite dark: less of the tint", () => {
     lit = skyTint(1, 0.82);
   for (let i = 0; i < 3; i++) assert.ok(lit[i] > full[i] && lit[i] <= 255);
   assert.deepEqual(skyTint(12, 0.82), white);
+});
+
+// The sun through the day: where it stands (dx, dy point towards it), how long the shadows it throws are
+// (rise: pixels of height for each tile of shadow, so a low sun has a small rise), and how strongly.
+test("the sun rises in the east, stands south at noon and sets in the west", () => {
+  const morning = sunAt(7),
+    noon = sunAt(12),
+    evening = sunAt(17);
+  assert.ok(morning.dx > 0.8, `morning dx ${morning.dx}`);
+  assert.ok(Math.abs(noon.dx) < 1e-9 && noon.dy < -0.99, `noon ${noon.dx},${noon.dy}`);
+  assert.ok(evening.dx < -0.8, `evening dx ${evening.dx}`);
+  assert.ok(morning.dy < 0 && evening.dy < 0, "always on the south side of the sky");
+});
+
+test("at three in the afternoon the sun is where the city's shadows were first drawn", () => {
+  const s = sunAt(15);
+  assert.ok(Math.abs(s.dx + 0.7071) < 0.001 && Math.abs(s.dy + 0.7071) < 0.001);
+  assert.ok(Math.abs(s.rise - 16) < 0.1, `rise ${s.rise}`);
+  assert.equal(s.strength, 1);
+});
+
+test("shadows are shortest at noon and long at either end of the day", () => {
+  assert.ok(sunAt(12).rise > sunAt(9).rise && sunAt(9).rise > sunAt(7).rise);
+  assert.ok(Math.abs(sunAt(8).rise - sunAt(16).rise) < 1e-9, "morning and evening alike");
+  assert.ok(sunAt(6.2).rise >= 4, "even at sunrise a shadow has an end");
+});
+
+test("the shadows come and go with the light, and there are none at night", () => {
+  assert.equal(sunAt(12).strength, 1);
+  assert.equal(sunAt(1).strength, 0);
+  assert.equal(sunAt(23).strength, 0);
+  const dawn = sunAt(6.6).strength,
+    dusk = sunAt(18.6).strength;
+  assert.ok(dawn > 0 && dawn < 1, `dawn ${dawn}`);
+  assert.ok(dusk > 0 && dusk < 1, `dusk ${dusk}`);
+  assert.ok(sunAt(7).strength > sunAt(6.5).strength, "growing in the morning");
+  assert.ok(sunAt(18.2).strength > sunAt(19).strength, "fading in the evening");
+});
+
+test("the shade takes its colour from the hour: cool by day, warm at dawn, violet at dusk", () => {
+  const [r, g, b] = sunAt(12).tint;
+  assert.ok(b > r && b > g, `noon ${sunAt(12).tint}`);
+  const dawn = sunAt(7).tint;
+  assert.ok(dawn[0] > dawn[2], `dawn ${dawn}`);
+  const dusk = sunAt(19).tint;
+  assert.ok(dusk[2] > dusk[1] && dusk[0] > dusk[1], `dusk ${dusk}`);
+  for (const h of [6, 9, 12, 15, 18, 19.3]) for (const v of sunAt(h).tint) assert.ok(v > 100 && v < 255, `${h}: ${v}`);
 });

@@ -21,6 +21,7 @@ export const M = {
   PIER: 10,
   STEPS: 11,
   VOID: 12, // (none on this map)
+  GRAVEL: 13, // the walks of a garden
 };
 export const WATER_Z = -8;
 

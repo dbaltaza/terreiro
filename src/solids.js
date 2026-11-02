@@ -104,7 +104,10 @@ export function renderSolid([x0, ya, x1, yb], zmax, at, o = {}) {
       if (c) img.data.set([c[0], c[1], c[2], 255], n * 4);
     }
   ctx.putImageData(img, 0, 0);
-  return { canvas, sx: sx0, sy: sy0, w, h, rect: [x0, ya, x1, yb] };
+  const out = { canvas, sx: sx0, sy: sy0, w, h, rect: [x0, ya, x1, yb] };
+  // (`o.receives`: it takes the shadows of the buildings on itself: the height of what is seen at each pixel)
+  if (o.receives) out.zs = Float32Array.from(pos, (p) => (p ? p[2] : -1));
+  return out;
 }
 
 // A ship on the stocks of the Ribeira das Naus, her bow towards the river (t = 0) and her stern towards the
@@ -299,6 +302,79 @@ export function renderFountain(cx, cy) {
     if (ax < 0.11 && ay < 0.11) return z <= 16 ? (z > 15 ? STONE : x > cx ? STONE_D : STONE) : null; // column
     if (ax < 0.17 && ay < 0.17 && z > 16 && z <= 18) return STONE; // its cap
     if (ax < 0.04 && cy - y > 0.1 && cy - y < 0.24 && z > 3.5 && z < 12) return JET; // water falling from the spout
+    return null;
+  });
+}
+
+// A parterre of a formal garden, drawn at the origin and placed anywhere: a box hedge round it, a band of flowers
+// inside that, the lawn in mown stripes, low hedges crossing it, clipped cones at the corners and a clipped
+// ball on a stem in the middle. (`kind`: which flowers.) Kept for each size, for they are all alike.
+const HEDGE = [hex("#3f5f2e"), hex("#54793a")];
+const LAWN = [hex("#6f8f45"), hex("#7c9c4e")];
+const BLOOMS = [
+  ["#c4453f", "#e8b84a", "#f0e9d8"],
+  ["#8a5fb0", "#e8e0c8", "#d97c9a"],
+  ["#d8703f", "#e8c95a", "#c4453f"],
+  ["#4f6fb0", "#f0e9d8", "#e8b84a"],
+].map((a) => a.map(hex));
+const parterres = new Map();
+export function renderParterre(w, h, kind = 0) {
+  const key = `${w},${h},${kind}`;
+  if (parterres.has(key)) return parterres.get(key);
+  const cx = w / 2,
+    cy = h / 2,
+    corners = [[0.32, 0.32], [w - 0.32, 0.32], [0.32, h - 0.32], [w - 0.32, h - 0.32]],
+    blooms = BLOOMS[kind % BLOOMS.length];
+  const art = renderSolid([0, 0, w, h], 22, (x, y, z) => {
+    if (x < 0 || x > w || y < 0 || y > h) return null;
+    const e = Math.min(x, w - x, y, h - y);
+    // the ball on its stem, and the cones
+    const rc = Math.hypot(x - cx, y - cy);
+    if (rc < 0.05 && z <= 10) return [...BARK, 5];
+    if (Math.hypot(rc, (z - 13) / 16) < 0.42) return [...HEDGE[hash(Math.floor(x * 12), Math.floor(y * 12), Math.floor(z / 2)) < 0.4 ? 1 : 0], 6];
+    for (const [a, b] of corners) {
+      const r = Math.hypot(x - a, y - b);
+      if (r < 0.2 * (1 - z / 13) + 0.02 && z <= 13) return [...HEDGE[z > 9 ? 1 : 0], 7];
+    }
+    // the hedge round it
+    if (e < 0.2 && z <= 5) return [...HEDGE[z > 4.2 ? 1 : hash(Math.floor((x + y) * 8), Math.floor(z / 2), 80) < 0.3 ? 1 : 0], 1];
+    // the low hedges crossing the lawn, corner to corner
+    if (e > 0.5 && Math.abs(Math.abs(x - cx) - Math.abs(y - cy)) < 0.07 && z <= 2.2) return [...HEDGE[z > 1.6 ? 1 : 0], 2];
+    // the flowers
+    if (e >= 0.26 && e < 0.5 && z <= 1.8) {
+      const n = hash(Math.floor(x * 7), Math.floor(y * 7), 81);
+      return n < 0.2 ? [...HEDGE[0], 3] : [...blooms[Math.floor(n * 3.75) % 3], 3];
+    }
+    // the lawn
+    if (z <= 0.6) return [...LAWN[frac((x + y) * 1.5) < 0.5 ? 0 : 1], 4];
+    return null;
+  }, { receives: true });
+  parterres.set(key, art);
+  return art;
+}
+// A stone bench, at the origin, along x or along y.
+const benches = {};
+export function renderBench(along) {
+  return (benches[along] ||= renderSolid([-0.5, -0.5, 0.5, 0.5], 9, (x, y, z) => {
+    const a = along === "x" ? x : y,
+      b = along === "x" ? y : x;
+    if (Math.abs(a) > 0.42 || Math.abs(b) > 0.14) return null;
+    if (z <= 2.6) return Math.abs(a) > 0.32 ? [...STONE_D, 1] : null; // its two ends
+    if (z <= 3.6) return [...STONE, 2]; // the seat
+    return null;
+  }));
+}
+// The fountain of a garden: a round basin, a pedestal and a bowl the water falls from.
+export function renderGardenFountain(cx, cy) {
+  const r = 0.98;
+  return renderSolid([cx - r - 0.05, cy - r - 0.05, cx + r + 0.05, cy + r + 0.05], 28, (x, y, z) => {
+    const d = Math.hypot(x - cx, y - cy);
+    if (d > r) return null;
+    if (d > r - 0.16 && z <= 5) return z > 4 ? [...STONE, 1] : [...STONE_D, 1]; // the rim
+    if (z <= 3.5) return [...WATER, 2];
+    if (d < 0.13 && z <= 14) return [...(frac(z / 4) < 0.15 ? STONE_D : STONE), 3]; // the pedestal
+    if (z > 14 && z <= 16 && d < 0.14 + (z - 14) * 0.17) return [...STONE, 4]; // the bowl
+    if (z > 16 && z <= 22 && d < 0.05) return [...STONE_D, 5]; // and its finial
     return null;
   });
 }
@@ -613,7 +689,7 @@ export function renderMarketHall(x0, y0, x1, y1) {
     }
     if (Math.abs(y - cy) < 0.45 && z <= H + R + 6 && frac(x * 1.5) > 0.2) return [...IRONG, 4]; // the lantern on the ridge
     return null;
-  });
+  }, { receives: true });
 }
 
 // A supermarket of the 1970s: a long low box, glass front, a coloured fascia and a flat roof.
@@ -758,7 +834,7 @@ export function renderGantrySide(x, y0, y1, H = 84, bridge = null) {
 // Each modelled along u (her bow towards +u) and v (across), above her waterline (z = 0), and drawn heading
 // one of four ways: e (+x), w (-x), s (+y), n (-y). L her length and B her half-breadth in tiles, F her
 // freeboard in pixels; her hull's colour and the band along its top.
-const VESSEL = {
+export const VESSEL = {
   paddle: { L: 7, B: 0.7, F: 6, hull: BLACK, band: WHITE, deck: DECK, tall: 48 },
   steamer: { L: 9, B: 0.85, F: 8, hull: BLACK, band: hex("#b8b0a0"), deck: DECK, tall: 42 },
   warship: { L: 9.5, B: 0.85, F: 7, hull: GREY_HULL, band: GREY_HULL, deck: STEEL_DECK, tall: 52 },

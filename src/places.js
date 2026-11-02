@@ -1,7 +1,7 @@
 // Named places the townspeople go to (x along the river, y up from it into the Baixa).
 import { matAt, M } from "./world.js";
 
-const STAND = new Set([M.QUAY, M.SQUARE, M.STREET, M.YARD, M.GRASS, M.STEPS, M.PIER, M.SITE]);
+const STAND = new Set([M.QUAY, M.SQUARE, M.STREET, M.YARD, M.GRASS, M.GRAVEL, M.STEPS, M.PIER, M.SITE]);
 // The first dry ground north of (x, y): where porters stand to meet a boat.
 export function landing(x, y) {
   for (let yy = y; yy < y + 40; yy += 0.25) if (STAND.has(matAt(x, yy))) return [x, yy + 0.4];

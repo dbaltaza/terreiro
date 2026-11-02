@@ -1,6 +1,7 @@
-import { toScreen } from "./iso.js";
+import { toScreen, TW, TH } from "./iso.js";
 import { complexes, buildings, W, M, NX, NY, matAt, mat, shown, R, opened, version } from "./world.js";
-import { buildShore, setShadowCasters, CHUNK, paving } from "./ground.js";
+import { buildShore, CHUNK, paving, SHADE_R } from "./ground.js";
+import { drawBoatShadow } from "./boatshadow.js";
 import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
 import { venue } from "./places.js";
 import { possibleWorks, makeWork } from "./works.js";
@@ -9,7 +10,7 @@ import { makeSites, createCity, note } from "./economy.js";
 import { initGovernor, stepGovernor, soon, retryGovernor } from "./governor.js";
 import { initCouncil, stepCouncil } from "./council.js";
 import { initLedger, updateLedger, picked } from "./ledger.js";
-import { clock, advance, darkness, skyTint, hour, year, DAY, anim } from "./time.js";
+import { clock, advance, darkness, skyTint, sunAt, hour, year, DAY, anim } from "./time.js";
 import { opening } from "./opening.js";
 import { T } from "./text.js";
 import { governorFor } from "./eras.js";
@@ -77,7 +78,6 @@ let sprites = [],
   overviewDirty = false,
   landChanged = true;
 const place = overviewPlace();
-const heights = new Float32Array(NX * NY);
 
 // ---- loading: a bar while the buildings are drawn, the nearest first ----
 const bar = document.createElement("div");
@@ -118,6 +118,7 @@ const post = (w, ids, tag) => {
 };
 function addParts({ ids, parts, heights: hs, chimneys }, reveal) {
   ids.forEach((id, k) => (complexes[id].chimneys = chimneys[k]));
+  for (const s of sprites) if (ids.includes(s.cid)) noLongerReceives(s);
   sprites = sprites.filter((s) => !ids.includes(s.cid));
   for (const p of parts) {
     // the houses inside this piece, clipped to it: for ordering it against pieces of other blocks
@@ -126,25 +127,22 @@ function addParts({ ids, parts, heights: hs, chimneys }, reveal) {
       const a = [Math.max(l.x0, p.rect[0]), Math.max(l.y0, p.rect[1]), Math.min(l.x1, p.rect[2]), Math.min(l.y1, p.rect[3])];
       if (a[0] < a[2] && a[1] < a[3] && l.state !== "plan") lots.push(a);
     }
-    sprites.push({ canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect, cid: p.id, windows: p.windows, reveal, lots });
+    const sprite = { canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect, cid: p.id, windows: p.windows, reveal, lots };
+    sprites.push(sprite);
+    receives(sprite, p.zs, p.kinds, p.unders);
   }
   spritesV++; // which windows other houses hide is worked out again
-  let changed = false;
   for (const h of hs) {
-    const was = heightOf.get(h.id);
-    if (!was || was.data.length !== h.data.length || was.data.some((v, k) => v !== h.data[k])) changed = true;
     heightOf.set(h.id, h);
     if (complexes[h.id].shown) castShadow(h);
   }
   overviewDirty = true;
-  return changed;
 }
 // A block's heights, for the shadows it casts: kept for every block, laid on the ground once it is shown.
 const heightOf = new Map();
 function castShadow(h) {
-  for (let j = 0; j < h.ny; j++)
-    for (let i = 0; i < h.nx; i++) heights[(h.j0 + j) * NX + h.i0 + i] = h.data[j * h.nx + i]; // a complex owns its own box: its new heights replace the old
-  heightsOut.push(h); // and the ground workers' copy
+  heightsOut.push(h); // for the ground workers, who keep the map of heights (a complex owns its own box: its new heights replace the old)
+  shadows.dirty = true;
 }
 let loaded = false;
 function buildCity(onProgress) {
@@ -212,9 +210,8 @@ function pumpRebuilds(v) {
 }
 function onRebuilt(data) {
   const id = data.ids[0];
-  const changed = addParts(data, fresh.has(id) ? time : undefined);
+  addParts(data, fresh.has(id) ? time : undefined);
   fresh.delete(id);
-  if (changed) staleGround(complexes[id].bbox); // its shadow has changed (a new front or colour casts the same one)
 }
 
 // ---- what the governor may order, drawn ahead of time ----
@@ -240,12 +237,29 @@ let shook = null,
 const grounds = [];
 const heightsOut = [];
 const synced = { mat: -1, water: -1, shown: -1, paving: "" };
-for (let k = 0; k < 2; k++) {
+for (let k = 0; k < 3; k++) { // (two draw the ground, one works out the shadows, so they never hold it up)
   const w = new Worker("src/ground-worker.js", { type: "module" });
   w.jobs = 0;
   w.onerror = (e) => console.error("ground worker failed", e.message);
   w.onmessage = ({ data }) => {
     w.jobs--;
+    if (data.lit) {
+      if (data.shadows) {
+        takeShade(shadows, data.shadows);
+        shadows.shade = data.shade;
+      }
+      shadows.pending = false;
+      for (const { id, bmp } of data.over) {
+        const slot = overs.get(id);
+        if (!slot) {
+          bmp.close(); // (it has gone since)
+          continue;
+        }
+        takeShade(slot, bmp);
+        slot.h = shadows.h;
+        slot.epoch = shadows.epoch;
+      }
+    }
     if (data.overview) {
       overviewGround?.close?.();
       overviewGround = data.overview;
@@ -276,8 +290,9 @@ function syncGround() {
   if (version.shown !== synced.shown) (msg.shown = shown), (synced.shown = version.shown);
   const pv = JSON.stringify(paving);
   if (pv !== synced.paving) (msg.paving = { ...paving }), (synced.paving = pv);
-  if (heightsOut.length) msg.heights = heightsOut.splice(0);
   if (Object.keys(msg).length) for (const w of grounds) w.postMessage(msg);
+  // (the heights are for the shadows alone: only the worker that works them out needs them)
+  if (heightsOut.length) grounds[2].postMessage({ heights: heightsOut.splice(0) });
   if (msg.mat) landChanged = true;
   if (msg.water || msg.shown) landChanged = "now"; // the river or the part on show: redraw the overview's ground at once
   // the overview's ground: at once for a landfill or a district coming into view, else every few seconds
@@ -290,6 +305,193 @@ function syncGround() {
 }
 let groundAskedAt = -99;
 let groundMissing = 0;
+
+// ---- the shadows of the buildings, following the sun ----
+// A ground worker works them out about once a second, while the sun moves or the city changes, and they are
+// laid over the ground below everything that stands on it, each new picture fading in over the last so that
+// their edges slide. (Faded in a canvas of their own and laid down once: two layers multiplied one on the
+// other would lighten and darken with every fade.)
+const shadows = { bmp: null, prev: null, shade: null, at: -99, pending: false, askedAt: -99, h: -1, groundH: -99, epoch: 0, dirty: true, mix: null };
+const FADE = 0.9;
+// What stands on the ground and takes the light on itself (the buildings, the market hall): each has its own
+// picture of it, worked out in turn, those on the screen first. (Only the hall's fades in: to keep two pictures
+// of every house would cost too much, and they change little from one to the next.)
+const overs = new Map();
+let overNext = 0,
+  overEpoch = 0,
+  standing = [],
+  onScreen = new Set();
+function takeShade(slot, bmp) {
+  slot.prev?.close();
+  slot.prev = slot.fade === false ? null : slot.bmp;
+  if (slot.fade === false) slot.bmp?.close();
+  slot.bmp = bmp;
+  slot.at = time;
+}
+function receives(d, zs, kinds, unders) {
+  d.overId = overNext++;
+  overs.set(d.overId, { d, bmp: null, prev: null, at: -99, mix: null, h: -99, epoch: -1, fade: kinds ? false : true });
+  const r = { id: d.overId, sx: d.sx, sy: d.sy, w: d.w, h: d.h, zs, kinds, unders, rect: kinds ? undefined : d.rect };
+  grounds[2].postMessage({ receiver: r }, kinds ? [zs.buffer, kinds.buffer, unders.buffer] : []);
+}
+function noLongerReceives(d) {
+  const slot = overs.get(d.overId);
+  if (!slot) return;
+  slot.bmp?.close();
+  slot.prev?.close();
+  overs.delete(d.overId);
+  grounds[2].postMessage({ forget: d.overId });
+}
+// A slot's shadows as they are this moment: the new picture part of the way through its fade over the last.
+function fadedShade(slot) {
+  const pic = slot.bmp,
+    k = (time - slot.at) / FADE;
+  if (!slot.prev || k >= 1) return pic;
+  const g = (slot.mix ||= new OffscreenCanvas(pic.width, pic.height).getContext("2d"));
+  g.globalCompositeOperation = "source-over";
+  g.clearRect(0, 0, pic.width, pic.height);
+  g.globalCompositeOperation = "lighter"; // (added, their shares making one whole: exactly between the two)
+  g.globalAlpha = 1 - k;
+  g.drawImage(slot.prev, 0, 0);
+  g.globalAlpha = k;
+  g.drawImage(pic, 0, 0);
+  return g.canvas;
+}
+// What stands on the ground, as heights for the shadows it throws: at each cell, the highest thing seen there.
+function heightsOfStanding(d) {
+  const [x0, y0, x1, y1] = d.rect,
+    i0 = Math.floor((x0 - W.x0) * SHADE_R),
+    j0 = Math.floor((y0 - W.y0) * SHADE_R),
+    nx = Math.ceil((x1 - W.x0) * SHADE_R) - i0,
+    ny = Math.ceil((y1 - W.y0) * SHADE_R) - j0,
+    data = new Float32Array(nx * ny);
+  for (let j = 0; j < d.h; j++)
+    for (let i = 0; i < d.w; i++) {
+      const z = d.zs[j * d.w + i];
+      if (z < 0) continue;
+      const A = (d.sx + i + 0.5) / TW,
+        B = (d.sy + j + 0.5 + z) / TH,
+        a = Math.floor(((A + B) / 2 - W.x0) * SHADE_R) - i0,
+        b = Math.floor(((A - B) / 2 - W.y0) * SHADE_R) - j0;
+      if (a >= 0 && b >= 0 && a < nx && b < ny && z > data[b * nx + a]) data[b * nx + a] = z;
+    }
+  return { i0, j0, nx, ny, data };
+}
+function shadeOverSprite(d) {
+  const slot = overs.get(d.overId);
+  const { strength } = sunAt(hour());
+  if (!slot?.bmp || !strength) return;
+  ctx.globalCompositeOperation = "multiply";
+  ctx.globalAlpha = strength;
+  ctx.drawImage(fadedShade(slot), d.sx, d.sy);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+}
+function askShadows() {
+  const sun = sunAt(hour());
+  if (!sun.strength || shadows.pending) return;
+  for (const d of standing)
+    if (d.overId === undefined) {
+      // (seen for the first time: the worker keeps what it needs to know of it)
+      receives(d, d.zs);
+      heightsOut.push(heightsOfStanding(d)); // and it throws its own shadow
+      shadows.dirty = true;
+    }
+  const now = hour();
+  if (shadows.dirty) overEpoch++;
+  const ground = time - shadows.askedAt >= 1 && (shadows.dirty || Math.abs(now - shadows.groundH) >= 0.01);
+  // who is out of date, those on the screen first, then those longest so
+  const stale = [];
+  for (const [id, s] of overs) if (s.epoch !== overEpoch || Math.abs(s.h - now) >= 0.02) stale.push([id, onScreen.has(s.d) ? 0 : 1, Math.abs(s.h - now)]);
+  if (!ground && !stale.length) return;
+  stale.sort((a, b) => a[1] - b[1] || b[2] - a[2]);
+  syncGround(); // (the heights go first: a worker takes its messages in order)
+  Object.assign(shadows, { pending: true, h: now, epoch: overEpoch, dirty: false });
+  if (ground) Object.assign(shadows, { askedAt: time, groundH: now });
+  grounds[2].jobs++;
+  grounds[2].postMessage({ shadows: sun, ground, over: stale.map((e) => e[0]) });
+}
+function drawShadows() {
+  const { strength } = sunAt(hour());
+  if (!shadows.bmp || !strength) return;
+  const pic = fadedShade(shadows);
+  ctx.save();
+  ctx.globalCompositeOperation = "multiply";
+  ctx.globalAlpha = strength;
+  ctx.imageSmoothingEnabled = false;
+  // one pixel to a cell of the shadows' grid: its columns run along x, its rows along y
+  ctx.transform(TW / SHADE_R, TH / SHADE_R, TW / SHADE_R, -TH / SHADE_R, TW * (W.x0 + W.y0), TH * (W.x0 - W.y0));
+  ctx.drawImage(pic, 0, 0);
+  ctx.restore();
+}
+// How much of the sun a point on the screen's ground has lost already, 0 to 1.
+function shadeAtScreen(sx, sy) {
+  const s = shadows.shade;
+  if (!s) return 0;
+  const A = sx / TW,
+    B = sy / TH;
+  const i = Math.floor(((A + B) / 2 - W.x0) * SHADE_R),
+    j = Math.floor(((A - B) / 2 - W.y0) * SHADE_R),
+    w = NX * 2;
+  return i < 0 || j < 0 || i >= w || j >= NY * 2 ? 0 : s[j * w + i] / 255;
+}
+// What stands in the open throws its own shadow along the ground: its own shape, the picture laid over from its
+// foot the way the sun sends it. Not where it stands in the shade of a building already. (A boat's is her own
+// affair: boatshadow.js.)
+const silhouettes = new WeakMap();
+function silhouette(c) {
+  let s = silhouettes.get(c);
+  if (!s) {
+    s = new OffscreenCanvas(c.width, c.height);
+    const g = s.getContext("2d");
+    g.drawImage(c, 0, 0);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = "rgb(158,160,184)";
+    g.fillRect(0, 0, c.width, c.height);
+    silhouettes.set(c, s);
+  }
+  return s;
+}
+function castShadows(list, v) {
+  const sun = sunAt(hour());
+  if (!sun.strength) return;
+  ctx.save();
+  ctx.globalCompositeOperation = "multiply";
+  ctx.imageSmoothingEnabled = false;
+  // the way a shadow runs on the screen, per pixel of height
+  const ux = (TW * (-sun.dx - sun.dy)) / sun.rise,
+    uy = (TH * (-sun.dx + sun.dy)) / sun.rise;
+  const m = ctx.getTransform();
+  // and the way across it, per pixel of width (a figure's pixel being about a sixteenth of a tile)
+  const side = (flip) => {
+    const sign = flip ? -1 : 1;
+    return [(sign * TW * (sun.dy - sun.dx)) / 16, (sign * TH * (sun.dy + sun.dx)) / 16];
+  };
+  for (const d of list) {
+    if (d.boat) {
+      drawBoatShadow(ctx, d, sun, anim.t, v, m);
+      continue;
+    }
+    const foot = d.shadow;
+    if (!foot) continue;
+    const open = 1 - shadeAtScreen(foot[0], foot[1]);
+    if (open <= 0.05) continue;
+    const H = Math.min(foot[1] - d.sy, d.clipH ?? d.h, d.h);
+    if (H <= 0) continue;
+    // (a low sun would stretch it right across the square: it stops at about its own height and a half)
+    const k = Math.min(1, Math.max(26, d.h * 1.5) / (Math.hypot(ux, uy) * H)),
+      vx = ux * k,
+      vy = uy * k;
+    ctx.globalAlpha = sun.strength * open;
+    const [ax, ay] = side(d.flip);
+    // its width lies across the way the shadow runs, on the ground: from the side of it, as the sun sees it
+    const i0 = d.flip ? d.sx + d.w - foot[0] : foot[0] - d.sx;
+    ctx.setTransform(m);
+    ctx.transform(ax, ay, -vx, -vy, foot[0] - ax * i0 + vx * H, foot[1] - ay * i0 + vy * H);
+    ctx.drawImage(silhouette(d.canvas), d.src ?? 0, 0, d.src === undefined ? d.canvas.width : d.w, H, 0, 0, d.w, H);
+  }
+  ctx.restore();
+}
 function ensureGround(v) {
   syncGround();
   const i0 = Math.floor(v.x0 / CHUNK),
@@ -322,7 +524,7 @@ function ensureGround(v) {
     for (let j = j0c; j <= j1c && queue.length < 6; j++)
       for (let i = i0c; i <= i1c && queue.length < 6; i++) if (!chunks.has(i * 4096 + j)) queue.push([i, j]);
   }
-  for (const w of grounds) {
+  for (const w of grounds.slice(0, 2)) {
     while (w.jobs < 3 && queue.length) {
       const batch = queue.splice(0, 2);
       for (const [i, j] of batch) {
@@ -342,7 +544,7 @@ function ensureGround(v) {
     for (const [k, e] of old) e.c?.canvas.close?.(), chunks.delete(k);
   }
 }
-// When the land changes (a landfill, the shipyard) or a shadow does, its chunks are drawn again.
+// When the land changes (a landfill, the shipyard), its chunks are drawn again.
 function staleGround([x0, y0, x1, y1]) {
   const pts = [toScreen(x0, y0), toScreen(x1, y0), toScreen(x0, y1), toScreen(x1, y1)];
   const sx0 = Math.min(...pts.map((p) => p[0])) - 16,
@@ -537,11 +739,16 @@ function drawNear(v) {
   }
   ctx.setTransform(m);
   drawWater(ctx, v, anim.t);
+  askShadows();
+  drawShadows();
   // only what stands in the city on show: a block, a boat, a lamp or a cart beyond it is not drawn
   const onShow = (d) => (d.cid !== undefined ? complexes[d.cid].shown : !d.rect || matAt((d.rect[0] + d.rect[2]) / 2, (d.rect[1] + d.rect[3]) / 2) !== -1);
   const visible = [...sprites, ...drawables(anim.t)].filter((d) => d.sx < v.x1 && d.sx + d.w > v.x0 && d.sy < v.y1 && d.sy + d.h > v.y0 && onShow(d));
+  standing = visible.filter((d) => d.zs);
+  onScreen = new Set(visible);
+  castShadows(visible, v);
   // soft contact shadows under people and props, on the ground before anything stands on it
-  ctx.fillStyle = "rgba(58,38,30,0.28)";
+  ctx.fillStyle = `rgba(58,38,30,${0.28 - 0.1 * sunAt(hour()).strength})`;
   for (const d of visible)
     if (d.shadow) {
       const [x, y, w] = d.shadow;
@@ -732,6 +939,36 @@ function draw(d) {
   }
   if (a < 1) ctx.globalAlpha = a;
   blit(d);
+  ctx.globalAlpha = 1;
+  if (d.overId !== undefined) shadeOverSprite(d);
+  else if (d.shadow && d.h < 60) shadeSmall(d);
+  d.after?.(ctx, anim.t);
+}
+// Someone or something small standing in the shade of a building is in the shade too: its own picture, darkened
+// (made once for each, kept), laid over it as far as the shade at its foot goes.
+const darkCopies = new WeakMap();
+function darkCopy(c) {
+  let dark = darkCopies.get(c);
+  if (!dark) {
+    dark = new OffscreenCanvas(c.width, c.height);
+    const g = dark.getContext("2d");
+    g.drawImage(c, 0, 0);
+    g.globalCompositeOperation = "multiply";
+    g.fillStyle = "rgb(150,152,178)";
+    g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = "destination-in"; // (only where it has pixels of its own)
+    g.drawImage(c, 0, 0);
+    darkCopies.set(c, dark);
+  }
+  return dark;
+}
+function shadeSmall(d) {
+  const { strength } = sunAt(hour());
+  if (!strength) return;
+  const shade = shadeAtScreen(d.shadow[0], d.shadow[1]) * strength;
+  if (shade < 0.08) return;
+  ctx.globalAlpha = shade;
+  blit({ ...d, canvas: darkCopy(d.canvas) });
   ctx.globalAlpha = 1;
 }
 function blit(d, c = ctx, ox = 0, oy = 0) {
@@ -1001,7 +1238,6 @@ requestAnimationFrame(() =>
         }),
         loadSprites(),
       ]);
-      setShadowCasters(heights);
       loading(T("ui.load.people"), 0.9);
       city = createCity(sites);
       if (resume) {
@@ -1098,6 +1334,7 @@ requestAnimationFrame(() =>
         following = true;
       };
       window.fast = (k = 32) => ((TL.speed = k), startFast());
+      window.light = () => ({ slots: overs.size, stale: [...overs.values()].filter((s) => Math.abs(s.h - hour()) >= 0.02).length, none: [...overs.values()].filter((s) => !s.bmp).length });
     } catch (e) {
       const why = document.querySelector("#ldtext"); // (said on the loading screen, which stays up)
       if (why) (why.textContent = `${T("ui.load.failed")} ${e.message}`), why.classList.add("failed"), (document.querySelector("#ldbar").style.width = "0");

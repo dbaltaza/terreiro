@@ -16,6 +16,7 @@ const GROUND = {
   [M.BEACH]: hex("#b39d73"),
   [M.LOT]: hex("#8f8472"),
   [M.GRASS]: hex("#646b31"),
+  [M.GRAVEL]: hex("#dcd2b6"),
   [M.SITE]: hex("#a48a68"),
   [M.PIER]: hex("#9a6a3e"),
   [M.STEPS]: hex("#cdc4ad"),

@@ -48,6 +48,37 @@ export function skyTint(h = hour(), depth = 1) {
   const k = (h - h0) / (h1 - h0);
   return a.map((v, j) => Math.round(255 + (v + (b[j] - v) * k - 255) * depth));
 }
+// The colour the ground is multiplied by in shade, through the day: warm at dawn, a light clear blue by day
+// (the shade is lit by the sky), rose towards evening, violet at dusk.
+const SHADE = [
+  [0, [190, 150, 150]],
+  [5.8, [190, 150, 150]],
+  [7, [196, 170, 158]],
+  [9, [168, 170, 192]],
+  [16, [168, 170, 192]],
+  [17.5, [180, 162, 168]],
+  [18.6, [168, 134, 152]],
+  [19.4, [146, 118, 164]],
+  [24, [146, 118, 164]],
+];
+function shadeTint(h) {
+  let i = 1;
+  while (SHADE[i][0] < h) i++;
+  const [h0, a] = SHADE[i - 1],
+    [h1, b] = SHADE[i],
+    k = (h - h0) / (h1 - h0);
+  return a.map((v, j) => Math.round(v + (b[j] - v) * k));
+}
+// The sun at hour h, and the shadows it throws: (dx, dy) points towards it, in the map's axes; `rise` is the
+// pixels of height that throw one tile of shadow, small when the sun is low; `strength` is how much of the
+// shadows shows, coming and going with the light (at night the tint is all there is); `tint` their colour.
+// It rises in the east at six, stands due south at noon, and sets in the west at six.
+export function sunAt(h = hour()) {
+  const a = ((h - 6) / 12) * Math.PI,
+    up = Math.max(0, Math.sin(a));
+  const strength = h < 12 ? Math.min(1, Math.max(0, (h - 5.8) / 1.6)) : Math.min(1, Math.max(0, (19.4 - h) / 1.8));
+  return { dx: Math.cos(a), dy: -Math.sin(a), rise: Math.max(4, 22.63 * up), strength, tint: shadeTint(h) };
+}
 export function advance(dt) {
   clock.t += dt;
 }

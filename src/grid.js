@@ -5,7 +5,7 @@ export const N = 2,
   GX = (W.x1 - W.x0) * N,
   GY = (W.y1 - W.y0) * N;
 export const walk = new Uint8Array(GX * GY);
-const WALKABLE = new Set([M.QUAY, M.SQUARE, M.STREET, M.YARD, M.SLIP, M.SITE, M.GRASS, M.STEPS, M.PIER, M.BEACH]);
+const WALKABLE = new Set([M.QUAY, M.SQUARE, M.STREET, M.YARD, M.SLIP, M.SITE, M.GRASS, M.GRAVEL, M.STEPS, M.PIER, M.BEACH]);
 export const cellXY = (n) => [W.x0 + ((n % GX) + 0.5) / N, W.y0 + (Math.floor(n / GX) + 0.5) / N];
 export const cellAt = (x, y) =>
   x < W.x0 || x >= W.x1 || y < W.y0 || y >= W.y1 ? -1 : Math.floor((y - W.y0) * N) * GX + Math.floor((x - W.x0) * N);

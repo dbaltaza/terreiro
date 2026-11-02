@@ -4,9 +4,9 @@ import { W, M, R, NX, NY, matAt, groundH, WATER_Z, shoreY, waterAt } from "./wor
 
 export const CHUNK = 256;
 const SLAB = 40; // depth of the cut edge below the water
-const SUN = { dx: -0.7071, dy: -0.7071, rise: 16 }; // towards the sun (south-west), px of height per tile
 
 const C = {
+  gravel: [hex("#dcd2b6"), hex("#d3c8aa"), hex("#e3dac0")],
   sand: [hex("#cfb98f"), hex("#c6af84"), hex("#d7c39b")],
   cobble: [hex("#9e9381"), hex("#8f8472"), hex("#aca18d")],
   gap: hex("#6f665a"),
@@ -29,22 +29,137 @@ const C = {
 };
 
 
-// Building heights on a 1 m grid, for cast shadows.
 // Building heights on the ground grid; a point is in shade if a building stands between it and the sun.
-// Worked out pixel by pixel as the ground is drawn, so only what is seen costs anything.
 let casters = null;
 export function setShadowCasters(heights) {
   casters = heights;
 }
-function inShadow(x, y) {
-  if (!casters) return false;
-  for (let t = 0.25; t < 7; t += 0.25) {
-    const a = Math.floor((x + SUN.dx * t - W.x0) * R),
-      b = Math.floor((y + SUN.dy * t - W.y0) * R);
-    if (a < 0 || b < 0 || a >= NX || b >= NY) return false;
-    if (casters[b * NX + a] > t * SUN.rise) return true;
+// The shadows of the moment, for a sun as time.js gives it: how much of the sun each point of the ground
+// loses, on a grid twice as fine as the heights' (0 to 255). The sun is not a point: three rays go to its
+// middle and its two edges, so a shadow's edge is sharp at the foot of what throws it and opens into a
+// penumbra further off. Only level ground takes a shadow: not the river, the beach's slope or the steps.
+export const SHADE_R = R * 2; // (the heights too: a chimney is two or three cells across, and throws its own shadow)
+const LIMB = 0.06; // half the sun's width as it comes through the air, in radians (wider than the true one: it must show)
+const FW = NX * 2,
+  FH = NY * 2;
+const next = (t) => t + (t < 1.5 ? 0.125 : t < 5 ? 0.25 : 0.5); // (finer near: it is near that what is small can be in the way)
+const raysOf = (sun) => [0, LIMB, -LIMB].map((a) => [sun.dx * Math.cos(a) - sun.dy * Math.sin(a), sun.dx * Math.sin(a) + sun.dy * Math.cos(a)]);
+function tallestCaster() {
+  let most = 0;
+  for (let n = 0; n < casters.length; n++) if (casters[n] > most) most = casters[n];
+  return most;
+}
+export function shadeMap(sun) {
+  const out = new Uint8Array(FW * FH);
+  const level = new Uint8Array(NX * NY);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) level[j * NX + i] = groundH(W.x0 + (i + 0.5) / R, W.y0 + (j + 0.5) / R) === 0 ? 1 : 0;
+  const reach = Math.min(tallestCaster() / sun.rise, 14); // no shadow runs further than that
+  const rays = raysOf(sun);
+  for (let j = 0; j < FH; j++)
+    for (let i = 0; i < FW; i++) {
+      if (!level[(j >> 1) * NX + (i >> 1)] || casters[j * FW + i] > 0) continue;
+      const x = W.x0 + (i + 0.5) / SHADE_R,
+        y = W.y0 + (j + 0.5) / SHADE_R;
+      let hits = 0;
+      for (let k = 0; k < 3; k++) {
+        const [dx, dy] = rays[k];
+        for (let t = 0.125; t < reach; t = next(t)) {
+          const a = Math.floor((x + dx * t - W.x0) * SHADE_R),
+            b = Math.floor((y + dy * t - W.y0) * SHADE_R);
+          if (a < 0 || b < 0 || a >= FW || b >= FH) break;
+          if (casters[b * FW + a] > t * sun.rise) {
+            hits++;
+            break;
+          }
+        }
+      }
+      out[j * FW + i] = hits * 85;
+    }
+  return out;
+}
+// The light on something standing on the ground, given its picture's place and the height of the surface seen
+// at each of its pixels (below zero where there is none). The rays start from that height, so a shadow climbs
+// it only as high as the sun lets it. `rect`: its own ground, which does not shade it. `kinds`: which way each
+// pixel faces (1 a south wall, 2 an east wall, 3 to 6 the south, east, west and north slopes of a roof, 7 flat):
+// a wall turned from the sun is in its own shade and dims as the sun comes round to graze it; a roof's slope
+// the same, more gently, for it still has the sky. `unders`: how far below its eaves a wall's pixel is: the
+// cornice stands out from the wall and throws a strip of shadow down it, deeper the higher the sun.
+const CORNICE = { lip: 2.5, out: 0.2 };
+export function shadeOver(sun, { sx, sy, w, h, zs, rect, kinds, unders }) {
+  const out = new Uint8Array(w * h);
+  const most = tallestCaster();
+  const rays = raysOf(sun);
+  const facing = [0, -sun.dy, sun.dx, -sun.dy, sun.dx, -sun.dx, sun.dy, 1];
+  const bias = kinds ? 2 : 0; // (the cells of a roof are coarser than its slope: it must not shade itself in steps)
+  const strip = CORNICE.lip + CORNICE.out * sun.rise;
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const n = j * w + i,
+        z = zs[n];
+      if (z < 0) continue;
+      const kind = kinds ? kinds[n] : 7;
+      let dim = 0;
+      if (kinds) {
+        const f = facing[kind];
+        if (kind <= 2) {
+          if (f <= 0) {
+            out[n] = 255; // turned from the sun
+            continue;
+          }
+          dim = (1 - f) * 190;
+          if (unders && unders[n] >= CORNICE.lip && unders[n] < strip) {
+            out[n] = 255; // in the shadow of its cornice
+            continue;
+          }
+        } else if (kind < 7) dim = (1 - (0.62 + 0.38 * f)) * 200;
+      }
+      const A = (sx + i + 0.5) / TW,
+        B = (sy + j + 0.5 + z) / TH;
+      // (a wall's rays start just outside it: its own cells are not in the way)
+      const x = (A + B) / 2 + (kind === 2 ? 0.08 : 0),
+        y = (A - B) / 2 - (kind === 1 ? 0.08 : 0),
+        reach = Math.min((most - z) / sun.rise, 14);
+      let hits = 0;
+      for (const [dx, dy] of rays)
+        for (let t = 0.125; t < reach; t = next(t)) {
+          const a = Math.floor((x + dx * t - W.x0) * SHADE_R),
+            b = Math.floor((y + dy * t - W.y0) * SHADE_R);
+          if (a < 0 || b < 0 || a >= FW || b >= FH) break;
+          if (rect) {
+            // (it does not shade itself: what it throws is for everything else)
+            const px = x + dx * t,
+              py = y + dy * t;
+            if (px >= rect[0] && px < rect[2] && py >= rect[1] && py < rect[3]) continue;
+          }
+          if (casters[b * FW + a] > z + t * sun.rise + bias) {
+            hits++;
+            break;
+          }
+        }
+      out[n] = Math.max(hits * 85, dim);
+    }
+  return out;
+}
+function shadePicture(shade, w, h, [r, g, b]) {
+  const canvas = new OffscreenCanvas(w, h),
+    ctx = canvas.getContext("2d"),
+    img = ctx.createImageData(w, h),
+    px = img.data;
+  for (let n = 0; n < shade.length; n++) {
+    if (!shade[n]) continue;
+    px[n * 4] = r;
+    px[n * 4 + 1] = g;
+    px[n * 4 + 2] = b;
+    px[n * 4 + 3] = shade[n];
   }
-  return false;
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+export const renderShadeOver = (sun, r) => shadePicture(shadeOver(sun, r), r.w, r.h, sun.tint);
+// The same as a picture, to be multiplied over the ground as it is drawn, and the map itself.
+export function renderShadows(sun) {
+  const shade = shadeMap(sun);
+  return { canvas: shadePicture(shade, NX * 2, NY * 2, sun.tint), shade };
 }
 
 // Distance to land in tiles, for the colour of the water (chamfer distance, 4 cells per tile).
@@ -288,6 +403,12 @@ function top(m, x, y) {
       return shoreY(x) - y < 1.4 ? C.beach : shoreY(x) - y < 2.8 ? mix(C.beach, C.wet, 0.5) : C.wet; // flat bands, wetter towards the water
     case M.GRASS:
       return patches(x, y, 9, C.grass[0], C.grass[1], C.grass[2]);
+    case M.GRAVEL: {
+      // the raked gravel of a garden's walks: pale, fine, a darker stone here and there
+      const c = patches(x, y, 27, C.gravel[0], C.gravel[1], C.gravel[2]);
+      const h = hash(Math.floor(x * 16), Math.floor(y * 16), 28);
+      return h > 0.93 ? shade(c, 0.9) : h < 0.04 ? shade(c, 1.05) : c;
+    }
     case M.SITE:
       return patches(x, y, 11, C.site[0], C.site[1], C.site[2]);
   }
@@ -348,9 +469,7 @@ function pixel(sx, sy) {
     if (z > h - 0.75 && (prevIn || z === 0)) {
       const m = matAt(x, y);
       if (m === M.WATER) return water(x, y);
-      let c = top(m, x, y);
-      if (h === 0 && inShadow(x, y)) c = [c[0] * 0.6, c[1] * 0.57, c[2] * 0.6]; // deep, warm shade
-      return c;
+      return top(m, x, y);
     }
     const edge = !prevIn;
     const lit = edge ? (y < W.y0 + 0.05 ? 0.95 : 0.75) : matAt(x + 0.05, y) === M.WATER || matAt(x + 0.05, y) === -1 ? 0.78 : 0.95;

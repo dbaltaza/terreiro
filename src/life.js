@@ -6,7 +6,7 @@ import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rew
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
-import { renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
+import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year } from "./time.js";
@@ -486,7 +486,7 @@ function placeProps() {
   prop("oxcart", 103.5, 21);
   prop("oxcart", 48.5, 31, { flip: true });
   prop("edital", BOARD.x, BOARD.y, { rad: 0.5 });
-  for (const [x, y] of FOUNTAINS) solidProp(renderFountain(x, y), x, y, 0.75, 20);
+  for (const [x, y] of FOUNTAINS) solidProp(fountainAt(x, y), x, y, 0.75, 20);
   // the market stalls on the square, by the river
   for (const s of STALLS) {
     stalls.push({ s, levels: [0, 1, 2].map((k) => withShadow(renderStall(s.x, s.y, s.look, k), s.x, s.y, 22)) });
@@ -577,6 +577,7 @@ const VIEWS = {
 };
 // Footprint radius of each boat in tiles, for depth sorting and for keeping the lanes apart.
 export const BOAT_RAD = { nau: 3, hull: 2.5, caravel: 1.4, fragata: 1.8, falua: 1.2, bote: 0.7, paddle: 1.8, steamer: 2.2, warship: 2.2, cacilheiro: 1.4, tug: 1, cargo: 2.1, container: 2.9, ferry: 1.5, cruise: 2.9 }; // (the long ships kept narrow enough to pass each other on the lanes)
+const SIDES = { bote: [3, 0.34], falua: [6, 0.5], fragata: [9, 0.7], caravel: [10, 0.7], nau: [14, 1], hull: [14, 1] }; // how high her side stands, in pixels, and her half-beam, in tiles (the later ships: VESSEL)
 export const ANCHORED = [["nau", 30, -28, "nau-e"], ["nau", 120, -28, "nau-s"], ["caravel", 8, -30, "caravel-e"]];
 // River traffic: type, lane y, west end, east end, start x, heading east or not.
 // The lanes nearest the quay are left to the merchant ships that come in to unload.
@@ -1045,7 +1046,7 @@ function viewOf(b) {
 function placed(name, flip, px, py, bob) {
   const i = img[name],
     S = SHIP[name] || { ax: i.width / 2, ay: i.height - 5 };
-  return { canvas: i, flip, ship: S, sx: Math.round(px - (flip ? i.width - 1 - S.ax : S.ax)), sy: Math.round(py - S.ay + bob), w: i.width, h: i.height };
+  return { canvas: i, flip, ship: S, sx: Math.round(px - (flip ? i.width - 1 - S.ax : S.ax)), sy: Math.round(py - S.ay + bob), w: i.width, h: i.height, water: [flip ? i.width - 1 - S.ax : S.ax, S.ay] };
 }
 function boatDrawable(b, t) {
   const [px, py] = toScreen(b.x, b.y, WATER_Z);
@@ -1060,13 +1061,13 @@ function boatDrawable(b, t) {
     // a rowing boat: along whichever way she goes, the oars dipping as she moves
     const along = Math.abs(b.hx ?? b.vx ?? 1) >= Math.abs(b.hy ?? b.vy ?? 0) ? "x" : "y";
     const r = rowboats[`${along}${b.variant}${b.wait > 0 ? 0 : Math.floor(t * 2.4 + b.phase) % 2}`];
-    d = { canvas: r.canvas, w: r.w, h: r.h, sx: Math.round(px + r.sx), sy: Math.round(py + r.sy + bob * 0.5) };
-  } else if (b.type === "hull") d = { canvas: b.hull.canvas, w: b.hull.w, h: b.hull.h, sx: Math.round(px + b.hull.ox), sy: Math.round(py + b.hull.oy + bob), clipH: b.hull.clipH };
+    d = { canvas: r.canvas, w: r.w, h: r.h, sx: Math.round(px + r.sx), sy: Math.round(py + r.sy + bob * 0.5), water: [-r.sx, -r.sy], axis: along === "x" ? 0.5 : -0.5 };
+  } else if (b.type === "hull") d = { canvas: b.hull.canvas, w: b.hull.w, h: b.hull.h, sx: Math.round(px + b.hull.ox), sy: Math.round(py + b.hull.oy + bob), clipH: b.hull.clipH, water: [-b.hull.ox, -b.hull.oy] };
   else if (VESSELS.includes(b.type)) {
     // a ship of the later years, drawn by the code for the way she heads; a steamer smokes from her funnel
     const dir = quarter(b),
       s = vesselImage(b.type, dir);
-    d = { canvas: s.canvas, w: s.w, h: s.h, sx: Math.round(px + s.sx), sy: Math.round(py + s.sy + bob) };
+    d = { canvas: s.canvas, w: s.w, h: s.h, sx: Math.round(px + s.sx), sy: Math.round(py + s.sy + bob), water: [-s.sx, -s.sy] };
     b.funnel = SMOKES.has(b.type) ? funnelTop(b.type, dir) : null;
   } else {
     const [name, flip] = viewOf(b);
@@ -1085,7 +1086,9 @@ function boatDrawable(b, t) {
   }
   if (b.type === "hull") (b.viewKey = "hull"), (b.lastHull = { ...b.hull });
   if (!VESSELS.includes(b.type)) b.funnel = null;
-  Object.assign(d, { rect: [b.x - rad, b.y - rad, b.x + rad, b.y + rad], boat: b });
+  // (for her shadow: where she meets the water, the way she lies, the height of her side and her breadth)
+  d.axis ??= ["e", "w"].includes(quarter(b)) ? 0.5 : -0.5;
+  Object.assign(d, { rect: [b.x - rad, b.y - rad, b.x + rad, b.y + rad], boat: b, foot: [Math.round(px), Math.round(py)], side: SIDES[b.type] || (VESSEL[b.type] ? [VESSEL[b.type].F, VESSEL[b.type].B] : [8, 0.7]) });
   b.drawn = d; // for the pennant and the crew, drawn over it
   return d;
 }
@@ -1232,7 +1235,7 @@ export function finishWork(s, quiet = false) {
       break;
     case "fountain":
       // a new fountain: the water carriers of the district go to it from now on
-      eraProps.push(withShadow(renderFountain(s.x, s.y), s.x, s.y, 20));
+      eraProps.push(withShadow(fountainAt(s.x, s.y), s.x, s.y, 20));
       FOUNTAINS.push([s.x, s.y]);
       block(s.x, s.y, 0.75);
       break;
@@ -1391,26 +1394,58 @@ function finishBlock(s, quiet) {
   (city.projects ||= {})[s.job] = door;
   if (!quiet) hooksRef?.refreshHomes?.();
 }
-// A garden: lawns and gravel walks, rows of trees, a fountain in the middle; a place to walk and meet.
+// A garden in the formal manner: gravel walks in a cross and all round, four parterres behind their hedges (kept
+// off, as they were), an avenue of trees round the outside with benches between them, and a fountain where the
+// walks meet.
 function layGarden([x0, y0, x1, y1], quietGround) {
-  paint(M.GRASS, x0, y0, x1, y1);
   const cx = (x0 + x1) / 2,
-    cy = (y0 + y1) / 2;
-  paint(M.SQUARE, x0, cy - 0.75, x1, cy + 0.75);
-  paint(M.SQUARE, cx - 0.75, y0, cx + 0.75, y1);
-  paint(M.SQUARE, x0, y0, x1, y0 + 1);
-  paint(M.SQUARE, x0, y1 - 1, x1, y1);
-  for (let y = y0 + 2; y < y1 - 1.5; y += 2.6)
-    for (let x = x0 + 1.8; x < x1 - 1.2; x += 2.6) {
-      if (Math.abs(x - cx) < 1.6 || Math.abs(y - cy) < 1.6) continue;
+    cy = (y0 + y1) / 2,
+    IN = 1.7, // the walk round the outside, with its trees
+    WALK = 0.85; // half the width of the walks that cross
+  paint(M.GRAVEL, x0, y0, x1, y1);
+  const beds = [
+    [x0 + IN, y0 + IN, cx - WALK, cy - WALK],
+    [cx + WALK, y0 + IN, x1 - IN, cy - WALK],
+    [x0 + IN, cy + WALK, cx - WALK, y1 - IN],
+    [cx + WALK, cy + WALK, x1 - IN, y1 - IN],
+  ];
+  for (const [a, b, c, d] of beds) paint(M.GRASS, a, b, c, d);
+  rewalk(x0, y0, x1, y1);
+  beds.forEach(([a, b, c, d], k) => {
+    if (c - a < 1.6 || d - b < 1.6) return; // (on a narrow plot, plain lawn: no room for hedges and flowers)
+    const art = renderParterre(c - a, d - b, k + Math.round(x0));
+    const [px, py] = toScreen(a, b);
+    eraProps.push({ canvas: art.canvas, sx: Math.round(px + art.sx), sy: Math.round(py + art.sy), w: art.w, h: art.h, rect: [a, b, c, d], zs: art.zs });
+    fenceOff(a, b, c, d);
+  });
+  // the avenue, a little in from the edge, and a bench in every other gap
+  const line = (from, to, at, along) => {
+    let k = 0;
+    for (let u = from + 0.9; u < to - 0.6; u += 2.3, k++) {
+      const [x, y] = along === "x" ? [u, at] : [at, u];
+      const mid = along === "x" ? cx : cy;
+      if (Math.abs(u - mid) < 1.3) continue; // the walks stay open
       eraProps.push(treeAt(x, y, Math.floor(hash(Math.round(x * 3), Math.round(y * 3), 77) * 3)));
       block(x, y, 0.3);
+      const [bx, by] = along === "x" ? [u + 1.15, at] : [at, u + 1.15];
+      if (k % 2 === 0 && u + 1.15 < to - 1 && Math.abs(u + 1.15 - mid) > 1.3) {
+        const art = renderBench(along);
+        const [px, py] = toScreen(bx, by);
+        eraProps.push({ canvas: art.canvas, sx: Math.round(px + art.sx), sy: Math.round(py + art.sy), w: art.w, h: art.h, rect: [bx - 0.4, by - 0.4, bx + 0.4, by + 0.4], shadow: [Math.round(px), Math.round(py), 12] });
+        block(bx, by, 0.3);
+      }
     }
-  eraProps.push(withShadow(renderFountain(cx, cy), cx, cy, 20));
+  };
+  line(x0, x1, y0 + 0.85, "x");
+  line(x0, x1, y1 - 0.85, "x");
+  line(y0 + 1.7, y1 - 1.7, x0 + 0.85, "y");
+  line(y0 + 1.7, y1 - 1.7, x1 - 0.85, "y");
+  const f = renderGardenFountain(cx, cy);
+  f.after = (ctx, t) => gardenWater(ctx, cx, cy, t);
+  eraProps.push(withShadow(f, cx, cy, 26));
   FOUNTAINS.push([cx, cy]);
-  block(cx, cy, 0.75);
-  rewalk(x0, y0, x1, y1);
-  for (const [x, y] of [[cx - 2.5, cy - 2.5], [cx + 2.5, cy + 2.5], [cx, y0 + 0.5]]) STROLL.push([x, y]);
+  block(cx, cy, 0.98);
+  for (const [x, y] of [[cx - 2.6, cy], [cx + 2.6, cy], [cx, cy - 2.6], [cx, cy + 2.6]]) STROLL.push([x, y]);
   keepReachable();
   if (!quietGround) hooksRef?.onGround?.([x0, y0, x1, y1]);
 }
@@ -1949,26 +1984,47 @@ function drawFlags(ctx, v, t) {
     ctx.fillRect(sx + 1 + mid, sy - 14 + Math.round(Math.sin(t * 4 - mid * 0.7) * 1.2), 2, 2);
   }
 }
-// Water falling from the fountains' spouts.
-function drawFountains(ctx, v, t) {
-  for (const [x, y] of FOUNTAINS) {
-    if (matAt(x, y) === -1) continue;
-    const [sx, sy] = toScreen(x, y, 0).map(Math.round);
-    if (sx < v.x0 - 10 || sx > v.x1 + 10 || sy < v.y0 - 30 || sy > v.y1 + 10) continue;
-    for (let k = 0; k < 4; k++) {
-      const ph = (t * 1.5 + k / 4) % 1;
-      ctx.fillStyle = ph < 0.5 ? "#e3f2f4" : "#9fcde0";
-      ctx.fillRect(sx - 2 + (k % 2) * 4, sy - 14 + Math.round(ph * 10), 1, 1);
+// A fountain and the water falling from its spouts: drawn straight after it, in its turn among everything
+// else, so that a house standing in front of it hides its water too.
+function fountainAt(x, y) {
+  const s = renderFountain(x, y);
+  s.after = (ctx, t) => fountainWater(ctx, x, y, t);
+  return s;
+}
+// The water of a garden's fountain: falling all round from the rim of its bowl, and rippling across the basin.
+function gardenWater(ctx, x, y, t) {
+  for (let k = 0; k < 10; k++) {
+    const ph = (t * 1.2 + k / 10) % 1,
+      a = k * 0.63;
+    const [sx, sy] = toScreen(x + Math.cos(a) * 0.44, y + Math.sin(a) * 0.44, 15 - ph * 11.5);
+    ctx.fillStyle = ph < 0.5 ? "#e3f2f4" : "#9fcde0";
+    ctx.fillRect(Math.round(sx), Math.round(sy), 1, 1);
+  }
+  for (let k = 0; k < 3; k++) {
+    const ph = (t * 0.7 + k / 3) % 1,
+      rr = 0.48 + ph * 0.32;
+    ctx.fillStyle = ph < 0.5 ? "rgba(227,242,244,0.9)" : "rgba(159,205,224,0.6)";
+    for (const a of [0.2, 1.3, 2.4, 3.5, 4.6, 5.7]) {
+      const [rx, ry] = toScreen(x + Math.cos(a + k) * rr, y + Math.sin(a + k) * rr, 3.5);
+      ctx.fillRect(Math.round(rx), Math.round(ry), 2, 1);
     }
-    // where it falls the basin's water ripples outwards
-    for (let k = 0; k < 2; k++) {
-      const ph = (t * 0.8 + k / 2) % 1,
-        rr = 0.12 + ph * 0.38;
-      ctx.fillStyle = ph < 0.5 ? "rgba(227,242,244,0.9)" : "rgba(159,205,224,0.7)";
-      for (const a of [0.4, 1.9, 3.5, 5.0]) {
-        const [rx, ry] = toScreen(x + Math.cos(a + k) * rr, y + Math.sin(a + k) * rr, 3.5);
-        ctx.fillRect(Math.round(rx), Math.round(ry), 2, 1);
-      }
+  }
+}
+function fountainWater(ctx, x, y, t) {
+  const [sx, sy] = toScreen(x, y, 0).map(Math.round);
+  for (let k = 0; k < 4; k++) {
+    const ph = (t * 1.5 + k / 4) % 1;
+    ctx.fillStyle = ph < 0.5 ? "#e3f2f4" : "#9fcde0";
+    ctx.fillRect(sx - 2 + (k % 2) * 4, sy - 14 + Math.round(ph * 10), 1, 1);
+  }
+  // where it falls the basin's water ripples outwards
+  for (let k = 0; k < 2; k++) {
+    const ph = (t * 0.8 + k / 2) % 1,
+      rr = 0.12 + ph * 0.38;
+    ctx.fillStyle = ph < 0.5 ? "rgba(227,242,244,0.9)" : "rgba(159,205,224,0.7)";
+    for (const a of [0.4, 1.9, 3.5, 5.0]) {
+      const [rx, ry] = toScreen(x + Math.cos(a + k) * rr, y + Math.sin(a + k) * rr, 3.5);
+      ctx.fillRect(Math.round(rx), Math.round(ry), 2, 1);
     }
   }
 }
@@ -2039,13 +2095,12 @@ function drawRigging(ctx, v, t) {
   }
 }
 
-// What moves in the scene over the sprites (flags, pennants, the fountains' water, the bells): part of the
+// What moves in the scene over the sprites (flags, pennants, the bells): part of the
 // world, so the night darkens it like the rest.
 let lastT = 0;
 export function drawWorldMarks(ctx, v, t) {
   drawRigging(ctx, v, t);
   drawFlags(ctx, v, t);
-  drawFountains(ctx, v, t);
   drawBells(ctx, v, Math.min(0.1, t - lastT));
   lastT = t;
 }
