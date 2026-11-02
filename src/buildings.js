@@ -8,6 +8,7 @@ const G = 8; // height-field cells per tile
 const OUT = hex("#2a1e1f");
 const CANT = hex("#e2d9c2"); // cut limestone: frames, pilasters, cornices
 const CANT_D = hex("#b9ad94");
+const SOOTY = hex("#9d9182"); // plaster by a chimney, dulled by the smoke
 const GLASS = hex("#34505c");
 const GLASS_HI = hex("#7fb2b5");
 const IRON = hex("#2c2a31");
@@ -27,6 +28,7 @@ const DOORS = ["#6e4a33", "#3f6b4a", "#8a3b30", "#3d5a80", "#6e4a33"].map(hex);
 const SIGNS = ["#c9a13c", "#3f6b4a", "#8a3b30", "#e2d9c2"].map(hex);
 const POTS = ["#c4553f", "#5f8a3e", "#d8b25a"].map(hex);
 const SHUTTERS = ["#3f6b4a", "#6e4a33"].map(hex); // (green on one floor, brown on the next)
+const AWNINGS = ["#a8452f", "#3f6b4a", "#3d5a80", "#c9a13c"].map(hex);
 const LAUNDRY = ["#efe9da", "#9ab8d0", "#c4553f", "#efe9da"].map(hex);
 
 // The light each surface is drawn in, with the sun full on it: what the sun does at each hour is laid over the
@@ -176,7 +178,7 @@ function lowerWideRoofs(c, id, d) {
   c.lots.forEach((l) => {
     const m = most.get(l.rg) || 0;
     if (l.state === "cage" && isDome(l) && m) return void scale.set(l.rg, 30 / (m * l.slope)); // the tower going up: a low frame for now, not the height of its dome
-    if (l.state !== "done" || (l.roof !== "tile" && l.roof !== "slate") || !l.slope || scale.has(l.rg)) return;
+    if ((l.state !== "done" && l.state !== "cage") || (l.roof !== "tile" && l.roof !== "slate") || !l.slope || scale.has(l.rg)) return; // (a roof frame meets at its ridge too)
     if (isDome(l)) scale.set(l.rg, l.cap / (m * l.slope));
     else scale.set(l.rg, l.slope * m > l.cap ? Math.max(l.cap / (m * l.slope), 0.35) : 1);
   });
@@ -298,7 +300,7 @@ function boxH(b, x, y) {
   const a = Math.max(Math.abs(x - b.x) / b.hw, Math.abs(y - b.y) / b.hw);
   return a >= 1 ? -1 : b.wall + (1 - a) * b.rise;
 }
-const DORMER = { w: 0.24, q: 0.3, wall: 4.6, gable: 2 };
+const DORMER = { w: 0.27, q: 0.3, wall: 5.6, gable: 2.6 };
 function dormerH(dm, x, y) {
   const p = dm.ax === "S" ? x - dm.c : y - dm.c,
     q = dm.ax === "S" ? y - dm.f : dm.f - x;
@@ -381,7 +383,7 @@ function addFeatures(g) {
       for (const m of [j * nx + i + 1, (j + 1) * nx + i]) {
         const q = id[m] < 0 ? null : c.lots[id[m]];
         if (!q || q.rg !== l.rg || q.b === l.b || q.eave !== l.eave || q.style === "praca") continue;
-        set(i, j, Math.max(roofAt(i, j), roofAt(m % nx, Math.floor(m / nx))) + 2, 5);
+        set(i, j, Math.max(roofAt(i, j), roofAt(m % nx, Math.floor(m / nx))) + 1.4, 5);
       }
     }
   // A stone balustrade along the eaves of the grand roofs: the river towers, the palace, the theatre.
@@ -489,7 +491,7 @@ function addFeatures(g) {
         if (v > best) (best = v), (bi = i), (bj = j);
       }
       if (best < 0) continue;
-      const top = roofAt(bi, bj) + 8;
+      const top = roofAt(bi, bj) + 6;
       (c.chimneys ||= []).push([g.bx0 + (bi + 1) / G, g.by0 + (bj + 1) / G, top]);
       // a plain rectangular stack, longer one way than the other
       const long = hash(k, m, 72) < 0.5;
@@ -1035,14 +1037,21 @@ function wall(l, k, face, x, y, v) {
     if (v < 2.5) return CANT_D;
     if (v > ground - 1.5) return CANT;
     const px = Math.abs(fu - 0.5) * 16;
+    const shopHere = hash(bay, k, 9) < 0.38;
+    // about half the shops have an awning out over the front, striped, its edge scalloped
+    if (shopHere && hash(bay, k, 17) < 0.5 && px < 5.6 && v >= 9.6 + (Math.round(fu * 16) % 2) * 0.8 && v < 14.4) {
+      const c = AWNINGS[Math.floor(hash(bay, k, 18) * AWNINGS.length)];
+      return Math.floor(fu * 16 * 0.5) % 2 ? shade(c, v > 12 ? 1.04 : 0.92) : shade(PAPER, v > 12 ? 0.98 : 0.88);
+    }
     if (px < 4.6 && v < 12.6) {
       if (px > 3.5 || v >= 11.6) return CANT;
       const kind = hash(bay, k, 9);
       if (kind < 0.38) {
         // a shop, open: its goods on a shelf, the dark behind
         if (v < 3.4) return CANT_D;
-        if (v < 7.5 && hash(Math.floor(fu * 16), Math.floor(v / 2), bay + k) < 0.55) return shade(SIGNS[Math.floor(hash(bay, k, 12) * SIGNS.length)], 0.78);
-        return DARK;
+        if (v < 7.5 && hash(Math.floor(fu * 16), Math.floor(v / 2), bay + k) < 0.6) return shade(SIGNS[Math.floor(hash(bay, k, 12) * SIGNS.length)], 0.86);
+        if (Math.round(v) === 8) return SHELF;
+        return px < 2.2 && v > 4 ? SHOP_LIT : SHOP_BACK; // lit from inside
       }
       if (kind < 0.76) {
         // a street door, panelled, a fanlight over it
@@ -1065,6 +1074,7 @@ function wall(l, k, face, x, y, v) {
     lv = v - ground - s * fh;
   const top = fh - 3;
   if (l.style === "warehouse" && bay & 1) return col;
+  if (s > 0 && lv < 0.8 && l.style !== "warehouse") return mix(col, CANT, 0.42); // a string course between the floors
   if (l.style === "praca" && l.roof === "slate") {
     // the river towers: stone quoins at the corners, a band at each floor, an iron balcony to each window
     if (edge < 0.3) return Math.floor(v / 4) % 2 ? (edge < 0.2 ? CANT : col) : CANT;
@@ -1216,7 +1226,7 @@ function roof(l, x, y, z, plane) {
   const p = l.roof === "slate" ? SLATE : TILE;
   const along = plane === "rE" || plane === "rW" ? y : x;
   // a house going up: the boards of its floors, the tops of its beams
-  if ((l.build?.ph === "walls" && l.state === "ruin") || (l.build?.ph === "frame" && l.state === "cage")) return z > 16.5 ? TIMBER : frac(x * 3) < 0.14 ? shade(FLOOR, 0.8) : FLOOR;
+  if ((l.build?.ph === "walls" && l.state === "ruin") || (l.build?.ph === "frame" && l.state === "cage")) return floorGoingUp(x, y);
   if (l.state === "ruin") return RUBBLE;
   if (l.style === "arch") return CANT;
   if (l.style === "castle") {
@@ -1266,7 +1276,7 @@ function roof(l, x, y, z, plane) {
 const CLAY = ["#ad5a3f", "#a24e37", "#b56c4e", "#934a35", "#b0613f", "#a2634c", "#bb7c5a", "#8e5c49"].map(hex);
 const AGED = hex("#7d5a44");
 function tone(base, line, hi, old) {
-  return { base, line: mix(base, line, 0.62), hi, old };
+  return { base, line: mix(base, line, 0.36), hi, old };
 }
 function toneOf(l) {
   if (l.rt) return l.rt;
@@ -1279,7 +1289,17 @@ function slateOf(l) {
 }
 // A blind gable end: the plaster of the house, plain, a little darker towards the top.
 function gableEnd(l, x, y, z) {
-  return shade(l.worn ? mix(l.color, WORN, 0.42) : l.color, 0.94);
+  return shade(l.worn ? mix(l.color, WORN, 0.42) : l.color, 0.86);
+}
+
+// The top of a house going up: its joists, boarded over a bay at a time, and the dark of the storey below showing
+// between them where the boards have not come yet.
+function floorGoingUp(x, y) {
+  if (hash(Math.floor(x * 0.75), Math.floor(y * 0.75), 90) < 0.5) {
+    const n = hash(Math.floor(x * 4), Math.floor(y), 91);
+    return frac(x * 4) < 0.14 ? shade(FLOOR, 0.56) : shade(FLOOR, 0.7 + n * 0.1);
+  }
+  return frac(y * 2) < 0.36 ? (frac(y * 2) < 0.08 ? shade(TIMBER, 0.6) : shade(TIMBER, 0.82)) : shade(CAGE_IN, 0.62);
 }
 
 function feature(l, t, face, x, y, z) {
@@ -1293,7 +1313,7 @@ function feature(l, t, face, x, y, z) {
   if (t === 1) {
     // a chimney: plastered, a stone cap, the flue dark on top
     if (face === "top") return DARK;
-    return z > pH - 2.6 ? (z > pH - 1.2 ? CANT : CANT_D) : shade(mix(l.color, CANT, 0.35), 0.96);
+    return z > pH - 1.6 ? CANT_D : shade(mix(l.color, SOOTY, 0.55), 0.94);
   }
   if (t === 8) {
     const b = curG.boxes[curG.boxAt[Math.floor((y - curG.by0) * G) * curG.nx + Math.floor((x - curG.bx0) * G)] - 1];
@@ -1316,7 +1336,7 @@ function feature(l, t, face, x, y, z) {
     if (v > -6.2 && v < -1.6 && a < 7) return Math.round(a) % 3 === 0 ? CANT : v > -3 ? GLASS_HI : GLASS;
     return mix(l.color, CANT, 0.25);
   }
-  if (t === 5) return face === "top" ? mix(l.color, CANT_D, 0.82) : shade(l.worn ? mix(l.color, WORN, 0.42) : l.color, 0.9); // a firewall, its coping
+  if (t === 5) return mix((l.roof === "slate" ? SLATE : toneOf(l)).base, CANT_D, face === "top" ? 0.38 : 0.2); // a firewall, its coping, weathered to the roof's tone
   if (t === 6) {
     // a balustrade: its rail, its balusters
     if (face === "top" || z > l.eave + 2.8) return CANT;
@@ -1331,7 +1351,7 @@ function feature(l, t, face, x, y, z) {
   if (!front) return shade((l.roof === "slate" ? SLATE : toneOf(l)).base, 0.86); // its cheek, hung with tiles
   const p = Math.abs((dm.ax === "S" ? x : y) - dm.c) * 16;
   if (z > dm.wall) return shade(mix(l.color, CANT, 0.3), 0.96); // its little gable
-  if (p < 3 && v > 0.6) return p > 2.1 || v < 1.5 || z > dm.wall - 0.7 ? CANT : GLASS; // its frame, its pane
+  if (p < 3.4 && v > 0.6) return p > 2.4 || v < 1.5 || z > dm.wall - 0.8 || p < 0.45 ? CANT : GLASS; // its frame, its bar, its pane
   return shade(mix(l.color, CANT, 0.3), 0.96);
 }
 
@@ -1452,6 +1472,7 @@ function renderPart(g, rect) {
         if (Math.abs(gx) + Math.abs(gy) > 0.3) plane = Math.abs(gx) > Math.abs(gy) ? (gx < 0 ? "rE" : "rW") : gy > 0 ? "rS" : "rN";
         if (l.state !== "done" && face !== "top") plane = face === "S" ? "rS" : "rE";
         if (l.style === "castle") plane = face === "top" ? "flat" : face === "S" ? "rS" : "rE";
+        if ((l.build?.ph === "walls" && l.state === "ruin") || (l.build?.ph === "frame" && l.state === "cage")) plane = "flat"; // (a floor, with no hips to mark on it)
         col = shade(roof(l, x, y, z, plane), l.state === "cage" || (l.state === "ruin" && l.build?.ph === "walls") ? 0.95 : LIGHT[plane]); // (a floor going up is flat: one light)
         code = { rS: 3, rE: 4, rW: 5, rN: 6, flat: 7 }[plane];
       }

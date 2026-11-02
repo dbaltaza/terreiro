@@ -409,8 +409,14 @@ function top(m, x, y) {
       const h = hash(Math.floor(x * 16), Math.floor(y * 16), 28);
       return h > 0.93 ? shade(c, 0.9) : h < 0.04 ? shade(c, 1.05) : c;
     }
-    case M.SITE:
-      return patches(x, y, 11, C.site[0], C.site[1], C.site[2]);
+    case M.SITE: {
+      // a plot cleared: bare earth, stones and bits of old wall left lying, weeds coming up
+      const c = patches(x, y, 11, C.site[0], C.site[1], C.site[2]);
+      const h = hash(Math.floor(x * 6), Math.floor(y * 6), 29);
+      if (h > 0.965) return shade(hex("#c9bea4"), 0.92 + (h - 0.965) * 3);
+      if (h < 0.025) return mix(c, C.grass[0], 0.7);
+      return c;
+    }
   }
   return C.sand[0];
 }
