@@ -82,3 +82,14 @@ test("opening and close join the core", () => {
   assert.equal(line(who(), "t.join", {}, pt), "Estou cansado");
 });
 test("the voices", () => assert.deepEqual(VOICES, ["blunt", "devout", "talkative", "complaining"]));
+test("a numeric mood runs from -1 to 1, the middle being neither low nor high", () => {
+  addFragments("pt", { "t.num": [{ t: "triste", mood: "low" }, { t: "alegre", mood: "high" }, { t: "assim" }] });
+  assert.equal(line(who({ mood: 0 }), "t.num", {}, pt), "Assim");
+  assert.equal(line(who({ mood: -0.6 }), "t.num", {}, pt), "Triste");
+  assert.equal(line(who({ mood: 0.6 }), "t.num", {}, pt), "Alegre");
+  assert.equal(line(who({ mood: 0.4 }), "t.num", {}, pt), "Alegre");
+});
+test("what is checked against the neighbours is the whole sentence said", () => {
+  addFragments("pt", { "t.whole": [{ t: "ai, ", part: "open" }, { t: "um" }, { t: "dois" }] });
+  for (let i = 0; i < 10; i++) assert.equal(line(who(), "t.whole", {}, { lang: "pt", r: () => 0, near: (s) => s === "Ai, um" }), "Ai, dois");
+});

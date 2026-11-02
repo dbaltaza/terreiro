@@ -21,8 +21,8 @@ export function addFragments(lang, data) {
   for (const [intent, list] of Object.entries(data)) (into[intent] ||= []).push(...list);
 }
 
-// A mood is low or high, whether kept as a word or as a number from 0 to 1.
-const moodOf = (m) => (m === "low" || m === "high" ? m : typeof m === "number" ? (m < 0.35 ? "low" : m > 0.65 ? "high" : null) : null);
+// A mood is low or high, whether kept as a word or as a number from -1 to 1 (the middle is neither).
+const moodOf = (m) => (m === "low" || m === "high" ? m : typeof m === "number" ? (m < -0.3 ? "low" : m > 0.3 ? "high" : null) : null);
 
 // Whether the piece suits the speaker, and how closely: each thing it asks for and gets counts once.
 function fit(f, p, year) {
@@ -54,10 +54,20 @@ export function line(p, intent, vars = {}, env = {}) {
   const suits = all.map((f) => [f, fit(f, p, env.year)]).filter(([, n]) => n >= 0);
   const cores = suits.filter(([f]) => (f.part || "core") === "core");
   if (!cores.length) return null;
+  // an opening or a close is chosen first, so what is checked against the neighbours is the whole sentence
+  const piece = (part) => {
+    const ps = suits.filter(([f]) => f.part === part && !spoken.includes(f.t));
+    if (!ps.length || r() >= FLOURISH) return "";
+    const best = Math.max(...ps.map(([, n]) => n));
+    const top = ps.filter(([, n]) => n === best);
+    return say(top[Math.floor(r() * top.length)][0].t, p, vars).trim();
+  };
+  const open = piece("open"), close = piece("close");
+  const whole = (f) => capital([open, say(f.t, p, vars).trim(), close].filter(Boolean).join(" "));
   // the closest fit among those not said lately and not just said nearby, else among those not said lately,
   // else the one said longest ago
   const fresh = cores.filter(([f]) => !spoken.includes(f.t));
-  const quiet = fresh.filter(([f]) => !env.near?.(capital(say(f.t, p, vars))));
+  const quiet = fresh.filter(([f]) => !env.near?.(whole(f)));
   const pool = quiet.length ? quiet : fresh;
   let core;
   if (pool.length) {
@@ -65,18 +75,10 @@ export function line(p, intent, vars = {}, env = {}) {
     const top = pool.filter(([, n]) => n === best);
     core = top[Math.floor(r() * top.length)][0];
   } else core = cores.reduce((a, b) => (spoken.indexOf(b[0].t) < spoken.indexOf(a[0].t) ? b : a))[0];
-  const piece = (part) => {
-    const ps = suits.filter(([f]) => f.part === part && !spoken.includes(f.t));
-    if (!ps.length || r() >= FLOURISH) return "";
-    const best = Math.max(...ps.map(([, n]) => n));
-    const top = ps.filter(([, n]) => n === best);
-    return say(top[Math.floor(r() * top.length)][0].t, p, vars);
-  };
-  const open = piece("open"), close = piece("close");
-  const sentence = [open.trim(), say(core.t, p, vars).trim(), close.trim()].filter(Boolean).join(" ");
+  const sentence = whole(core);
   const at = spoken.indexOf(core.t);
   if (at >= 0) spoken.splice(at, 1);
   spoken.push(core.t);
   while (spoken.length > REMEMBER) spoken.shift();
-  return capital(sentence);
+  return sentence;
 }
