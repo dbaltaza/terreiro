@@ -1317,16 +1317,22 @@ const MEN = ["Manuel", "José", "João", "António", "Francisco", "Joaquim", "Pe
 const WOMEN = ["Maria", "Ana", "Joana", "Teresa", "Josefa", "Catarina", "Rosa", "Isabel", "Luísa", "Mariana", "Francisca", "Inês", "Antónia", "Clara", "Bárbara"];
 const SUR = ["da Silva", "Pereira", "dos Santos", "Ferreira", "Gomes", "Rodrigues", "Lopes", "Martins", "de Sousa", "Fernandes", "Carvalho", "Gonçalves", "Pinto", "Correia", "Mendes", "Nunes", "da Costa", "Ribeiro", "Teixeira", "Barbosa", "Galego", "Vieira"];
 const FRIARS = ["Frei Agostinho", "Frei Bartolomeu", "Frei Tomás", "Frei Jacinto", "Frei Anselmo", "Frei Lourenço"];
+// Who they are, and whether a woman: the name and the gender go together, since the speech depends on both.
 export function nameFor(kind, r) {
   const p = (a) => a[Math.floor(r() * a.length)];
-  if (kind === "friar") return p(FRIARS);
-  if (kind === "nun") return `${lang === "pt" ? "Sóror" : "Sister"} ${p(WOMEN)}`;
-  const female = kind === "varina" || kind === "lady" || kind === "maid" || (kind === "capote" && r() < 0.8);
-  if (kind === "elder") return `${lang === "pt" ? "Ti" : "Old"} ${p(MEN)} ${p(SUR)}`;
-  const first = p(female ? WOMEN : MEN);
-  if (kind === "gentleman") return `${r() < 0.5 ? "Dom" : "Sr."} ${first} ${p(SUR)}`;
-  if (kind === "lady") return `D. ${first} ${p(SUR)}`;
-  if (kind === "soldier") return `${first} ${p(SUR)}`;
-  return `${first} ${p(SUR)}`;
+  if (kind === "friar") return { name: p(FRIARS), fem: false };
+  if (kind === "nun") return { name: `${lang === "pt" ? "Sóror" : "Sister"} ${p(WOMEN)}`, fem: true };
+  const fem = kind === "varina" || kind === "lady" || kind === "maid" || (kind === "capote" && r() < 0.8);
+  if (kind === "elder") return { name: `${lang === "pt" ? "Ti" : "Old"} ${p(MEN)} ${p(SUR)}`, fem: false };
+  const first = p(fem ? WOMEN : MEN);
+  const name = kind === "gentleman" ? `${r() < 0.5 ? "Dom" : "Sr."} ${first} ${p(SUR)}` : kind === "lady" ? `D. ${first} ${p(SUR)}` : `${first} ${p(SUR)}`;
+  return { name, fem };
+}
+// A save from before gender was kept: the trade tells for some, the first name for the rest.
+export function femOf(kind, name) {
+  if (kind === "varina" || kind === "lady" || kind === "maid" || kind === "nun") return true;
+  if (kind === "friar" || kind === "elder" || kind === "gentleman") return false;
+  const first = String(name || "").replace(/^(D\.|Dom|Sr\.|Sóror|Sister|Ti|Old|Frei)\s+/, "").split(" ")[0];
+  return WOMEN.includes(first);
 }
 export const isFemale = (p) => /^(D\. )?(Maria|Ana|Joana|Teresa|Josefa|Catarina|Rosa|Isabel|Luísa|Mariana|Francisca|Inês|Antónia|Clara|Bárbara)\b/.test(p.name);

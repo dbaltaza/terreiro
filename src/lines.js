@@ -1,0 +1,82 @@
+// What people say: small pieces of speech, chosen by who is speaking, and put together so that nobody
+// repeats themselves and nobody talks like the neighbour.
+import { LANG } from "./text.js";
+
+export const VOICES = ["blunt", "devout", "talkative", "complaining"];
+const REMEMBER = 12; // how many of their own lines a person keeps in mind
+const FLOURISH = 0.3; // how often an opening or a close is added to the core
+
+// The way a person talks follows their nature: the pious are devout, the sociable go on, the impatient grumble.
+export function voiceFor(t) {
+  if (t.piety > 0.7) return "devout";
+  if (t.sociability > 0.7) return "talkative";
+  if (t.patience < 0.3) return "complaining";
+  return "blunt";
+}
+
+const store = { en: {}, pt: {} };
+// Adds pieces of speech to the language: { intent: [ { t, voice?, role?, kind?, mood?, from?, to?, part? } ] }.
+export function addFragments(lang, data) {
+  const into = (store[lang] ||= {});
+  for (const [intent, list] of Object.entries(data)) (into[intent] ||= []).push(...list);
+}
+
+// A mood is low or high, whether kept as a word or as a number from 0 to 1.
+const moodOf = (m) => (m === "low" || m === "high" ? m : typeof m === "number" ? (m < 0.35 ? "low" : m > 0.65 ? "high" : null) : null);
+
+// Whether the piece suits the speaker, and how closely: each thing it asks for and gets counts once.
+function fit(f, p, year) {
+  if (year != null && ((f.from != null && year < f.from) || (f.to != null && year > f.to))) return -1;
+  let n = 0;
+  for (const k of ["voice", "role", "kind"]) {
+    if (f[k] == null) continue;
+    if (f[k] !== p[k]) return -1;
+    n++;
+  }
+  if (f.mood != null) {
+    if (f.mood !== moodOf(p.mood)) return -1;
+    n++;
+  }
+  return n;
+}
+
+// Masculine first: "cansad{o|a}". The rest, {who} and the like, comes from what the scene knows.
+const say = (t, p, vars) => t.replace(/\{([^{}|]*)\|([^{}|]*)\}/g, (_, m, f) => (p.fem ? f : m)).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// One thing for this person to say about this, or null when there is nothing for them to say.
+// env: { year, near (was this just said close by?), lang, r (a chance) }.
+export function line(p, intent, vars = {}, env = {}) {
+  const all = store[env.lang || LANG]?.[intent];
+  if (!all?.length) return null;
+  const r = env.r || Math.random;
+  const spoken = (p.spoken ||= []);
+  const suits = all.map((f) => [f, fit(f, p, env.year)]).filter(([, n]) => n >= 0);
+  const cores = suits.filter(([f]) => (f.part || "core") === "core");
+  if (!cores.length) return null;
+  // the closest fit among those not said lately and not just said nearby, else among those not said lately,
+  // else the one said longest ago
+  const fresh = cores.filter(([f]) => !spoken.includes(f.t));
+  const quiet = fresh.filter(([f]) => !env.near?.(capital(say(f.t, p, vars))));
+  const pool = quiet.length ? quiet : fresh;
+  let core;
+  if (pool.length) {
+    const best = Math.max(...pool.map(([, n]) => n));
+    const top = pool.filter(([, n]) => n === best);
+    core = top[Math.floor(r() * top.length)][0];
+  } else core = cores.reduce((a, b) => (spoken.indexOf(b[0].t) < spoken.indexOf(a[0].t) ? b : a))[0];
+  const piece = (part) => {
+    const ps = suits.filter(([f]) => f.part === part && !spoken.includes(f.t));
+    if (!ps.length || r() >= FLOURISH) return "";
+    const best = Math.max(...ps.map(([, n]) => n));
+    const top = ps.filter(([, n]) => n === best);
+    return say(top[Math.floor(r() * top.length)][0].t, p, vars);
+  };
+  const open = piece("open"), close = piece("close");
+  const sentence = [open.trim(), say(core.t, p, vars).trim(), close.trim()].filter(Boolean).join(" ");
+  const at = spoken.indexOf(core.t);
+  if (at >= 0) spoken.splice(at, 1);
+  spoken.push(core.t);
+  while (spoken.length > REMEMBER) spoken.shift();
+  return capital(sentence);
+}

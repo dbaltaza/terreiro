@@ -11,7 +11,8 @@ import { M, matAt } from "./world.js";
 import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walkState, reachable } from "./grid.js";
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
-import { T, workName, res as resName, stallName, districtName, nameFor, gist, hullStage } from "./text.js";
+import { voiceFor } from "./lines.js";
+import { T, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
 import { shops, nearestShop, marketDoor, marketShop, isOpen, shut, initShops } from "./shops.js";
 import { buildings, buildingLots } from "./world.js";
@@ -1216,7 +1217,7 @@ function makePerson(kind, cell, o = {}) {
     id: nextId++,
     kind,
     role: o.role || ROLE[kind] || "resident",
-    name: nameFor(kind, r),
+    ...nameFor(kind, r),
     // (an elder is old, newcomer or not: sixty to eighty)
     born: Math.floor(year()) - (kind === "elder" ? 60 + Math.floor(r() * 20) : o.young ? 16 + Math.floor(r() * 10) : kind === "crier" ? 30 : 16 + Math.floor(r() * 44)),
     look: (seed % 24) * 7919 + 13,
@@ -1249,6 +1250,8 @@ function makePerson(kind, cell, o = {}) {
     ...o,
   };
   p.traits = o.traits || traitsFor(p);
+  p.voice = voiceFor(p.traits);
+  p.spoken = []; // the last lines they said, so they do not say them again
   // they dress as people did when they were twenty, and live their three score years and ten, more or less
   p.era = fashionOf(p.born + 20);
   p.dies = p.born + 55 + Math.floor(r() * 30);
@@ -1344,7 +1347,8 @@ function restorePeople(saved) {
     // (a preacher the city no longer counts as preaching, kept by a save from before it counted him, would
     // stand at the statue for ever: he goes)
     const p = makePerson(s.kind, c, { role: s.role === "preacher" && city.preacher?.id !== s.id ? "leaving" : s.role });
-    Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, fearWhy: s.fearWhy || null, proud: s.proud || 0, proudWhy: s.proudWhy || null, hist: s.hist || [], rel: new Map(s.rel || []) });
+    Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, fem: s.fem ?? femOf(s.kind, s.name), traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, fearWhy: s.fearWhy || null, proud: s.proud || 0, proudWhy: s.proudWhy || null, hist: s.hist || [], rel: new Map(s.rel || []) });
+    p.voice = voiceFor(p.traits);
     if (s.inside) (p.inside = true), taken.delete(p.cell);
     nextId = Math.max(nextId, p.id + 1);
   }
