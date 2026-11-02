@@ -1,0 +1,177 @@
+[
+  {
+    "seed": 7,
+    "people": 174,
+    "gameSeconds": 241,
+    "realSeconds": 60.1,
+    "linesSpoken": 376,
+    "differentLines": 39,
+    "commonestLine": "There's a new edict on the board!",
+    "commonestTimes": 55,
+    "commonestShare": 0.208,
+    "routesByRole": {
+      "varina": {
+        "people": 14,
+        "distinct": 12
+      },
+      "porter": {
+        "people": 42,
+        "distinct": 23
+      },
+      "shipwright": {
+        "people": 9,
+        "distinct": 3
+      },
+      "friar": {
+        "people": 15,
+        "distinct": 7
+      },
+      "resident": {
+        "people": 51,
+        "distinct": 32
+      },
+      "merchant": {
+        "people": 12,
+        "distinct": 11
+      },
+      "guard": {
+        "people": 4,
+        "distinct": 4
+      },
+      "builder": {
+        "people": 23,
+        "distinct": 6
+      },
+      "seller": {
+        "people": 4,
+        "distinct": 1
+      }
+    },
+    "built": 3,
+    "builtTotal": 3,
+    "shareBelowSeven": 0.865,
+    "shareBelowSevenAtEnd": 0.655,
+    "framesPerSecond": 59.4,
+    "stepPeopleMsPerRealSecond": 45.1,
+    "tremor": true,
+    "pageErrors": 0
+  },
+  {
+    "seed": 11,
+    "people": 174,
+    "gameSeconds": 240,
+    "realSeconds": 60,
+    "linesSpoken": 252,
+    "differentLines": 36,
+    "commonestLine": "There's a new edict on the board!",
+    "commonestTimes": 31,
+    "commonestShare": 0.167,
+    "routesByRole": {
+      "friar": {
+        "people": 12,
+        "distinct": 10
+      },
+      "shipwright": {
+        "people": 6,
+        "distinct": 4
+      },
+      "resident": {
+        "people": 47,
+        "distinct": 32
+      },
+      "porter": {
+        "people": 49,
+        "distinct": 27
+      },
+      "merchant": {
+        "people": 13,
+        "distinct": 13
+      },
+      "guard": {
+        "people": 3,
+        "distinct": 3
+      },
+      "builder": {
+        "people": 34,
+        "distinct": 14
+      },
+      "varina": {
+        "people": 6,
+        "distinct": 6
+      },
+      "seller": {
+        "people": 4,
+        "distinct": 1
+      }
+    },
+    "built": 3,
+    "builtTotal": 3,
+    "shareBelowSeven": 0.865,
+    "shareBelowSevenAtEnd": 0.655,
+    "framesPerSecond": 59.6,
+    "stepPeopleMsPerRealSecond": 30.4,
+    "tremor": true,
+    "pageErrors": 0
+  },
+  {
+    "seed": 23,
+    "people": 175,
+    "gameSeconds": 240,
+    "realSeconds": 60,
+    "linesSpoken": 185,
+    "differentLines": 26,
+    "commonestLine": "Nothing left at the bread stall.",
+    "commonestTimes": 45,
+    "commonestShare": 0.278,
+    "routesByRole": {
+      "porter": {
+        "people": 54,
+        "distinct": 30
+      },
+      "resident": {
+        "people": 45,
+        "distinct": 35
+      },
+      "shipwright": {
+        "people": 6,
+        "distinct": 4
+      },
+      "varina": {
+        "people": 11,
+        "distinct": 10
+      },
+      "friar": {
+        "people": 7,
+        "distinct": 7
+      },
+      "merchant": {
+        "people": 19,
+        "distinct": 17
+      },
+      "builder": {
+        "people": 24,
+        "distinct": 9
+      },
+      "guard": {
+        "people": 4,
+        "distinct": 2
+      },
+      "seller": {
+        "people": 4,
+        "distinct": 1
+      },
+      "leaving": {
+        "people": 1,
+        "distinct": 1
+      }
+    },
+    "built": 4,
+    "builtTotal": 4,
+    "shareBelowSeven": 0.867,
+    "shareBelowSevenAtEnd": 0.686,
+    "framesPerSecond": 59.9,
+    "stepPeopleMsPerRealSecond": 36.2,
+    "tremor": false,
+    "pageErrors": 0
+  }
+]

@@ -167,8 +167,8 @@ The baseline above caught a tremor, so it is measured again with several seeds b
 | Different lines in 60 s at 4× | 41 of 362 | at least 250 |
 | Commonest line | 50 times, about 14% | under 3%, emergency cries aside |
 | Different routes among builders | 6 of 26 | at least 15 |
-| Works finished, people fed | baseline before starting | not more than 10% worse |
-| Frame rate, time spent deciding | baseline before starting | no visible drop |
+| Works finished, people fed | 3 to 5 houses finished in 60 s; 87% of people under 0.7 hunger on average, 65 to 69% at the end (seeds 7, 11, 23) | not more than 10% worse |
+| Frame rate, time spent deciding | 59 to 60 frames a second; stepPeople 30 to 45 ms per second of real time, about 3 to 4.5% of the frame budget (seeds 7, 11, 23) | no visible drop |
 
 None of this measures whether it feels almost natural. So a report of real conversations from one run is written
 for the user to read, and in the end it is the user's impression at play that decides.
