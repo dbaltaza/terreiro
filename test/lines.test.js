@@ -113,23 +113,30 @@ const isCore = (f) => (f.part || "core") === "core";
 const everyFragment = (data) => Object.entries(data).flatMap(([intent, list]) => list.map((f) => [intent, f]));
 // (an hour or a month does not make a fragment anyone's own, so it may still count as plain)
 const plain = (f) => f.voice == null && f.role == null && f.kind == null && f.mood == null && f.from == null && f.to == null;
+// A whole word, in any language: \\b does not know that "ã" is a letter.
+const word = (alternatives, flags = "iu") => new RegExp(`(?<!\\p{L})(?:${alternatives})(?!\\p{L})`, flags);
 const SAMPLE_VARS = { who: "Teresa Lopes", res: "olive oil", stall: "bread stall", work: "a fountain", district: "the Baixa", ship: "São João", place: "the quay" };
 
 test("English and Portuguese have the same intents", () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(ptData).sort());
   assert.deepEqual(Object.keys(en).sort(), Object.keys(INTENT_VARS).sort());
 });
-test("each language has at least 800 fragments", () => {
-  for (const l of LANGS) assert.ok(new Set(everyFragment(DATA[l]).filter(([, f]) => isCore(f)).map(([, f]) => f.t)).size >= 800, l);
-});
-test("every intent has enough to say before any voice, trade or era is counted", () => {
+test("each language has between 800 and 1200 fragments", () => {
+  for (const l of LANGS) {
+    const n = new Set(everyFragment(DATA[l]).filter(([, f]) => isCore(f)).map(([, f]) => f.t)).size;
+    assert.ok(n >= 800 && n <= 1200, `${l}: ${n}`);
+  }
+});test("in every age, each intent has enough to say, for anyone and for each voice", () => {
+  const inYear = (f, y) => (f.from == null || y >= f.from) && (f.to == null || y <= f.to);
   for (const l of LANGS)
-    for (const [intent, list] of Object.entries(DATA[l])) {
-      const need = COMMON.includes(intent) ? 15 : 8;
-      assert.ok(list.filter((f) => isCore(f) && plain(f)).length >= need, `${l} ${intent}`);
-    }
-});
-test("every voice has its own words for every intent, and each trade has talk", () => {
+    for (const [intent, list] of Object.entries(DATA[l]))
+      for (const y of [1770, 1880, 1930, 1990]) {
+        const here = list.filter((f) => isCore(f) && inYear(f, y));
+        const need = COMMON.includes(intent) ? 15 : 8;
+        assert.ok(here.filter((f) => f.voice == null && f.role == null && f.kind == null && f.mood == null).length >= need, `${l} ${intent} ${y}`);
+        for (const v of VOICES) assert.ok(here.filter((f) => f.voice === v).length >= (COMMON.includes(intent) ? 4 : 1), `${l} ${intent} ${y} ${v}`);
+      }
+});test("every voice has its own words for every intent, and each trade has talk", () => {
   const trades = { role: ["porter", "builder", "guard", "shipwright"], kind: ["friar", "sailor", "galego", "fisherman", "elder", "beggar", "nun", "maid", "gentleman", "lady"] };
   for (const l of LANGS) {
     for (const [intent, list] of Object.entries(DATA[l])) for (const v of VOICES) assert.ok(list.some((f) => isCore(f) && f.voice === v), `${l} ${intent} ${v}`);
@@ -168,23 +175,57 @@ test("a line reads as one sentence whichever opening and close it gets", () => {
     }
 });
 test("no preposition stands before a place or a work in Portuguese, since nothing folds it into the article", () => {
-  for (const [intent, f] of everyFragment(ptData)) assert.ok(!/\b(em|de|por|a|ao|do|da|no|na|pelo|pela|num|numa|dos|das|até) \{(place|work|district)\}/.test(f.t), `${intent}: ${f.t}`);
+  for (const [intent, f] of everyFragment(ptData)) assert.ok(!word("(em|de|por|a|ao|do|da|no|na|pelo|pela|num|numa|dos|das|até) \\{(place|work|district)\\}").test(f.t), `${intent}: ${f.t}`);
 });
-test("nobody repeats a fragment within an intent", () => {
+test("{res} reads with every good the city has, one or many, and agrees with none of them", () => {
+  const GOODS = {
+    en: ["grain", "fish", "wine", "olive oil", "cloth", "timber", "stone", "lime", "iron", "roof tiles", "bread", "sugar", "salt cod", "coffee", "tinned fish", "cement", "steel", "glass", "groceries", "souvenirs"],
+    pt: ["trigo", "peixe", "vinho", "azeite", "pano", "madeira", "pedra", "cal", "ferro", "telha", "pão", "açúcar", "bacalhau", "café", "conservas", "cimento", "aço", "vidro", "mercearia", "lembranças"],
+  };
+  const text = readFileSync(new URL("../src/text.js", import.meta.url), "utf8");
+  const AGREES = { en: /\{res\}('s| is | are | costs? | has | was )/, pt: /\{res\} (está|estão|custa|custam|anda|andam|é |são )|(custava|custa|subir|subiu) \{res\}|(caro|cara|caros|caras|barato|barata) \{res\}|\{res\} (mais )?(caro|cara|caros|caras)/ };
+  for (const l of LANGS) {
+    for (const g of GOODS[l]) assert.ok(text.includes(`"${g}"`), g);
+    for (const [i, f] of DATA[l].dear.filter(isCore).entries()) {
+      addFragments(l, { [`t.res${i}`]: [{ t: f.t }] });
+      assert.ok(!AGREES[l].test(f.t) || f.t === "qualquer dia {res} é só para bispos.", `${l}: ${f.t}`);
+      for (const g of GOODS[l]) {
+        const s = line({ fem: false, spoken: [] }, `t.res${i}`, { res: g }, { lang: l });
+        assert.ok(s.toLowerCase().includes(g) && !s.includes("{"), s);
+      }
+    }
+  }
+});test("nobody repeats a fragment within an intent", () => {
   for (const l of LANGS)
     for (const [intent, list] of Object.entries(DATA[l])) {
       const seen = new Set();
       for (const f of list) {
-        assert.ok(!seen.has(f.t), `${l} ${intent}: ${f.t}`);
-        seen.add(f.t);
+        const key = [f.t, f.part, f.voice, f.mood].join("/"); // the same close may serve two moods
+        assert.ok(!seen.has(key), `${l} ${intent}: ${f.t}`);
+        seen.add(key);
       }
     }
+});test("nothing of the old days is said in the new", () => {
+  const OLD = {
+    en: "Count|Marquis|King|Majesty|vintens?|fifty-five|crier|the Patriarchal|ruins|the earthquake|cage|adze|steamers?|barrel|donkey|ship's biscuit|Lisbon will be finer|friars gave|if the friars",
+    pt: "Conde|Marquês|Rei|El-Rei|vint[eé]ns?|vintém|cinquenta e cinco|vossemecê|pregoeiro|réis|reis|Patriarcal|ruínas|terramotos?|gaiola|enxó|vapores|barril|naus|biscoito de bordo|Lisboa vai ficar|os frades deram|se os frades",
+  };
+  for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) if (word(OLD[l], "u").test(f.t)) assert.ok(f.to != null && f.to <= 1910, `${l} ${intent}: ${f.t}`);
 });
-test("nothing of the old days is said in the new", () => {
-  const old = /\b(Count|Marquis|King|Majesty|vint[eé]ns?|vint[eé]m|fifty-five|Conde|Marquês|Rei|El-Rei|cinquenta e cinco|vossemecê|pregoeiro|crier|réis|reis)\b/;
-  for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) if (old.test(f.t)) assert.ok(f.to != null && f.to <= 1910, `${l} ${intent}: ${f.t}`);
+test("nor is the new said in the old", () => {
+  const NEW = {
+    en: "trams?|television|wireless|satellites?|Brussels|lorry|fridge|forecast|escudo|containers?|concrete|union|buses|postcards|tourists?|pension",
+    pt: "elétricos?|televisão|telefonia|satélites?|Bruxelas|camião|frigorífico|escudo|contentores|betão|sindicato|autocarros|postais|turistas|reforma|telemóvel",
+  };
+  for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) if (word(NEW[l]).test(f.t)) assert.ok(f.from != null && f.from >= 1850, `${l} ${intent}: ${f.t}`);
 });
-test("anyone may say what is nobody's in particular: plain fragments are said by someone with a voice", () => {
+test("nobody of 1765 talks like someone of today", () => {
+  const MODERN = {
+    en: "killing me|done in|hard feelings|who cares|so what|don't get me started|nothing to see|if I'm honest|hiring|you'd never ask|moving on|chin up|take care|that'll be the day",
+    pt: "tudo bem|a sério|até mais|sem ressentimentos|palhaço|é o que é|tens um minuto|os meus problemas|chatear|um beijinho",
+  };
+  for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) if (word(MODERN[l]).test(f.t)) assert.ok(f.from >= 1900, `${l} ${intent}: ${f.t}`);
+});test("anyone may say what is nobody's in particular: plain fragments are said by someone with a voice", () => {
   const r = rng(5);
   for (const l of LANGS) {
     const plainOnes = new Set(DATA[l].weather.filter((f) => isCore(f) && f.voice == null && f.role == null && f.kind == null && f.mood == null).map((f) => f.t));
@@ -214,8 +255,8 @@ test("what names an hour or a month is said only then, and anywhere when the mom
 });
 test("in the fragments, whatever names an hour or a season carries its bound", () => {
   const NAMES = {
-    en: /\b(mornings?|noon|afternoons?|evenings?|nights?|tonight|midnight|dawn|supper|summers?|winters?|Michaelmas|June)\b/i,
-    pt: /\b(manhãs?|meio-dia|à tarde|tardes|noites?|noitinha|meia-noite|amanhecer|nascer do sol|ceia|cearam|verões|verão|invernos?|São Miguel|junho)\b/i,
+    en: word("mornings?|noon|afternoons?|evenings?|nights?|tonight|midnight|dawn|supper|summers?|winters?|Michaelmas|June"),
+    pt: word("manhãs?|amanhã de manhã|meio-dia|à tarde|tardes|noites?|noitinha|meia-noite|amanhecer|nascer do sol|ceia|cearam|verões|verão|invernos?|São Miguel|junho"),
   };
   for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) if (NAMES[l].test(f.t)) assert.ok(f.h || f.season, `${l} ${intent}: ${f.t}`);
   for (const l of LANGS)
@@ -242,9 +283,10 @@ test("the morning is not spoken of at night, nor the cold in August", () => {
       }
   }
 });
-test("no fragment says it is raining now, for it never does on screen", () => {
-  const RAINING = { en: /\b(raining|it rains|pouring|downpour|soaked|drenched|wet through|wet rails)\b/i, pt: /(a chover|está chovendo|chuvada|encharcad|molhad|aguaceiro)/i };
-  for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) assert.ok(!RAINING[l].test(f.t), `${l} ${intent}: ${f.t}`);
+test("no fragment says it is raining or foggy now, for it never is on screen", () => {
+  const RAINING = { en: word("raining|it rains|pouring|downpour|soaked|drenched|wet through|wet rails|roof's dripping"), pt: word("a chover|está chovendo|chuvada|encharcad\\S*|molhad\\S*|aguaceiro|a pingar") };
+  const FOG = { en: word("this fog|the fog's lifting|fog is lifting|foggy"), pt: word("este nevoeiro|está a levantar") };
+  for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) assert.ok(!RAINING[l].test(f.t) && !FOG[l].test(f.t), `${l} ${intent}: ${f.t}`);
 });
 test("a line too long for the balloon loses its close, then its opening", () => {
   const core = "x".repeat(60);
@@ -294,6 +336,67 @@ test("in 5000 random lines nothing passes 90 characters, unless the core itself 
     }
     for (const [intent, f] of everyFragment(DATA[l])) if (isCore(f)) assert.ok(f.t.length <= 70, `${l} ${intent}: ${f.t}`);
   }
+});
+test("an opening or a close does not say again what the sentence says", () => {
+  addFragments("pt", {
+    "t.echo": [{ t: "bem,", part: "open" }, { t: "bem dito." }, { t: "Bem dito.", part: "close" }],
+    "t.god": [{ t: "Deus me perdoe,", part: "open" }, { t: "Deus me perdoe, mas dava-lhe um estalo." }, { t: "Deus nos valha.", part: "close" }],
+    "t.both": [{ t: "Deus me perdoe,", part: "open" }, { t: "dava-lhe um estalo." }, { t: "Deus nos valha.", part: "close" }],
+    "t.fine": [{ t: "olha,", part: "open" }, { t: "dava-lhe um estalo." }, { t: "E mais nada.", part: "close" }],
+  });
+  const all = { lang: "pt", r: () => 0 };
+  assert.equal(line(who(), "t.echo", {}, all), "Bem dito.");
+  assert.equal(line(who(), "t.god", {}, all), "Deus me perdoe, mas dava-lhe um estalo.");
+  assert.equal(line(who(), "t.both", {}, all), "Deus me perdoe, dava-lhe um estalo.");
+  assert.equal(line(who(), "t.fine", {}, all), "Olha, dava-lhe um estalo. E mais nada.");
+});
+test("nothing follows a question, or a voice trailing off", () => {
+  addFragments("pt", { "t.ask": [{ t: "será?" }, { t: "Pois.", part: "close" }], "t.trail": [{ t: "e ele diz…" }, { t: "Pois.", part: "close" }] });
+  assert.equal(line(who(), "t.ask", {}, { lang: "pt", r: () => 0 }), "Será?");
+  assert.equal(line(who(), "t.trail", {}, { lang: "pt", r: () => 0 }), "E ele diz…");
+});
+test("the same word is not said twice in any real line, with every opening and close forced", () => {
+  const firstWord = (s) => s.toLowerCase().match(/\p{L}+/u)?.[0];
+  const r = rng(21);
+  const pick = (a) => a[Math.floor(r() * a.length)];
+  for (const l of LANGS) {
+    const opens = new Set(everyFragment(DATA[l]).filter(([, f]) => f.part === "open").map(([, f]) => f.t));
+    const closes = new Set(everyFragment(DATA[l]).filter(([, f]) => f.part === "close").map(([, f]) => f.t));
+    const cores = new Set(everyFragment(DATA[l]).filter(([, f]) => isCore(f)).map(([, f]) => f.t.toLowerCase()));
+    for (let i = 0; i < 4000; i++) {
+      const s = line({ fem: false, voice: pick(VOICES), mood: pick([-0.7, 0, 0.7]), spoken: [] }, pick(Object.keys(INTENT_VARS)), SAMPLE_VARS, { lang: l, r: () => (r() < 0.8 ? 0 : r()), year: 1770 });
+      if (cores.has(s.toLowerCase())) continue; // ("ora, ora, ora…" is said as it stands)
+      for (const o of opens) if (s.toLowerCase().startsWith(o.toLowerCase() + " ")) assert.notEqual(firstWord(s.slice(o.length)), firstWord(o), s);
+      for (const c of closes) if (s.endsWith(" " + c)) assert.ok(!s.slice(0, -c.length).toLowerCase().includes(c.toLowerCase()), s);
+    }
+  }
+});
+test("each way in and out goes only where it makes sense", () => {
+  const FORGIVE = { en: "God forgive me,", pt: "Deus me perdoe," };
+  const WILLING = { en: "God willing.", pt: "Se Deus quiser." };
+  for (const l of LANGS)
+    for (const [intent, f] of everyFragment(DATA[l])) {
+      if (f.t === FORGIVE[l] && f.part === "open") assert.equal(intent, "anger");
+      assert.ok(!(f.t === WILLING[l] && f.part === "close"), intent); // it only fits what is still to come, and a close cannot tell
+    }
+  // every voice has more than one close wherever closes are given, so none is a tic
+  for (const l of LANGS)
+    for (const intent of ["hunger", "fear", "anger", "tired", "dear", "weather", "work", "proud", "edict", "governor", "workView"])
+      for (const v of VOICES) assert.ok(DATA[l][intent].filter((f) => f.part === "close" && f.voice === v && f.mood == null).length >= 2, `${l} ${intent} ${v}`);
+});
+test("someone who approves does not end on a groan, nor someone against on thanks", () => {
+  const GRIM = { en: ["God help us.", "Lord have mercy.", "Always the same.", "And nobody cares."], pt: ["Valha-me Deus.", "Deus nos acuda.", "É sempre o mesmo.", "E ninguém quer saber."] };
+  const GLAD = { en: ["Thanks be to God.", "Praised be God.", "While it lasts."], pt: ["Graças a Deus.", "Louvado seja Deus.", "Enquanto dura."] };
+  const r = rng(31);
+  for (const l of LANGS)
+    for (const voice of VOICES)
+      for (const intent of ["governor", "workView", "edict"])
+        for (let i = 0; i < 300; i++) {
+          const up = line({ voice, mood: 0.8, fem: false, spoken: [] }, intent, SAMPLE_VARS, { lang: l, r: () => (r() < 0.5 ? 0 : r()), year: 1770 });
+          const down = line({ voice, mood: -0.8, fem: false, spoken: [] }, intent, SAMPLE_VARS, { lang: l, r: () => (r() < 0.5 ? 0 : r()), year: 1770 });
+          for (const g of GRIM[l]) assert.ok(!up.endsWith(" " + g), up);
+          for (const g of GLAD[l]) assert.ok(!down.endsWith(" " + g), down);
+        }
 });
 test("urgent cries are not in these files", () => {
   const CRIES = {

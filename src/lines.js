@@ -55,6 +55,13 @@ function fit(f, p, { year, h, month }) {
 const say = (t, p, vars) => t.replace(/\{([^{}|]*)\|([^{}|]*)\}/g, (_, m, f) => (p.fem ? f : m)).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// An opening or a close must not say again what the sentence says: no "well, well said", no "God help us" twice.
+const words = (s) => s.toLowerCase().match(/\p{L}+/gu) || [];
+function echoes(piece, sentence) {
+  const ps = words(piece), ss = words(sentence);
+  return ps[0] === ss[0] || ps.some((w) => (w.length >= 4 || w === "god") && ss.includes(w));
+}
+
 // One thing for this person to say about this, or null when there is nothing for them to say.
 // env: { year, h (the hour), month, near (was this just said close by?), lang, r (a chance) }.
 export function line(p, intent, vars = {}, env = {}) {
@@ -76,8 +83,10 @@ export function line(p, intent, vars = {}, env = {}) {
   const open = piece("open"), close = piece("close");
   const whole = (f) => {
     const core = say(f.t, p, vars).trim();
+    const first = open && !echoes(open, core) ? open : "";
+    const last = close && !/[?…]$/.test(core) && !echoes(close, core) && !echoes(close, first) ? close : ""; // nothing follows a question, or a voice trailing off
     const join = (...parts) => capital(parts.filter(Boolean).join(" "));
-    return [join(open, core, close), join(open, core)].find((s) => s.length <= LONGEST) ?? join(core);
+    return [join(first, core, last), join(first, core)].find((s) => s.length <= LONGEST) ?? join(core);
   };
   // the closest fit among those not said lately and not just said nearby, else among those not said lately,
   // else the one said longest ago
