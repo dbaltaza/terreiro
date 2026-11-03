@@ -765,3 +765,71 @@ test("what has just been said nearby is kept in a short ring", () => {
   const far = { x: p.x + 80, y: p.y };
   assert.ok(!mind.saidNear(far)("Line 999"), "and nobody heard it over there");
 });
+
+// ---- what they remember, in what they say ----
+import { feel } from "../src/psyche.js";
+
+test("a strong memory of someone comes up, with that person's real name", () => {
+  clock.t = 0;
+  const bad = SUBJECTS.find((x) => x.intent === "scarBad"),
+    good = SUBJECTS.find((x) => x.intent === "scarGood");
+  assert.ok(bad && good, "both subjects exist");
+  const p = person(),
+    q = person();
+  assert.ok(!(bad.weighs(p, q, ctx(1)) > 0), "nothing remembered, nothing said");
+  feel(p, { kind: "theft", who: 900, name: "Rui Gomes" });
+  assert.ok(bad.weighs(p, q, ctx(1)) > 0);
+  assert.equal(bad.vars(p, q, ctx(1)).who, "Rui Gomes");
+  feel(p, { kind: "helped", who: 901, name: "Eva Dias" });
+  assert.equal(good.vars(p, q, ctx(1)).who, "Eva Dias");
+  let spoke = 0;
+  for (let i = 0; i < 300; i++) {
+    const a = person({ voice: "blunt" }),
+      b = person();
+    feel(a, { kind: "theft", who: 900, name: "Rui Gomes" });
+    a.hunger = 0;
+    const { turns } = converse(a, b, ctx(i));
+    if (turns.some((t) => t.subject === "scarBad")) {
+      spoke++;
+      assert.ok(turns.find((t) => t.subject === "scarBad").text.includes("Rui Gomes"));
+    }
+  }
+  assert.ok(spoke > 30, "it does come up: " + spoke);
+});
+
+test("a memory of the listener is not spoken of in the third person, but shows in the tone", () => {
+  clock.t = 0;
+  const bad = SUBJECTS.find((x) => x.intent === "scarBad");
+  const p = person(),
+    q = person();
+  feel(p, { kind: "theft", who: q.id, name: q.name });
+  assert.ok(!(bad.weighs(p, q, ctx(1)) > 0), "to their face, not as a tale of someone else");
+  const sour = (withScar) => {
+    let n = 0;
+    for (let i = 0; i < 400; i++) {
+      const a = person({ voice: "blunt" }),
+        b = person({ voice: "blunt", proud: 0.9 }); // (b has a boast to make: a claim, which may be doubted)
+      feels(a, b, 0);
+      if (withScar) feel(a, { kind: "theft", who: b.id, name: b.name });
+      const { turns } = converse(b, a, ctx(i)); // b speaks first; a answers
+      n += turns.filter((t) => t.who === a && ["disagree", "mock", "doubt", "cutShort"].includes(t.subject)).length;
+    }
+    return n;
+  };
+  assert.ok(sour(true) > sour(false) * 1.3, `${sour(true)} against ${sour(false)}`);
+});
+
+test("a scar of someone who has died is spoken of without throwing", () => {
+  clock.t = 0;
+  const bad = SUBJECTS.find((x) => x.intent === "scarBad");
+  const p = person();
+  feel(p, { kind: "quarrel", who: 424242, name: "Zé Morto" }); // nobody has this id any more
+  const q = person();
+  for (let i = 0; i < 100; i++) converse(p, q, ctx(i));
+  assert.equal(bad.vars(p, q, ctx(1)).who, "Zé Morto");
+  feel(person(), { kind: "theft" }); // and one with no name at all
+  const nameless = person();
+  feel(nameless, { kind: "theft", who: 5 });
+  assert.ok(!(bad.weighs(nameless, q, ctx(1)) > 0));
+  converse(nameless, q, ctx(2));
+});

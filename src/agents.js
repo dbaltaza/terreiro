@@ -12,7 +12,7 @@ import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walk
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
 import { voiceFor } from "./lines.js";
-import { feel, stepPsyche } from "./psyche.js";
+import { feel, stepPsyche, bend } from "./psyche.js";
 import { converse, applyTalk, talkTime, pace } from "./talk.js";
 import { T, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
@@ -361,13 +361,13 @@ function remember(p, text) {
   p.hist.unshift({ t: clock.t, text });
   if (p.hist.length > 8) p.hist.length = 8;
 }
-function relate(p, q, d, why) {
+function relate(p, q, d, why, more = {}) {
   const o = p.rel.get(q.id) || { n: 0, name: q.name, why: "" };
   o.n += d;
   o.why = why;
   p.rel.set(q.id, o);
   // what mattered is kept (a greeting is not); carrying water together is the fire's own memory, not the fire's loss
-  if (why !== "fire") feel(p, { kind: why, who: q.id, name: q.name });
+  if (why !== "fire") feel(p, { kind: why, who: q.id, name: q.name, ...more });
 }
 
 // ---- plans: walking somewhere, then doing something there ----
@@ -585,7 +585,7 @@ function atStall(p, s, what, want, tip) {
 // right as they pass the truth on.
 function misled(p, tip, s) {
   const q = people.find((x) => x.id === tip.id) || { id: tip.id, name: tip.name };
-  relate(p, q, -0.8, "misled");
+  relate(p, q, -0.8, "misled", { stall: s.id }); // (and where it was)
   p.know["stall:" + s.id].contra = { who: tip.name, id: tip.id };
   p.misledT = clock.t;
   remember(p, T("told.misled", { who: tip.name, stall: stallName(s) }));
@@ -1598,7 +1598,7 @@ const pct = (v) => Math.round(Math.min(1, v) * 100);
 function bestFood(p) {
   const h = hour();
   const out = [];
-  const add = (prob, d, label, why, run) => out.push({ prob, d, label, why, run, keys: takeCited(), v: urge(p.hunger) * prob - d / 120 });
+  const add = (prob, d, label, why, run, about = null) => out.push({ prob, d, label, why, run, about, keys: takeCited(), v: urge(p.hunger) * prob - d / 120 });
   if (p.role === "varina" && p.fish > 0) add(1, 0, T("goal.eatBasket"), T("mind.basket"), (p) => eatBasket(p));
   if (p.role === "friar") {
     if (p.bread > 0) add(1, 0, T("goal.eatAlms"), T("mind.alms"), (p) => eatAlms(p));
@@ -1613,14 +1613,14 @@ function bestFood(p) {
   if (h < 6.5 || h > 19) return out.sort((a, b) => b.v - a.v)[0];
   // a fishwife crying her fish within earshot is the surest meal
   const v = people.find((q) => q.role === "varina" && q.fish > 0 && q.act?.kind === "varinaSell" && dist(p, q) < 10);
-  if (v) add(0.95, dist(p, v), T("goal.eatVarina", { who: v.name }), T("mind.crying", { who: v.name }), (p) => goVarina(p, v));
+  if (v) add(0.95, dist(p, v), T("goal.eatVarina", { who: v.name }), T("mind.crying", { who: v.name }), (p) => goVarina(p, v), { who: v.id });
   // a friend in sight with food in hand may share it, if asked
   if (p.hunger > 0.7)
     for (const [id, o] of p.rel) {
       if (o.n < 0.6) continue;
       const q = people.find((x) => x.id === id);
       if (!q || q.inside || !foodInHand(q) || dist(p, q) > 16) continue;
-      add(0.35 + 0.12 * Math.min(3, o.n), dist(p, q), T("goal.askFriend", { who: q.name }), T("mind.friendFood", { who: q.name }), (p) => askToShare(p, q));
+      add(0.35 + 0.12 * Math.min(3, o.n), dist(p, q), T("goal.askFriend", { who: q.name }), T("mind.friendFood", { who: q.name }), (p) => askToShare(p, q), { who: q.id });
       break;
     }
   for (const id of ["bread", "fish"]) {
@@ -1640,7 +1640,7 @@ function bestFood(p) {
     if (p.pref === (id === "fish" ? "fish" : "bread")) prob += 0.05;
     const stall = stallName(s);
     const why = !k ? T("mind.noIdea", { stall }) : k.v ? said(p, "stall:" + id, "sawHas", "heardHas", { stall }) : said(p, "stall:" + id, "sawEmpty", "heardEmpty", { stall }) + (ship ? T("mind.butShip") : "");
-    add(prob, Math.hypot(s.door[0] - p.x, s.door[1] - p.y), T("goal.eatStall", { stall }), why + (sour ? T("mind.sour", { who: p.sour.who, ago: ago(p.sour.t) }) : "") + (gaveUp ? T("mind.gaveUp", { ago: ago(p.gaveUp - 40) }) : ""), (p) => goBuy(p, s, k?.v ? k.from : null));
+    add(prob, Math.hypot(s.door[0] - p.x, s.door[1] - p.y), T("goal.eatStall", { stall }), why + (sour ? T("mind.sour", { who: p.sour.who, ago: ago(p.sour.t) }) : "") + (gaveUp ? T("mind.gaveUp", { ago: ago(p.gaveUp - 40) }) : ""), (p) => goBuy(p, s, k?.v ? k.from : null), { stall: id });
   }
   return out.sort((a, b) => b.v - a.v)[0];
 }
@@ -1651,9 +1651,10 @@ function weigh(p) {
   cited = [];
   // (`at`: what the work is on, a ship, a site or a hull, so the same work is known again once its
   // stage, and so its label, has moved on)
-  const add = (key, u, label, why, run, keys = [], at = null) => {
+  // `about`, when there is one, is who or what it concerns ({ who }, { stall }, { home }), for bend() to read
+  const add = (key, u, label, why, run, keys = [], at = null, about = null) => {
     const k = [...new Set([...takeCited(), ...keys])];
-    if (u > 0.01) opts.push({ key, u: Math.round(u * 100) / 100, label, why: why.filter(Boolean), run, keys: k, at });
+    if (u > 0.01) opts.push({ key, u: Math.round(u * 100) / 100, label, why: why.filter(Boolean), run, keys: k, at, ...(about && { about }) });
   };
   const t = p.traits,
     h = hour();
@@ -1663,7 +1664,7 @@ function weigh(p) {
   // eating
   if (p.hunger > 0.3) {
     const f = bestFood(p);
-    if (f) add("eat", f.v, f.label, [T("mind.hungry", { n: pct(p.hunger) }), f.why], f.run, f.keys);
+    if (f) add("eat", f.v, f.label, [T("mind.hungry", { n: pct(p.hunger) }), f.why], f.run, f.keys, null, f.about);
   }
   // the trade
   if (p.role === "porter") {
@@ -1728,14 +1729,14 @@ function weigh(p) {
   // rest
   if (p.energy < 0.6) {
     const home = p.home && Math.hypot(p.home[0] - p.x, p.home[1] - p.y) < 25;
-    add("rest", (1 - p.energy) ** 1.5 * 1.1, T(home ? "goal.restHome" : "goal.restHere"), [T("mind.tired", { n: pct(1 - p.energy) })], (p) => rest(p, home));
+    add("rest", (1 - p.energy) ** 1.5 * 1.1, T(home ? "goal.restHome" : "goal.restHere"), [T("mind.tired", { n: pct(1 - p.energy) })], (p) => rest(p, home), [], null, home ? { home: true } : null);
   }
   // company
   if (p.lonely > 0.25 && p.role !== "seller") {
     const news = Object.values(p.know).some((k) => clock.t - k.t < 30 && !k.from);
     const f = friendFor(p);
     const u = p.lonely * (0.2 + 0.55 * t.sociability) + (news ? 0.12 * t.sociability : 0);
-    if (f) add("company", u + 0.05, T("goal.friend", { who: f.name }), [T("mind.lonely"), T("mind.friend", { who: f.name, why: T("rel." + p.rel.get(f.id).why) }), news && T("mind.news")], (p) => seekFriend(p, f));
+    if (f) add("company", u + 0.05, T("goal.friend", { who: f.name }), [T("mind.lonely"), T("mind.friend", { who: f.name, why: T("rel." + p.rel.get(f.id).why) }), news && T("mind.news")], (p) => seekFriend(p, f), [], null, { who: f.id });
     else add("company", u, T("goal.company"), [T("mind.lonely"), news && T("mind.news")], (p) => seekCompany(p));
   }
   // curiosity
@@ -1761,7 +1762,7 @@ function weigh(p) {
       add("vote", 0.3 + 0.25 * t.pride + 0.2 * t.sociability + 0.4 * margin, T("goal.vote", { what }), mine.why, (p) => goVote(p, mine));
     else if (clock.t < sess.voteAt - DAY * 0.1 && t.sociability > 0.5 && margin > 0.2) {
       const f = [...p.rel].filter(([, o]) => o.n >= 0.6).map(([id]) => people.find((q) => q.id === id)).find((q) => q && !q.inside && dist(p, q) < 30 && opinion(q, sess)[0].o.key !== mine.o.key);
-      if (f) add("campaign", 0.12 + 0.35 * t.sociability + 0.25 * margin, T("goal.persuade", { who: f.name, what }), [T("mind.voteFor", { what }), ...mine.why], (p) => persuade(p, f));
+      if (f) add("campaign", 0.12 + 0.35 * t.sociability + 0.25 * margin, T("goal.persuade", { who: f.name, what }), [T("mind.voteFor", { what }), ...mine.why], (p) => persuade(p, f), [], null, { who: f.id });
     }
   }
   // speaking up
@@ -1796,7 +1797,7 @@ function weigh(p) {
   // a preacher they have heard: the devout and the frightened go to listen
   if (city.preacher && p.know.preacher && !["guard", "preacher"].includes(p.role)) {
     const q = people.find((x) => x.id === city.preacher.id);
-    if (q) add("curious", 0.05 + 0.6 * t.piety + 0.3 * fearOf(p) + 0.1 * t.curiosity, T("goal.listenPreacher", { who: q.name }), [said(p, "preacher", "preacherSaw", "preacherHeard", { who: q.name }), t.piety > 0.6 && T("mind.devout"), fearOf(p) > 0.3 && afraid(p)], (p) => listen(p, q));
+    if (q) add("curious", 0.05 + 0.6 * t.piety + 0.3 * fearOf(p) + 0.1 * t.curiosity, T("goal.listenPreacher", { who: q.name }), [said(p, "preacher", "preacherSaw", "preacherHeard", { who: q.name }), t.piety > 0.6 && T("mind.devout"), fearOf(p) > 0.3 && afraid(p)], (p) => listen(p, q), [], null, { who: q.id });
   }
   // a friend hurt and nobody with him: help him to the friars (a friar helps anyone)
   if (!injured(p))
@@ -1831,7 +1832,9 @@ function weigh(p) {
     for (let k = opts.length - 1; k >= 0; k--) if (skip.has(opts[k].key)) opts.splice(k, 1);
     if (!p.carer) add("rest", 0.6, T("goal.toFriars"), [T("mind.hurt")], (p) => takeToChurch(p, p));
   }
-  return opts;
+  // last, what they remember and how they feel: the worth of what is on the table, and nothing new on it
+  // (`add` and `injured` are there for whoever adds an option of their own to bend)
+  return bend(p, opts, { add, injured, fearOf, hour: h, people });
 }
 
 // Something that happens to them (their house shut for works, a grievance boiling over) takes over

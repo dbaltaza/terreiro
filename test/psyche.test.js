@@ -2,7 +2,7 @@
 import "./seed.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { feel, EVENTS, scarsOf, stepPsyche } from "../src/psyche.js";
+import { feel, EVENTS, scarsOf, stepPsyche, bend } from "../src/psyche.js";
 import { clock, DAY } from "../src/time.js";
 import { applyTalk } from "../src/talk.js";
 
@@ -166,4 +166,94 @@ test("a tremor is remembered by everyone who felt it", async () => {
   feelQuake(false);
   const felt = people.filter((p) => p.scars?.some((s) => s.kind === "tremor"));
   assert.ok(felt.length >= people.length - 2, felt.length + " of " + people.length);
+});
+
+// ---- memory in the weighing ----
+const opt = (key, u, o = {}) => ({ key, u, label: key, why: ["a reason"], run() {}, keys: [], at: null, ...o });
+const bctx = { injured: () => false, fearOf: () => 0 };
+const copy = (opts) => opts.map((o) => ({ ...o, why: [...o.why] }));
+
+test("misled at a stall, they think less of going there, and can say why", () => {
+  clock.t = 0;
+  const p = person();
+  feel(p, { kind: "misled", who: 2, name: "Rui", stall: "bread" });
+  assert.equal(p.scars[0].stall, "bread");
+  const out = bend(p, [opt("eat", 0.6, { about: { stall: "bread" } }), opt("eat", 0.6, { about: { stall: "fish" } })], bctx);
+  assert.ok(out[0].u < 0.6 * 0.8, "u " + out[0].u);
+  assert.equal(out[0].why.length, 2);
+  assert.ok(out[0].why[1].includes("Rui"), out[0].why[1]);
+  assert.equal(out[1].u, 0.6, "the other stall is not blamed");
+  assert.equal(out[1].why.length, 1);
+});
+
+test("someone who robbed them is not sought out, and someone kind is", () => {
+  clock.t = 0;
+  const p = person();
+  feel(p, { kind: "theft", who: 2, name: "Rui" });
+  feel(p, { kind: "helped", who: 3, name: "Eva" });
+  const out = bend(p, [opt("company", 0.5, { about: { who: 2 } }), opt("company", 0.5, { about: { who: 3 } }), opt("company", 0.5, { about: { who: 4 } })], bctx);
+  assert.ok(out[0].u < 0.35, "u " + out[0].u);
+  assert.ok(out[1].u > 0.5, "u " + out[1].u);
+  assert.equal(out[2].u, 0.5);
+  assert.ok(out[0].why.at(-1).length > 0 && out[0].why.length === 2 && out[1].why.length === 2);
+  clock.t = 40 * DAY; // and it fades
+  const late = bend(p, [opt("company", 0.5, { about: { who: 2 } })], bctx);
+  assert.equal(late[0].u, 0.5);
+});
+
+test("bend never touches fire, hurt or a hunger above 0.85", () => {
+  clock.t = 0;
+  const p = person({ mood: -0.9 });
+  feel(p, { kind: "theft", who: 2, name: "Rui" });
+  feel(p, { kind: "misled", who: 2, name: "Rui", stall: "bread" });
+  const mk = () => [opt("fire", 0.8), opt("flee", 0.5), opt("fear", 0.9), opt("help", 0.6, { about: { who: 2 } }), opt("steal", 0.4, { about: { who: 2 } }), opt("rest", 0.6, { about: { home: true } }), opt("eat", 0.7, { about: { stall: "bread" } }), opt("stroll", 0.2)];
+  const base = mk();
+  const out = bend(p, copy(base), bctx);
+  for (const i of [0, 1, 2, 3, 4]) assert.deepEqual(out[i], base[i], base[i].key);
+  assert.notEqual(out[7].u, 0.2);
+  // hurt: the rest that goes to the friars is left alone
+  const hurt = bend(p, copy(base), { ...bctx, injured: () => true });
+  assert.deepEqual(hurt[5], base[5]);
+  // a hunger above 0.85: nothing at all
+  const starving = person({ mood: -0.9, hunger: 0.9, scars: p.scars });
+  assert.deepEqual(bend(starving, copy(base), bctx), base);
+});
+
+test("work keeps at least 80% of its worth after bending", () => {
+  clock.t = 0;
+  const p = person({ mood: -1 });
+  feel(p, { kind: "theft", who: 2, name: "Rui" });
+  feel(p, { kind: "tremor" });
+  for (const about of [undefined, { who: 2 }, { stall: "bread" }, { home: true }]) {
+    const out = bend(p, [opt("work", 0.8, about && { about })], bctx);
+    assert.ok(out[0].u >= 0.64, "u " + out[0].u);
+  }
+});
+
+test("a low mood makes strolling and company worth less, and home worth more", () => {
+  clock.t = 0;
+  const low = person({ mood: -0.8 }),
+    fine = person();
+  const mk = () => [opt("stroll", 0.2), opt("company", 0.5), opt("rest", 0.5, { about: { home: true } }), opt("rest", 0.5), opt("work", 0.5)];
+  const sad = bend(low, mk(), bctx);
+  assert.ok(sad[0].u < 0.2 && sad[1].u < 0.5 && sad[2].u > 0.5, JSON.stringify(sad.map((o) => o.u)));
+  assert.equal(sad[3].u, 0.5, "rest away from home is not drawn");
+  assert.equal(sad[4].u, 0.5);
+  for (const o of sad.slice(0, 3)) assert.equal(o.why.length, 2);
+  assert.deepEqual(bend(fine, mk(), bctx).map((o) => o.u), [0.2, 0.5, 0.5, 0.5, 0.5]);
+  assert.deepEqual(bend(person({ mood: -0.2 }), mk(), bctx).map((o) => o.u), [0.2, 0.5, 0.5, 0.5, 0.5], "a mild mood is not enough");
+});
+
+test("a reason is added at most twice, and words come in both languages", async () => {
+  clock.t = 0;
+  const p = person({ mood: -0.9 });
+  feel(p, { kind: "theft", who: 2, name: "Rui" });
+  const out = bend(p, [opt("company", 0.5, { about: { who: 2 }, why: [] })], bctx);
+  assert.ok(out[0].why.length <= 2);
+  const { T, setLang } = await import("../src/text.js");
+  for (const lang of ["en", "pt"]) {
+    setLang?.(lang);
+    for (const k of ["mind.scarStall", "mind.scarWronged", "mind.scarKind", "mind.lowMood", "mind.lowMoodHome"]) assert.ok(T(k, { who: "Rui" }) && !T(k, { who: "Rui" }).startsWith("mind."), k + lang);
+  }
+  setLang?.("en");
 });

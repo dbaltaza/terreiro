@@ -7,6 +7,7 @@
 // This does not decide anything. What anyone does is still weighed in agents.js; this only keeps the memory
 // the weighing may ask of. (And it does not import agents.js: what it needs of the city comes in as ctx.)
 import { clock, DAY } from "./time.js";
+import { T } from "./text.js";
 
 // What each kind of event weighs on whoever lived it: its sign is whether it was good. A greeting, or being
 // agreed with, is not on the list: it is not remembered.
@@ -24,12 +25,15 @@ const left = (s, t = clock.t) => s.w * 0.5 ** ((t - s.t) / DAY / halfLife(s.w));
 const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
 
 // Something happened to p that they will remember. `who` is the id of the other party, if any, and `name`
-// theirs, which outlives them; `at` is only where, and is not kept.
-export function feel(p, { kind, who, name }) {
+// theirs, which outlives them; `at` is only where, and is not kept. `stall` is the id of a stall, when the
+// memory is of a place and not only of a person.
+export function feel(p, { kind, who, name, stall }) {
   const e = EVENTS[kind];
   if (!e) return;
   const scars = (p.scars ||= []);
-  scars.push({ kind, who: who ?? null, name: name ?? null, t: clock.t, w: e.w, good: e.good });
+  const scar = { kind, who: who ?? null, name: name ?? null, t: clock.t, w: e.w, good: e.good };
+  if (stall) scar.stall = stall;
+  scars.push(scar);
   if (scars.length > MOST) {
     let weakest = 0;
     for (let i = 1; i < scars.length; i++) if (Math.abs(left(scars[i])) < Math.abs(left(scars[weakest]))) weakest = i;
@@ -58,4 +62,46 @@ export function stepPsyche(p, dt, ctx) {
   target -= Math.max(0, (p.hunger || 0) - 0.5) * 0.6;
   target -= 0.5 * (ctx?.fearOf?.(p) ?? p.fear ?? 0);
   p.mood = clamp((p.mood || 0) + (clamp(target) - (p.mood || 0)) * (1 - Math.exp(-gap / TAU)));
+}
+
+// What they remember, and how they feel, bends what they are about to do. Each option of weigh() may say what
+// it is about, { stall } (an id), { who } (an id) or { home: true }, and is then worth less where they were
+// wronged or misled and more where they were done good, and a heavy mood takes the taste from strolling and
+// company and sends them home. A reason is added for each change (two at most).
+// Nothing urgent is touched: fire, flight, fear, someone hurt, a hurt body's own rest, and a hunger above 0.85;
+// and the trade keeps four parts in five of its worth, whatever they remember.
+// ctx: { injured(p) }. (It only reads ctx: the city's own functions come in through it, not by import.)
+const URGENT = new Set(["fire", "flee", "fear", "help", "steal"]);
+const LEISURE = new Set(["stroll", "company", "curious", "sights", "theatre", "school"]);
+const LOW = -0.3; // a mood worse than this is felt in what they choose
+const share = (now, full) => Math.min(1, Math.abs(now) / full);
+
+export function bend(p, opts, ctx = {}) {
+  if ((p.hunger || 0) > 0.85) return opts;
+  const hurt = !!ctx.injured?.(p);
+  const mood = p.mood || 0;
+  const scars = scarsOf(p, (s) => Math.abs(s.now) >= GONE);
+  if (!scars.length && mood >= LOW) return opts;
+  for (const o of opts) {
+    if (URGENT.has(o.key) || (hurt && o.key === "rest")) continue;
+    const before = o.u;
+    let u = o.u;
+    const a = o.about;
+    if (a?.stall) {
+      const s = scars.filter((x) => x.stall === a.stall && !x.good).sort((m, n) => Math.abs(n.now) - Math.abs(m.now))[0];
+      if (s) (u *= 1 - 0.5 * share(s.now, 0.7)), o.why.push(T("mind.scarStall", { who: s.name || "?" }));
+    } else if (a?.who != null) {
+      const mine = scars.filter((x) => x.who === a.who && x.name != null).sort((m, n) => Math.abs(n.now) - Math.abs(m.now))[0];
+      if (mine?.good) (u *= 1 + 0.3 * share(mine.now, 0.7)), o.why.push(T("mind.scarKind", { who: mine.name }));
+      else if (mine) (u *= 1 - 0.6 * share(mine.now, 0.9)), o.why.push(T("mind.scarWronged", { who: mine.name }));
+    }
+    if (mood < LOW) {
+      const heavy = Math.min(1, (LOW - mood) / 0.7); // 0 at the edge, 1 at -1
+      if (LEISURE.has(o.key)) (u *= 1 - 0.4 * heavy), o.why.push(T("mind.lowMood"));
+      else if (o.key === "rest" && a?.home) (u *= 1 + 0.4 * heavy), o.why.push(T("mind.lowMoodHome"));
+    }
+    if (o.key === "work") u = Math.max(u, before * 0.8);
+    o.u = Math.max(0.01, Math.round(u * 100) / 100);
+  }
+  return opts;
 }

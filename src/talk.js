@@ -14,6 +14,7 @@
 // also is what the other has to tell in return.
 import { line } from "./lines.js";
 import { T, hullStage } from "./text.js";
+import { scarsOf } from "./psyche.js";
 
 const GAP = 1.9; // seconds between one balloon and the next
 const MOST = 5; // nobody goes on for longer than this
@@ -21,6 +22,13 @@ const COLD = -0.5; // who feels worse than this about the other has nothing to s
 const FAST = 8; // above this speed the moment has passed before it could be answered
 
 const feels = (a, b) => a.rel?.get(b.id)?.n || 0;
+// A memory strong enough to be told about, of someone other than the one being talked to (said of "them" to their
+// face it would read wrong; of the listener, it shows in how they answer instead). The name was kept in the memory,
+// so it is there when the person is not.
+const STRONG = 0.4;
+const tale = (p, q, good) => scarsOf(p, (m) => m.name && m.who !== q.id && m.good === good && Math.abs(m.now) >= STRONG).sort((a, b) => Math.abs(b.now) - Math.abs(a.now))[0];
+// How the listener's own memories of the speaker tip how they feel: kindness warms, a wrong cools.
+const lean = (by, to) => scarsOf(by, (m) => m.who === to.id).reduce((a, m) => a + m.now, 0);
 const hostile = (a, b) => feels(a, b) < COLD || feels(b, a) < COLD;
 const clamp = (v) => Math.max(-1, Math.min(1, v));
 
@@ -40,6 +48,8 @@ export const SUBJECTS = [
   { intent: "envy", kind: "claim", weighs: (p) => !!p.wants && 0.6, words: (p, q, c) => T((c.aloud || Math.random)() < 0.5 ? "say.envy" : "say.envy2") },
   { intent: "workView", kind: "claim", weighs: (p, q, c) => !!c.session?.(p) && 0.65, vars: (p, q, c) => ({ work: c.session(p).what }) },
   { intent: "governor", kind: "claim", weighs: (p, q, c) => !!c.session?.(p) && 0.35 },
+  { intent: "scarBad", kind: "trouble", weighs: (p, q) => { const m = tale(p, q, false); return !!m && 0.3 + 0.5 * Math.abs(m.now); }, vars: (p, q) => ({ who: tale(p, q, false)?.name }) },
+  { intent: "scarGood", kind: "small", weighs: (p, q) => { const m = tale(p, q, true); return !!m && 0.25 + 0.4 * Math.abs(m.now); }, vars: (p, q) => ({ who: tale(p, q, true)?.name }) },
   { intent: "proud", reply: "reply.proud", kind: "claim", weighs: (p) => p.proud > 0.3 && 0.45 + p.proud },
   { intent: "dear", reply: "reply.dear", kind: "trouble", weighs: (p, q, c) => !!c.dear && 0.25 + 0.4 * (p.hunger || 0), vars: (p, q, c) => ({ res: c.dear }) },
   { intent: "edict", reply: "reply.edict", kind: "claim", weighs: (p, q, c) => !!c.edict?.(p) && 0.42 },
@@ -84,8 +94,10 @@ function choose(options, rng) {
 function answer(said, by, to, s) {
   const { c } = s;
   const t = by.traits,
-    warm = Math.min(1.5, Math.max(0, feels(by, to))),
-    cool = feels(by, to) < 0 ? 1 : 0,
+    mem = lean(by, to), // (what they remember of that person, besides what they feel)
+    heart = feels(by, to) + 0.6 * mem,
+    warm = Math.min(1.5, Math.max(0, heart)),
+    cool = (heart < 0 ? 1 : 0) + Math.min(1, Math.max(0, -mem)),
     hot = 1 - t.patience,
     glad = Math.max(0, by.mood || 0),
     sour = Math.max(0, -(by.mood || 0));
