@@ -18,6 +18,13 @@ export function clearSave() {
   } catch {}
 }
 
+function keptViews(v) {
+  const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, x]) => x));
+  const out = { works: pick(v?.works), trades: pick(v?.trades) };
+  if (v?.gov) out.gov = v.gov;
+  return out;
+}
+
 export function writeSave({ clock, city, people, era }) {
   const data = {
     v: 1,
@@ -73,6 +80,9 @@ export function writeSave({ clock, city, people, era }) {
         // (what mattered, as kinds and ids and a name; never the lines they have said, which are in the language running)
         scars: [...(p.scars || [])].sort((a, b) => Math.abs(b.w) - Math.abs(a.w)).slice(0, 10),
         mood: Math.round((p.mood || 0) * 100) / 100,
+        // what they think of the governor, of works and of trades: only those that are not nothing
+        views: keptViews(p.views),
+        judged: p.judged || 0,
         voice: p.voice,
         fem: p.fem,
       })),

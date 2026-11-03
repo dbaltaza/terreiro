@@ -81,3 +81,22 @@ test("scars, mood, voice and fem are saved; what they said is not; a scar of som
   assert.equal(back.voice, p.voice);
   assert.deepEqual(back.spoken, []);
 });
+
+test("views are saved, only the ones that are not nothing; an old save opens with none", () => {
+  const city = E.createCity(E.makeSites());
+  initPeople(city, {}, 20);
+  const p = people[0];
+  p.views.gov = 0.4;
+  p.views.works.statue = -0.3;
+  p.views.works.garden = 0;
+  writeSave({ clock, city, people, era: { applied: [] } });
+  const data = loadSave();
+  const s = data.people.find((q) => q.id === p.id);
+  assert.deepEqual(s.views, { gov: 0.4, works: { statue: -0.3 }, trades: {} });
+  assert.deepEqual(data.people.find((q) => q.id !== p.id).views, { works: {}, trades: {} }, "none for those with none");
+  for (const q of data.people) delete q.views;
+  reload(data);
+  const back = people.find((q) => q.id === p.id);
+  assert.deepEqual(back.views, { gov: 0, works: {}, trades: {} });
+  assert.deepEqual(back.views && Object.keys(back.views.works), []);
+});

@@ -105,3 +105,27 @@ export function bend(p, opts, ctx = {}) {
   }
   return opts;
 }
+
+// What they make of the governor, of a public work and of a trade, each from -1 (against) to 1 (for), and none
+// until something gives them one. A topic is "gov", "work:<kind>" or "trade:<role>"; p.views keeps numbers under
+// those keys and no words. A view is changed by what happens to them (an edict that fed them or left them
+// hungry) and by what a friend says to them, a little at a time.
+const slot = (p, topic) => {
+  const v = (p.views ||= { gov: 0, works: {}, trades: {} });
+  v.works ||= {};
+  v.trades ||= {};
+  const [kind, name] = String(topic).split(":");
+  return kind === "work" ? [v.works, name] : kind === "trade" ? [v.trades, name] : [v, "gov"];
+};
+export function viewOf(p, topic) {
+  if (!p.views) return 0;
+  const [o, k] = slot(p, topic);
+  return o[k] || 0;
+}
+// `by` is signed, and a view stays within [-1, 1].
+export function swayView(p, topic, by) {
+  if (!by || !topic) return 0;
+  const [o, k] = slot(p, topic);
+  o[k] = Math.round(clamp((o[k] || 0) + by) * 1000) / 1000;
+  return o[k];
+}

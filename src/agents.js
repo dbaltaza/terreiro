@@ -12,7 +12,7 @@ import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walk
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
 import { voiceFor } from "./lines.js";
-import { feel, stepPsyche, bend } from "./psyche.js";
+import { feel, stepPsyche, bend, viewOf as view, swayView } from "./psyche.js";
 import { converse, applyTalk, talkTime, pace } from "./talk.js";
 import { T, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
@@ -128,8 +128,19 @@ function look(p) {
   if (Math.hypot(p.x - FISH_LANDING.x, p.y - FISH_LANDING.y) < 16) learn(p, "falua", !!(city.falua && city.falua.state === "docked" && city.falua.fish > 0));
   if (city.decree && city.decree.posted && Math.hypot(p.x - BOARD.x, p.y - BOARD.y) < 3.5 && (knows(p, "decree") || 0) < city.decree.id) {
     learn(p, "decree", city.decree.id);
+    judge(p, city.decree);
     remember(p, T("told.decree", { gist: gist(city.decree) }));
   }
+}
+// An edict that put bread in the mouths of the city is judged by who was fed and who was not: once per edict, when it
+// reaches them, a fed person thinks a little better of the governor and a hungry one a little worse.
+const FED = ["grain", "fish"];
+function judge(p, decree) {
+  if ((p.judged || 0) >= decree.id) return;
+  p.judged = decree.id;
+  if (!decree.alms && !decree.orders?.some((o) => FED.includes(o.res))) return;
+  const h = p.hunger || 0;
+  swayView(p, "gov", h > 0.5 ? -0.08 : h < 0.3 ? 0.08 : 0);
 }
 function stallHas(s) {
   return s.goods.some((g) => city.stock[g] >= 1);
@@ -1215,6 +1226,7 @@ export function proclaim(decree) {
             for (const q of around(p, 9)) {
               if (q === p || q.inside || (knows(q, "decree") || 0) >= decree.id) continue;
               learn(q, "decree", decree.id, p.name);
+              judge(q, decree);
               remember(q, `${p.name}: ${T("told.decree", { gist: gist(decree) })}`);
               bubble(q, m === "paper" ? ICON.PAPER : ICON.SCROLL, 2);
               if (!q.carry && !q.act && q.role !== "seller" && q.whyKey !== "flee") stay(q, 4 + r() * 4, "listen", {}, { face: [p.x, p.y] }); // nobody running from the river stops
@@ -1245,6 +1257,7 @@ function broadcast(decree, m) {
     const hears = m === "social" ? q.era >= 1960 && r() < 0.75 : q.inside || near;
     if (!hears) continue;
     learn(q, "decree", decree.id, who);
+    judge(q, decree);
     remember(q, `${who}: ${T("told.decree", { gist: gist(decree) })}`);
     if (!q.inside) bubble(q, icon, 2.5);
     if (!q.inside && !q.carry && !q.act && near && m !== "social") stay(q, 4 + r() * 4, "listen", {}, { face: RADIO });
@@ -1332,6 +1345,7 @@ function makePerson(kind, cell, o = {}) {
   p.voice = voiceFor(p.traits);
   p.scars = []; // what mattered to them (psyche.js)
   p.mood = 0;
+  p.views = { gov: 0, works: {}, trades: {} }; // what they think of the governor, of works and of trades (psyche.js)
   p.spoken = []; // the last lines they said, so they do not say them again
   // they dress as people did when they were twenty, and live their three score years and ten, more or less
   p.era = fashionOf(p.born + 20);
@@ -1432,6 +1446,8 @@ function restorePeople(saved) {
     p.voice = s.voice || voiceFor(p.traits);
     p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good }));
     p.mood = s.mood || 0;
+    p.judged = s.judged || 0;
+    p.views = { gov: s.views?.gov || 0, works: { ...s.views?.works }, trades: { ...s.views?.trades } };
     if (s.inside) (p.inside = true), taken.delete(p.cell);
     nextId = Math.max(nextId, p.id + 1);
   }
@@ -2390,7 +2406,9 @@ export function opinion(p, s) {
       const home = p.home && E.districtOf(...p.home) === o.district ? (o.kind.startsWith("renew") ? 0.45 : 0.15) : 0;
       const lean = p.leaning?.[o.key] || 0;
       const fancy = hash(p.id, s.id, o.kind.length) * 0.25;
-      return { o, score: base + home + lean + fancy, why: [T("mind." + why), home && T("mind.voteHome"), lean > 0.1 && T("mind.voteFriends")].filter(Boolean) };
+      // what they think of this sort of work, for or against, weighs a little more than a whim and less than a home
+      const seen = view(p, "work:" + o.kind) * 0.3;
+      return { o, score: base + home + lean + fancy + seen, why: [T("mind." + why), home && T("mind.voteHome"), lean > 0.1 && T("mind.voteFriends"), seen > 0.03 && T("mind.voteViewFor"), seen < -0.03 && T("mind.voteViewAgainst")].filter(Boolean) };
     })
     .sort((a, b) => b.score - a.score);
 }
@@ -2805,7 +2823,7 @@ function sharedNews(p, q) {
 function viewOf(p) {
   const s = session(),
     o = s && opinion(p, s)[0];
-  return o && { key: o.o.key, what: workName(o.o) };
+  return o && { key: o.o.key, what: workName(o.o), kind: o.o.kind };
 }
 function talkWith(p, news) {
   const dear = ["grain", "fish"].find((g) => (city.price[g] || 1) > 1.4);
@@ -3143,4 +3161,4 @@ export function ageOf(p) {
 }
 export { why as setWhy, remember, exchange, learn, newsLine };
 // the workings of a mind, for the tests and for poking at from the console
-export const mind = { opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };
+export const mind = { judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };

@@ -14,7 +14,7 @@
 // also is what the other has to tell in return.
 import { line } from "./lines.js";
 import { T, hullStage } from "./text.js";
-import { scarsOf } from "./psyche.js";
+import { scarsOf, viewOf, swayView } from "./psyche.js";
 
 const GAP = 1.9; // seconds between one balloon and the next
 const MOST = 5; // nobody goes on for longer than this
@@ -31,6 +31,9 @@ const tale = (p, q, good) => scarsOf(p, (m) => m.name && m.who !== q.id && m.goo
 const lean = (by, to) => scarsOf(by, (m) => m.who === to.id).reduce((a, m) => a + m.now, 0);
 const hostile = (a, b) => feels(a, b) < COLD || feels(b, a) < COLD;
 const clamp = (v) => Math.max(-1, Math.min(1, v));
+// What p thinks of the work before the council (the view they hold of it, if any).
+const workTopic = (p, c) => { const k = c.session?.(p)?.kind; return k ? "work:" + k : null; };
+const workOf = (p, c) => viewOf(p, workTopic(p, c));
 
 // What people talk about, most pressing first. Each row is one subject: to add one is to add a row.
 //   intent:  what line() is asked for; or words(p, q, c) gives the sentence itself, and intent only names it
@@ -46,8 +49,9 @@ export const SUBJECTS = [
   { intent: "anger", reply: "reply.anger", kind: "trouble", weighs: (p) => p.anger > 0.3 && 0.6 + p.anger },
   { intent: "tired", reply: "reply.tired", kind: "trouble", weighs: (p) => p.energy < 0.35 && 0.3 + (1 - p.energy) * 0.7 },
   { intent: "envy", kind: "claim", weighs: (p) => !!p.wants && 0.6, words: (p, q, c) => T((c.aloud || Math.random)() < 0.5 ? "say.envy" : "say.envy2") },
-  { intent: "workView", kind: "claim", weighs: (p, q, c) => !!c.session?.(p) && 0.65, vars: (p, q, c) => ({ work: c.session(p).what }) },
-  { intent: "governor", kind: "claim", weighs: (p, q, c) => !!c.session?.(p) && 0.35 },
+  { intent: "workView", kind: "claim", weighs: (p, q, c) => !!c.session?.(p) && 0.65 + 0.1 * Math.abs(workOf(p, c)), vars: (p, q, c) => ({ work: c.session(p).what }), topic: (p, c) => workTopic(p, c) },
+  // (a firm view of the governor is brought up whether or not there is a session, but never ahead of a trouble)
+  { intent: "governor", kind: "claim", weighs: (p, q, c) => { const v = Math.abs(viewOf(p, "gov")); return Math.max(!!c.session?.(p) && 0.35 + 0.1 * v, v >= 0.3 && 0.2 + 0.3 * v); }, topic: () => "gov" },
   { intent: "scarBad", kind: "trouble", weighs: (p, q) => { const m = tale(p, q, false); return !!m && 0.3 + 0.5 * Math.abs(m.now); }, vars: (p, q) => ({ who: tale(p, q, false)?.name }) },
   { intent: "scarGood", kind: "small", weighs: (p, q) => { const m = tale(p, q, true); return !!m && 0.25 + 0.4 * Math.abs(m.now); }, vars: (p, q) => ({ who: tale(p, q, true)?.name }) },
   { intent: "proud", reply: "reply.proud", kind: "claim", weighs: (p) => p.proud > 0.3 && 0.45 + p.proud },
@@ -235,7 +239,7 @@ const PROMISES = /very person|so much to tell|looking for you all|at last, |quem
 // unless the two of them heard it differently.)
 const TONE = { agree: 1, console: 2, forgive: 2, apology: 1, greet: 0.5, doubt: -0.25, disagree: -1, mock: -1.5, cutShort: -2, "reply.fear": 2, "reply.newsNew": 0.5, "reply.newsKnown": 0.5, "reply.newsAgainst": -0.25 };
 const toneOf = (subject) => TONE[subject] ?? (subject.startsWith("reply.") ? 1 : 0);
-function marks(turns, p, q) {
+function marks(turns, p, q, c) {
   const went = turns.reduce((a, t) => a + toneOf(t.subject), 0);
   const rel = went < 0 ? Math.max(-0.6, -0.15 + 0.15 * went) : went === 0 ? 0.1 : Math.min(0.4, 0.15 + 0.05 * went);
   const mood = went < 0 ? Math.max(-0.1, -0.03 + 0.02 * went) : Math.min(0.05, 0.01 + 0.01 * went);
@@ -246,12 +250,24 @@ function marks(turns, p, q) {
   // one who was consoled remembers it
   const eased = turns.find((t) => t.subject === "console" || t.subject === "reply.fear");
   if (eased) effects.push({ on: eased.who === p ? q : p, with: eased.who, rel: 0.1, why: "comfort", mood: 0.05 });
+  // a view said and taken in (agreed with) moves the listener's a little towards it: as far as they are friends, and
+  // as far as they are not too proud to be told. Disagreeing moves no one (the cost of it is in the tone above).
+  for (const [i, t] of turns.entries()) {
+    const topic = t.row?.topic?.(t.who, c);
+    if (!topic || t.news || turns[i + 1]?.subject !== "agree") continue;
+    const v = viewOf(t.who, topic);
+    if (Math.abs(v) < 0.1) continue;
+    const to = t.who === p ? q : p;
+    const friend = Math.min(1, Math.max(0, feels(to, t.who) / 2));
+    const by = Math.sign(v) * Math.min(1, 2 * Math.abs(v)) * (0.01 + 0.1 * friend) * (1.2 - to.traits.pride) * (0.75 + 0.5 * c.rng());
+    effects.push({ on: to, view: { topic, by } });
+  }
   return effects;
 }
 
 export function converse(p, q, c) {
   const planned = plan(p, q, c);
-  const effects = marks(planned, p, q);
+  const effects = marks(planned, p, q, c);
   const shown = c.speed > FAST ? planned.slice(0, 1) : planned;
   const said = [];
   const turns = [];
@@ -266,7 +282,12 @@ export function converse(p, q, c) {
     let text;
     if (t.news) text = T("say." + t.news.key, t.news.vars || {});
     else if (t.row?.words) text = t.row.words(t.who, other, c);
-    else text = line(t.who, t.subject, t.about?.vars?.(t.who, other, c) || {}, env);
+    else {
+      // what they think of the governor or of a work shows in how they say it: the view is their mood for this line
+      const topic = t.row?.topic?.(t.who, c);
+      const who = topic ? ((t.who.spoken ||= []), { ...t.who, mood: viewOf(t.who, topic), spoken: t.who.spoken }) : t.who;
+      text = line(who, t.subject, t.about?.vars?.(t.who, other, c) || {}, env);
+    }
     if (!text) continue;
     text = text[0].toUpperCase() + text.slice(1);
     said.push(text);
@@ -277,6 +298,7 @@ export function converse(p, q, c) {
 
 export function applyTalk({ effects }, c) {
   for (const e of effects) {
+    if (e.view) swayView(e.on, e.view.topic, e.view.by);
     if (e.rel && e.with) c.relate(e.on, e.with, e.rel, e.why);
     if (e.mood) e.on.mood = clamp((e.on.mood || 0) + e.mood);
     if (e.scar && c.feel) c.feel(e.on, { kind: e.scar, who: e.with?.id, name: e.with?.name }); // (a quarrel is remembered)
