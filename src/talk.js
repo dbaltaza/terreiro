@@ -14,7 +14,7 @@
 // also is what the other has to tell in return.
 import { line } from "./lines.js";
 import { T, hullStage } from "./text.js";
-import { scarsOf, viewOf, swayView, aimOf, aimWords, settleAims, AIM_KINDS } from "./psyche.js";
+import { scarsOf, viewOf, swayView, aimOf, aimWords, settleAims, standing, AIM_KINDS } from "./psyche.js";
 
 const GAP = 1.9; // seconds between one balloon and the next
 const MOST = 5; // nobody goes on for longer than this
@@ -282,6 +282,8 @@ function marks(turns, p, q, c) {
       for (const [a, b] of [[sorry.who, to], [to, sorry.who]]) effects.push({ on: a, aim: { kinds: ["peace", "score"], who: b.id, met: true, forgiven: true } }, { on: a, with: b, rel: 1, why: "talk" });
     } else if (meant) effects.push({ on: sorry.who, aim: { kinds: ["peace"], who: to.id, met: false } });
   }
+  // whoever speaks up for a work has staked something on it (a lost vote is then felt as a failure)
+  for (const t of turns) if (t.subject === "aim.work") effects.push({ on: t.who, spoke: "work" });
   // a view said and taken in (agreed with) moves the listener's a little towards it: as far as they are friends, and
   // as far as they are not too proud to be told. Disagreeing moves no one (the cost of it is in the tone above).
   for (const [i, t] of turns.entries()) {
@@ -336,11 +338,11 @@ export function applyTalk({ effects }, c) {
   for (const e of effects) {
     if (e.view) swayView(e.on, e.view.topic, e.view.by);
     if (e.aim) settleAims(e.on, e.aim);
-    // (whether they were friends is as it stood before these words)
-    const friend = e.with && feels(e.on, e.with) > 0.5;
+    if (e.spoke && aimOf(e.on, e.spoke)) aimOf(e.on, e.spoke).spoke = true;
+    const had = e.with ? standing(e.on.rel?.get(e.with.id)) : {}; // (as they stood before these words)
     if (e.rel && e.with) c.relate(e.on, e.with, e.rel, e.why);
     if (e.mood) e.on.mood = clamp((e.on.mood || 0) + e.mood);
-    if (e.scar && c.feel) c.feel(e.on, { kind: e.scar, who: e.with?.id, name: e.with?.name, ...(friend && { friend }) }); // (a quarrel is remembered)
+    if (e.scar && c.feel) c.feel(e.on, { kind: e.scar, who: e.with?.id, name: e.with?.name, ...had }); // (a quarrel is remembered)
   }
 }
 

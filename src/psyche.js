@@ -9,13 +9,20 @@
 import { clock, DAY } from "./time.js";
 import { T, workName } from "./text.js";
 
+// How two people stood before whatever has just happened: what feel() wants to know of it. (A relation is there once
+// they have had anything to do with each other.)
+export const standing = (o) => (o ? { known: true, ...(o.n < -0.5 && { sour: true }) } : {});
+
 // What each kind of event weighs on whoever lived it: its sign is whether it was good. A greeting, or being
 // agreed with, is not on the list: it is not remembered.
-const W = { misled: -0.7, theft: -0.9, quarrel: -0.8, refused: -0.3, arrest: -0.9, silenced: -0.4, argued: -0.3, shared: 0.5, alms: 0.5, helped: 0.6, tookIn: 0.7, beam: 0.3, fish: 0.2, tremor: -0.8, fire: -0.7, hurt: -0.8, launch: 0.5, voteWon: 0.4, voteLost: -0.3, aimMet: 0.6, aimFailed: -0.5 };
+const W = { misled: -0.7, theft: -0.9, quarrel: -0.8, refused: -0.3, arrest: -0.9, silenced: -0.4, argued: -0.3, shared: 0.5, alms: 0.5, helped: 0.6, tookIn: 0.7, beam: 0.3, fish: 0.2, tremor: -0.8, fire: -0.7, hurt: -0.8, launch: 0.5, voteWon: 0.4, voteLost: -0.3, aimMet: 0.6, aimFailed: -0.3 };
 export const EVENTS = Object.fromEntries(Object.entries(W).map(([kind, w]) => [kind, { w, good: w > 0 }]));
 
 const MOST = 30; // nobody keeps more than this
 const GONE = 0.05; // what weighs less than this is forgotten
+const HEARD = 0.25; // what a wrong done to someone else weighs, against one done to them
+const SCAR_SHARE = 0.375; // how much of what they carry is felt in the mood: one tremor behind them, about -0.3
+const MORE_OF_IT = 0.25; // and of more of the same kind, how much: a fourth aftershock is not four times the fright
 const EVERY = 5; // seconds of the clock between one thinking over of how they feel and the next
 const TAU = 15; // seconds the mood takes to come most of the way to where it is headed
 
@@ -26,15 +33,18 @@ const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
 
 // Something happened to p that they will remember. `who` is the id of the other party, if any, and `name`
 // theirs, which outlives them; `at` is only where, and is not kept. `stall` is the id of a stall, when the
-// memory is of a place and not only of a person. `friend`: they were friends until this happened. `heard`: it was
-// done to someone else, and they only saw it or were told. (Both bear on what they set their mind on, below.)
-export function feel(p, { kind, who, name, stall, friend, heard }) {
+// memory is of a place and not only of a person. `known`: they knew each other before this. `sour`: and it had
+// already gone bad between them. `heard`: it was done to someone else, and they only saw it or were told. (These bear
+// on what they set their mind on, below.)
+export function feel(p, { kind, who, name, stall, known, sour, heard }) {
   const e = EVENTS[kind];
   if (!e) return;
   const scars = (p.scars ||= []);
-  const scar = { kind, who: who ?? null, name: name ?? null, t: clock.t, w: e.w, good: e.good };
+  // (what was only seen or heard of is not what was done to them: it weighs little, and fades in a day)
+  const scar = { kind, who: who ?? null, name: name ?? null, t: clock.t, w: heard ? e.w * HEARD : e.w, good: e.good };
   if (stall) scar.stall = stall;
-  if (friend) scar.friend = true;
+  if (known) scar.known = true;
+  if (sour) scar.sour = true;
   if (heard) scar.heard = true;
   scars.push(scar);
   if (scars.length > MOST) {
@@ -59,13 +69,25 @@ export function stepPsyche(p, dt, ctx) {
   const gap = p.psyche;
   p.psyche = 0;
   if (p.scars?.length) p.scars = p.scars.filter((s) => Math.abs(left(s)) >= GONE);
-  let target = 0;
-  for (const s of p.scars || []) target += left(s) * 0.6;
-  target = clamp(target, -0.8, 0.8);
+  let target = clamp(feltFromScars(p), -0.8, 0.8);
   target -= Math.max(0, (p.hunger || 0) - 0.5) * 0.6;
   target -= 0.5 * (ctx?.fearOf?.(p) ?? p.fear ?? 0);
   p.mood = clamp((p.mood || 0) + (clamp(target) - (p.mood || 0)) * (1 - Math.exp(-gap / TAU)));
   thinkOverAims(p, gap, ctx || {});
+}
+
+// What they carry, as the mood feels it: the heaviest of each kind in full, and the rest of that kind only a little.
+function feltFromScars(p) {
+  const top = {},
+    all = {};
+  for (const s of p.scars || []) {
+    const now = left(s);
+    all[s.kind] = (all[s.kind] || 0) + now;
+    if (Math.abs(now) > Math.abs(top[s.kind] || 0)) top[s.kind] = now;
+  }
+  let felt = 0;
+  for (const k in top) felt += top[k] + (all[k] - top[k]) * MORE_OF_IT;
+  return felt * SCAR_SHARE;
 }
 
 // What they have set their mind on, for days: at most two at a time, each a kind and ids and numbers and perhaps the
@@ -74,27 +96,33 @@ export function stepPsyche(p, dt, ctx) {
 //   score  { who, name }                 settle with someone who misled or robbed them
 //   job                                  find work
 //   friend                               find a friend
-//   work   { work, district, key, sid, won? }  see a work built, one they back before the council
+//   work   { work, district, key, sid, won?, spoke? }  see a work built, one they care about before the council
 //   house  { district, look, tried }     get the house done up
 //   fear                                 keep away from what frightened them
 //   leave                                leave Lisbon
 // Born and ended here, when they think things over; what it changes is in bend(), and what they say of it in talk.js.
-// ctx (all optional): { fearOf, find(id), canHire(p), session(), opinion(p, s), homeDone(p, since), say(p, intent) }.
+// A purpose is someone's own, not a crowd's: only so many in the city hold the same kind at once.
+// ctx (all optional): { fearOf, find(id), canHire(p), session(), opinion(p, s), homeDone(p, since), say(p, intent), shareHolding(kind) }.
 export const AIM_KINDS = ["peace", "score", "job", "friend", "work", "house", "fear", "leave"];
 const AIM_FOR = 6 * DAY; // the longest anyone keeps at one
 const AIM_REST = 2 * DAY; // how long before they set their mind on the same sort of thing again
 const AIMS_AT_ONCE = 2;
+const KIND_SHARE = 0.2; // of the city, at most, holding any one kind
+const WORK_SHARE = 0.15; // (and of the works, fewer)
 const LEAVE_AFTER = 3 * DAY; // of hunger and a bad mood together
 const NO_AIMS = new Set(["crier", "marques", "preacher", "leaving", "seller", "tourist"]); // (a part to play, or only passing through)
 
 export const aimOf = (p, kind, who) => p.aims?.find((a) => a.kind === kind && (who === undefined || a.who === who));
 const hasFriend = (p, ctx) => [...(p.rel || [])].some(([id, o]) => o.n >= 1 && (!ctx.find || ctx.find(id)));
 
-function setMind(p, kind, o = {}) {
-  const aims = (p.aims ||= []);
-  if (aims.length >= AIMS_AT_ONCE) return;
-  if (o.who != null ? aims.some((a) => a.who === o.who) : aimOf(p, kind) || p.aimRest?.[kind] > clock.t) return;
-  aims.push({ kind, ...o, born: clock.t, until: clock.t + AIM_FOR });
+function roomFor(p, kind, who, ctx) {
+  const aims = p.aims || [];
+  if (aims.length >= AIMS_AT_ONCE) return false;
+  if (who != null ? aims.some((a) => a.who === who) : aimOf(p, kind) || p.aimRest?.[kind] > clock.t) return false;
+  return (ctx.shareHolding?.(kind) ?? 0) < (kind === "work" ? WORK_SHARE : KIND_SHARE);
+}
+function setMind(p, kind, o, ctx) {
+  if (roomFor(p, kind, o.who, ctx)) (p.aims ||= []).push({ kind, ...o, born: clock.t, until: clock.t + AIM_FOR });
 }
 // An aim is over: met (true), failed (false) or simply dropped (null). What is met or failed is kept, of no one in
 // particular (or it would come up in talk as what that person did), and may be said aloud.
@@ -118,11 +146,17 @@ function howItEnds(p, a, fear, ctx) {
   if (a.kind === "score" && ctx.find?.(a.who)?.jailed > clock.t) return true;
   if (a.kind === "job" && p.role !== "resident") return true;
   if (a.kind === "friend" && hasFriend(p, ctx)) return true;
-  if (a.kind === "work" && !a.won && ctx.session && ctx.session()?.id !== a.sid) return false; // the vote went against it
+  if (a.kind === "work" && !a.won && ctx.session) {
+    const now = ctx.session();
+    if (a.sid == null && now?.options?.some((o) => o.key === a.key)) a.sid = now.id; // (back from a save, the question still open)
+    if (a.sid == null) return null;
+    // the vote went against it: a failure only for someone who had gone about saying so
+    if (now?.id !== a.sid) return a.spoke ? false : null;
+  }
   if (a.kind === "house" && ctx.homeDone?.(p, a.born)) return true;
   if (a.kind === "fear" && fear < 0.2 && clock.t - a.born >= DAY) return true;
   if (a.kind === "leave" && (p.hunger || 0) < 0.4 && (p.mood || 0) > -0.3) return null; // life has improved
-  if (clock.t >= a.until) return a.won ? null : false; // (voted through and still building is no failure of theirs)
+  if (clock.t >= a.until) return null; // time passes, and they let it go: nothing to remember
 }
 function thinkOverAims(p, gap, ctx) {
   if (!p.traits) return;
@@ -133,7 +167,8 @@ function thinkOverAims(p, gap, ctx) {
   const t = p.traits,
     fear = ctx.fearOf?.(p) ?? p.fear ?? 0;
   p.lonelyFor = (p.lonely || 0) > 0.6 ? (p.lonelyFor || 0) + gap : 0;
-  p.wretchedFor = (p.hunger || 0) > 0.6 && (p.mood || 0) < -0.5 ? (p.wretchedFor || 0) + gap : 0;
+  // (a meal does not wipe out days of it: it wears off as slowly as it came)
+  p.wretchedFor = Math.max(0, (p.wretchedFor || 0) + ((p.hunger || 0) > 0.6 && (p.mood || 0) < -0.5 ? gap : -gap));
   for (const a of [...(p.aims || [])]) {
     const end = howItEnds(p, a, fear, ctx);
     if (end !== undefined) endAim(p, a, end, ctx);
@@ -144,23 +179,46 @@ function thinkOverAims(p, gap, ctx) {
     s.thought = true;
     if (s.who == null || s.heard) continue;
     const fellOut = s.kind === "quarrel" || s.kind === "argued";
-    if (fellOut && s.friend && t.patience > 0.5) setMind(p, "peace", { who: s.who, name: s.name });
-    else if ((s.kind === "misled" || s.kind === "theft" || s.kind === "argued") && t.pride > 0.5) setMind(p, "score", { who: s.who, name: s.name });
+    if (fellOut && s.known && t.patience > 0.4) setMind(p, "peace", { who: s.who, name: s.name }, ctx);
+    // (a wrong done to them, in the proud; hard words only with someone it had already gone bad with)
+    else if (s.kind === "argued" ? s.sour && t.pride > 0.5 : (s.kind === "misled" || s.kind === "theft") && t.pride > 0.7) setMind(p, "score", { who: s.who, name: s.name }, ctx);
   }
   // and how things stand
-  if (fear > 0.6 && t.patience < 0.4) setMind(p, "fear");
-  if (p.wretchedFor >= LEAVE_AFTER) setMind(p, "leave");
+  if (fear > 0.6 && t.patience < 0.3) setMind(p, "fear", {}, ctx);
+  if (p.wretchedFor >= LEAVE_AFTER && p.role === "resident") setMind(p, "leave", {}, ctx); // (those with a trade stay by it)
   // (someone may have gone and asked already, before they thought it over: the want is still theirs)
   const want = p.wants || p.wanted;
   p.wanted = null;
-  if (want) setMind(p, "house", { district: want.district, look: want.look, tried: clock.t });
-  if (p.lonelyFor >= DAY && t.sociability > 0.5 && !hasFriend(p, ctx)) setMind(p, "friend");
-  if (p.role === "resident" && (p.kind === "capote" || p.hired) && ctx.canHire?.(p)) setMind(p, "job");
+  if (want) setMind(p, "house", { district: want.district, look: want.look, tried: clock.t }, ctx);
+  if (p.lonelyFor >= DAY && t.sociability > 0.5 && !hasFriend(p, ctx)) setMind(p, "friend", {}, ctx);
+  if (p.role === "resident" && (p.kind === "capote" || p.hired) && ctx.canHire?.(p)) setMind(p, "job", {}, ctx);
+  // a work: only for someone of the character to take it up, who holds a view of it or feels strongly
   const s = ctx.session?.();
-  if (s && !aimOf(p, "work") && (p.aims?.length || 0) < AIMS_AT_ONCE) {
+  if (s && (t.pride + t.curiosity > 1.1 || t.diligence > 0.6) && roomFor(p, "work", null, ctx)) {
     const top = ctx.opinion(p, s)[0];
-    if (top?.score > 0.6) setMind(p, "work", { work: top.o.kind, district: top.o.district, key: top.o.key, sid: s.id });
+    if (top && (viewOf(p, "work:" + top.o.kind) > 0.5 || top.score > 0.85)) setMind(p, "work", { work: top.o.kind, district: top.o.district, key: top.o.key, sid: s.id }, ctx);
   }
+}
+// An aim as a save has it, or nothing if it is not one: whatever else a save holds, it cannot throw later. The question
+// a work was before may be long settled by the time they are back, so that is asked again (howItEnds).
+const isText = (v) => typeof v === "string" && v.length > 0;
+export function keptAim(a) {
+  if (!a || !AIM_KINDS.includes(a.kind) || !Number.isFinite(a.born) || !Number.isFinite(a.until)) return null;
+  const out = { kind: a.kind, born: a.born, until: a.until };
+  if (Number.isFinite(a.tried)) out.tried = a.tried;
+  if (a.kind === "peace" || a.kind === "score") {
+    if (!Number.isFinite(a.who) || !isText(a.name)) return null;
+    Object.assign(out, { who: a.who, name: a.name });
+  } else if (a.kind === "work") {
+    if (!isText(a.work) || !isText(a.district)) return null;
+    Object.assign(out, { work: a.work, district: a.district, key: isText(a.key) ? a.key : null, sid: null });
+    if (a.won === true) out.won = true;
+    if (a.spoke === true) out.spoke = true;
+  } else if (a.kind === "house") {
+    if (!isText(a.look) || !isText(a.district)) return null;
+    Object.assign(out, { look: a.look, district: a.district });
+  }
+  return out;
 }
 // The one line for the panel, in the language running: the first thing they set their mind on, and why.
 export function aimLine(p) {
@@ -262,6 +320,8 @@ function aimBears(a, o) {
 // And what it puts on the table that was not there. Through weigh's own add: it is weighed with the rest, and nobody
 // goes without weighing it. What they have just tried they do not try again straight away.
 const AIM_AGAIN = DAY / 4;
+const PEACE_CHASES = 2; // someone who has moved on by the time they get there is gone after, this many times
+const LEAVE_WORTH = 0.75; // once they have made up their mind, above most of what a day holds
 function offerAims(p, opts, aims, ctx, under) {
   if (!ctx.add) return;
   const t = p.traits || {};
@@ -273,7 +333,7 @@ function offerAims(p, opts, aims, ctx, under) {
     const trying = (run) => (p) => ((a.tried = clock.t), run(p));
     if (a.kind === "peace") {
       const q = ctx.find?.(a.who);
-      if (q && !q.inside && rested(a) && Math.hypot(q.x - p.x, q.y - p.y) < 50 && !has((o) => o.key === "company" && o.about?.who === a.who)) offer("company", 0.35 + 0.3 * (t.patience || 0), T("goal.peace", { who: a.name }), why, trying((p) => ctx.seekFriend(p, q)), [], null, { who: a.who });
+      if (q && !q.inside && rested(a) && Math.hypot(q.x - p.x, q.y - p.y) < 50 && !has((o) => o.key === "company" && o.about?.who === a.who)) offer("company", 0.35 + 0.3 * (t.patience || 0), T("goal.peace", { who: a.name }), why, trying((p) => ctx.seekFriend(p, q, PEACE_CHASES)), [], null, { who: a.who });
     } else if (a.kind === "job") {
       if (ctx.canHire?.(p) && !has((o) => o.key === "job")) offer("job", 0.3 + 0.5 * (t.diligence || 0), T("goal.askWork"), why, (p) => ctx.askForWork(p));
     } else if (a.kind === "friend") {
@@ -286,7 +346,7 @@ function offerAims(p, opts, aims, ctx, under) {
     } else if (a.kind === "fear") {
       if (!has((o) => o.key === "pray") && rested(a)) offer("pray", 0.25 + 0.4 * (t.piety || 0), T("goal.pray"), why, trying((p) => ctx.pray(p)));
     } else if (a.kind === "leave") {
-      if (clock.t - a.born >= DAY && ctx.canLeave?.(p)) ctx.add("leave", 0.75, T("goal.leave"), why, (p) => ctx.leaveLisbon(p));
+      if (clock.t - a.born >= DAY && ctx.canLeave?.(p)) offer("leave", LEAVE_WORTH, T("goal.leave"), why, (p) => ctx.leaveLisbon(p));
     }
   }
 }

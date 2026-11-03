@@ -12,7 +12,7 @@ import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walk
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
 import { voiceFor, line } from "./lines.js";
-import { feel, stepPsyche, bend, viewOf as view, swayView, aimOf, endAim, AIM_KINDS } from "./psyche.js";
+import { feel, stepPsyche, bend, viewOf as view, swayView, aimOf, endAim, keptAim, standing, AIM_KINDS } from "./psyche.js";
 import { converse, applyTalk, talkTime, pace } from "./talk.js";
 import { T, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
@@ -374,13 +374,13 @@ function remember(p, text) {
   if (p.hist.length > 8) p.hist.length = 8;
 }
 function relate(p, q, d, why, more = {}) {
+  const had = standing(p.rel.get(q.id)); // (as they stood before this)
   const o = p.rel.get(q.id) || { n: 0, name: q.name, why: "" };
-  const friend = o.n > 0.5; // (as it stood before this)
   o.n += d;
   o.why = why;
   p.rel.set(q.id, o);
   // what mattered is kept (a greeting is not); carrying water together is the fire's own memory, not the fire's loss
-  if (why !== "fire") feel(p, { kind: why, who: q.id, name: q.name, ...(friend && { friend }), ...more });
+  if (why !== "fire") feel(p, { kind: why, who: q.id, name: q.name, ...had, ...more });
 }
 
 // ---- plans: walking somewhere, then doing something there ----
@@ -1452,11 +1452,12 @@ function restorePeople(saved) {
     const p = makePerson(s.kind, c, { role: s.role === "preacher" && city.preacher?.id !== s.id ? "leaving" : s.role });
     Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, fem: s.fem ?? femOf(s.kind, s.name), traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, fearWhy: s.fearWhy || null, proud: s.proud || 0, proudWhy: s.proudWhy || null, hist: s.hist || [], rel: new Map(s.rel || []) });
     p.voice = s.voice || voiceFor(p.traits);
-    p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good, thought: true }));
+    p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good, thought: true, ...(c.stall && { stall: c.stall }), ...(c.known && { known: true }), ...(c.sour && { sour: true }), ...(c.heard && { heard: true }) }));
     p.mood = s.mood || 0;
     p.judged = s.judged || 0;
     p.views = { gov: s.views?.gov || 0, works: { ...s.views?.works }, trades: { ...s.views?.trades } };
-    p.aims = (s.aims || []).filter((a) => AIM_KINDS.includes(a?.kind)).slice(0, 2);
+    p.aims = (Array.isArray(s.aims) ? s.aims : []).map(keptAim).filter(Boolean).slice(0, 2);
+    p.aimRest = Object.fromEntries(AIM_KINDS.filter((k) => Number.isFinite(s.aimRest?.[k])).map((k) => [k, s.aimRest[k]]));
     p.lonelyFor = s.lonelyFor || 0;
     p.wretchedFor = s.wretchedFor || 0;
     if (s.inside) (p.inside = true), taken.delete(p.cell);
@@ -2009,8 +2010,9 @@ function friendFor(p) {
   }
   return best;
 }
-function seekFriend(p, q) {
+function seekFriend(p, q, chases = 0) {
   go(p, q.x + (r() - 0.5) * 2, q.y + (r() - 0.5) * 2, "seekFriend", { who: q.name }, (p) => {
+    if (dist(p, q) >= 3 && chases > 0 && !q.inside) return seekFriend(p, q, chases - 1); // they have moved on: after them
     // there: if the friend is free, they talk; if not, a wave and on their way
     if (dist(p, q) < 3 && !q.inside && !q.carry && !["work", "queue", "quarrel", "talk", "post"].includes(q.act?.kind)) return talk(p, q);
     stay(p, 2, null, null, { icon: ICON.HAT, iconT: 1.2, face: [q.x, q.y], kind: "idle" });
@@ -2452,6 +2454,8 @@ function persuade(p, q) {
     if (dist(p, q) > 3 || q.inside) return;
     const s = session(),
       mine = s && opinion(p, s)[0];
+    const backing = aimOf(p, "work");
+    if (backing) backing.spoke = true;
     sway(p, q);
     sway(p, q);
     talk(p, q, mine && { teller: p, key: "vote", vars: { what: workName(mine.o) }, view: true });
@@ -2503,7 +2507,7 @@ export function voted(s, win) {
 export function vetoed(result) {
   for (const p of people)
     if (p.ballot?.sid === result.id && p.ballot.key === result.winner.key) (p.anger = Math.min(1, p.anger + 0.2)), remember(p, T("told.vetoed", { what: workName(result.winner) }));
-  for (const p of people) for (const a of [...(p.aims || [])]) if (a.kind === "work" && a.key === result.winner.key) endAim(p, a, false, ofCity);
+  for (const p of people) for (const a of [...(p.aims || [])]) if (a.kind === "work" && a.key === result.winner.key) endAim(p, a, a.spoke ? false : null, ofCity);
 }
 // A public work is up: whoever had set their mind on seeing one of the kind has seen it.
 function workFinished(s) {
@@ -2704,17 +2708,16 @@ function askForWork(p) {
 }
 
 // Having had enough, someone gives up on Lisbon and takes ship: one a day in the whole city at most, never so many
-// that it falls below four in five of those it began with, and never someone with a part to play. They walk to the quay
+// that it falls below four in five of those it began with, and only someone with no trade or part to play, as in migrate(). They walk to the quay
 // and are gone. Their door stays among the homes for whoever comes next, and whoever had an aim about them finds them
 // gone when they next think it over. migrate() brings newcomers as there is room, as for anyone who has left.
 const NOT_SETTLED = new Set(["crier", "marques", "leaving", "preacher", "tourist"]);
-const NEVER_LEAVE = new Set([...NOT_SETTLED, "seller"]);
 const LEAVE_FROM = [77.5, -2]; // the Cais das Colunas
 function settled() {
   return people.filter((p) => !NOT_SETTLED.has(p.role));
 }
 function canLeave(p) {
-  return !NEVER_LEAVE.has(p.role) && clock.t - (city.leftT ?? -Infinity) >= DAY && settled().length - 1 >= 0.8 * city.people0;
+  return p.role === "resident" && clock.t - (city.leftT ?? -Infinity) >= DAY && settled().length - 1 >= 0.8 * city.people0;
 }
 function leaveLisbon(p) {
   if (!canLeave(p)) return stroll(p);
@@ -2743,7 +2746,7 @@ const homeDone = (p, since) => {
   return mine != null && !!city.renovated?.some((h) => h.bid === mine && h.t >= since);
 };
 // What of the city a mind may ask of, for psyche.js, which does not import this file.
-const ofCity = { fearOf, find: findPerson, canHire, session, opinion, homeDone, say: sayAim, shaking: () => !!(city.quake && shaking()), siteOf: (kind) => busy.find((s) => s.job === kind && !s.done), canLeave, leaveLisbon, seekFriend, seekCompany, askForWork, askForWorks, watchWorks, pray };
+const ofCity = { fearOf, find: findPerson, canHire, session, opinion, homeDone, say: sayAim, shareHolding: (kind) => people.filter((q) => aimOf(q, kind)).length / Math.max(1, people.length), shaking: () => !!(city.quake && shaking()), siteOf: (kind) => busy.find((s) => s.job === kind && !s.done), canLeave, leaveLisbon, seekFriend, seekCompany, askForWork, askForWorks, watchWorks, pray };
 
 // ---- the step ----
 const near = new Map(); // people by tile, rebuilt each frame
@@ -2957,6 +2960,7 @@ function talk(p, q, opening = null) {
     return;
   }
   applyTalk(result, ctx);
+  for (const e of result.effects) if (e.aim && e.on === p) city.counts[e.aim.forgiven ? "forgiven" : "refusedPeace"] = (city.counts[e.aim.forgiven ? "forgiven" : "refusedPeace"] || 0) + 1;
   for (const t of result.turns) sayText(t.who, t.text, false, t.after / pace(speed), t.who === p ? q : p);
 }
 

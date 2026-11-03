@@ -85,6 +85,7 @@ export function writeSave({ clock, city, people, era }) {
         judged: p.judged || 0,
         // what they have set their mind on: kinds, ids, names and numbers; and how long they have been lonely, or wretched
         aims: p.aims || [],
+        aimRest: p.aimRest || {},
         lonelyFor: Math.round(p.lonelyFor || 0),
         wretchedFor: Math.round(p.wretchedFor || 0),
         voice: p.voice,

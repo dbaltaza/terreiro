@@ -7,10 +7,12 @@ import { execFileSync } from "node:child_process";
 import * as E from "../src/economy.js";
 import { rng } from "../src/iso.js";
 import { initPeople, people, mind, learn, exchange } from "../src/agents.js";
-import { AIM_KINDS, aimLine, aimOf, stepPsyche, feel, bend } from "../src/psyche.js";
+import { AIM_KINDS, aimLine, aimOf, stepPsyche, feel, bend, swayView } from "../src/psyche.js";
 import { BERTHS } from "../src/places.js";
 import { converse, applyTalk } from "../src/talk.js";
 import { clock, DAY } from "../src/time.js";
+import { T } from "../src/text.js";
+import { nearestShop } from "../src/shops.js";
 
 const city = E.createCity(E.makeSites(), { stock: { grain: 40, fish: 40 } });
 initPeople(city, {}, 170);
@@ -68,21 +70,27 @@ test("peace is born of what happened, and ends when it should", () => {
   mind.relate(p, q, -2, "quarrel");
   think(p);
   const a = aimOf(p, "peace", q.id);
-  assert.ok(a, "fell out with a friend, and is patient");
+  assert.ok(a, "fell out with someone they knew, and is patient enough");
   assert.equal(a.name, q.name);
   assert.equal(a.until, a.born + 6 * DAY);
 
-  const impatient = someone("resident", { patience: 0.3 });
+  const impatient = someone("resident", { patience: 0.4 });
   impatient.rel.set(q.id, { n: 0.8, name: q.name });
   mind.relate(impatient, q, -2, "quarrel");
   think(impatient);
   assert.ok(!aimOf(impatient, "peace"), "the impatient do not go looking to make it up");
 
   const stranger = someone("resident", { patience: 0.8 });
-  stranger.rel.set(q.id, { n: 0.3, name: q.name });
   mind.relate(stranger, q, -2, "quarrel");
   think(stranger);
-  assert.ok(!aimOf(stranger, "peace"), "nor over someone who was no friend");
+  assert.ok(!aimOf(stranger, "peace"), "nor over a stranger in a queue");
+
+  // hard words will do it too, with anyone they knew, however slightly
+  const slight = someone("resident", { patience: 0.45 });
+  slight.rel.set(q.id, { n: 0.05, name: q.name });
+  applyTalk({ effects: [{ on: slight, with: q, rel: -0.3, why: "words", scar: "argued" }] }, mind.talkWith(slight, null));
+  think(slight);
+  assert.ok(aimOf(slight, "peace", q.id), "from words as well as a quarrel");
 
   // face to face: the first word is the apology, and the answer ends it for both
   beside(p, q);
@@ -110,11 +118,12 @@ test("peace refused to their face has failed", () => {
   applyTalk(r, c);
   assert.ok(!aimOf(p, "peace"));
   assert.equal(scarred(p, "aimFailed"), 1);
+  assert.equal(p.scars.find((x) => x.kind === "aimFailed").w, -0.3);
 });
 
 test("score is born of what happened, and ends when it should", () => {
   at();
-  const p = someone("resident", { pride: 0.8 }), q = someone("merchant"), humble = someone("resident", { pride: 0.3 }), witness = someone("resident", { pride: 0.8 });
+  const p = someone("resident", { pride: 0.8 }), q = someone("merchant"), humble = someone("resident", { pride: 0.7 }), witness = someone("resident", { pride: 0.8 });
   feel(p, { kind: "misled", who: q.id, name: q.name, stall: "bread" });
   feel(humble, { kind: "theft", who: q.id, name: q.name });
   feel(witness, { kind: "theft", who: q.id, name: q.name, heard: true });
@@ -134,9 +143,11 @@ test("score is born of what happened, and ends when it should", () => {
   feel(r, { kind: "theft", who: q.id, name: q.name });
   think(r);
   assert.ok(aimOf(r, "score", q.id));
+  r.say = null;
   days(r, 6.1);
   assert.ok(!aimOf(r, "score"), "six days at most");
-  assert.ok(scarred(r, "aimFailed") >= 1);
+  assert.equal(scarred(r, "aimFailed"), 0, "time passing leaves nothing to remember");
+  assert.equal(r.say, null, "and nothing to say");
   // on an apology
   at();
   const s = someone("resident", { pride: 0.8, patience: 1, piety: 1 }), t = someone("merchant", { patience: 0.8 });
@@ -151,19 +162,24 @@ test("score is born of what happened, and ends when it should", () => {
   assert.ok(!aimOf(t, "peace"));
 });
 
-test("a quarrel in talk starts a score through the argued scar", () => {
+test("a quarrel in talk starts a score only where it had already gone bad", () => {
   at();
-  const p = someone("resident", { pride: 0.8 }), q = someone("merchant");
-  const c = mind.talkWith(p, null);
-  applyTalk({ effects: [{ on: p, with: q, rel: -0.3, why: "words", mood: -0.05, scar: "argued" }] }, c);
-  think(p);
-  assert.ok(aimOf(p, "score", q.id));
-  // and between friends, in the patient, it is peace they want
+  const q = someone("merchant"), c = mind.talkWith(q, null);
+  const words = (p) => (applyTalk({ effects: [{ on: p, with: q, rel: -0.3, why: "words", mood: -0.05, scar: "argued" }] }, c), think(p), p);
+  assert.ok(!aimOf(words(someone("resident", { pride: 0.9 })), "score"), "one bad talk with a stranger is no score");
+  const fine = someone("resident", { pride: 0.9, patience: 0.2 });
+  fine.rel.set(q.id, { n: 0.1, name: q.name });
+  assert.ok(!aimOf(words(fine), "score"), "nor with someone they were on good terms with");
+  const sour = someone("resident", { pride: 0.8, patience: 0.2 });
+  sour.rel.set(q.id, { n: -0.6, name: q.name });
+  assert.ok(aimOf(words(sour), "score", q.id), "it had gone bad already");
+  const meek = someone("resident", { pride: 0.3, patience: 0.2 });
+  meek.rel.set(q.id, { n: -0.6, name: q.name });
+  assert.ok(!aimOf(words(meek), "score"), "and they have the pride for it");
+  // and between those who know each other, in the patient, it is peace they want
   const f = someone("resident", { patience: 0.8, pride: 0.8 });
-  f.rel.set(q.id, { n: 0.9, name: q.name });
-  applyTalk({ effects: [{ on: f, with: q, rel: -0.5, why: "words", mood: -0.05, scar: "argued" }] }, c);
-  think(f);
-  assert.ok(aimOf(f, "peace", q.id), "the friendship as it was before the words is what counts");
+  f.rel.set(q.id, { n: -0.6, name: q.name });
+  assert.ok(aimOf(words(f), "peace", q.id));
   assert.ok(!aimOf(f, "score"));
 });
 
@@ -217,44 +233,105 @@ test("work is born of what happened, and ends when it should", () => {
   at();
   const sess = { id: 901, options: [{ kind: "granary", district: "baixa", key: "granary:baixa" }, { kind: "theatre", district: "baixa", key: "theatre:baixa" }], voteAt: clock.t + DAY };
   city.council.session = sess;
+  const keen = (traits, o = {}) => Object.assign(someone("resident", traits), { starved: 4, home: null }, o); // (the granary: 0.9 and more)
   try {
-    const p = someone("resident");
-    p.starved = 4; // (the granary: 0.9 and more)
-    p.home = null;
-    const lost = someone("resident");
-    lost.starved = 4;
-    lost.home = null;
-    for (const x of [p, lost]) think(x);
+    const p = keen({ diligence: 0.8 }), lost = keen({ pride: 0.7, curiosity: 0.5 }), spoke = keen({ diligence: 0.8 });
+    for (const x of [p, lost, spoke]) think(x);
     const a = aimOf(p, "work");
-    assert.ok(a, "backs a work before the council");
+    assert.ok(a, "feels strongly, and the sort to take it up");
     assert.equal(a.work, "granary");
-    const none = someone("resident");
-    none.starved = 0;
-    none.home = null;
-    think(none);
-    assert.ok(!aimOf(none, "work"), "an opinion no firmer than most is no purpose");
-    // the vote: won, it stands until the work is up; lost, it has failed
+    assert.ok(aimOf(lost, "work"), "pride and curiosity will do for it");
+    const idle = keen({ diligence: 0.5, pride: 0.5, curiosity: 0.5 });
+    think(idle);
+    assert.ok(!aimOf(idle, "work"), "feeling strongly is not enough without the character");
+    // an opinion like most people's is no purpose; a view long held is
+    const mild = keen({ diligence: 0.8 }, { starved: 0 });
+    const top = mind.opinion(mild, sess)[0];
+    assert.ok(top.score <= 0.85 - 0.18, "score " + top.score);
+    think(mild);
+    assert.ok(!aimOf(mild, "work"));
+    clock.t += 6;
+    swayView(mild, "work:" + top.o.kind, 0.6);
+    assert.ok(mind.opinion(mild, sess)[0].score <= 0.85);
+    think(mild);
+    assert.equal(aimOf(mild, "work")?.work, top.o.kind, "it comes of the view");
+
+    // the line itself, either side of it
+    const says = (score) => ({ fearOf: () => 0, session: () => sess, opinion: () => [{ o: sess.options[0], score }] });
+    const under = someone("resident", { diligence: 0.8 }), over = someone("resident", { diligence: 0.8 });
+    stepPsyche(under, 6, says(0.85));
+    stepPsyche(over, 6, says(0.86));
+    assert.ok(!aimOf(under, "work") && aimOf(over, "work"), "above 0.85");
+
+    // neither at rest from the last one, nor when plenty hold it, is the question even asked of them
+    let asked = 0;
+    const count = { fearOf: () => 0, session: () => sess, opinion: (...x) => (asked++, mind.opinion(...x)) };
+    const rested = keen({ diligence: 0.8 });
+    rested.aimRest = { work: clock.t + 100 };
+    stepPsyche(rested, 6, count);
+    assert.equal(asked, 0, "at rest");
+    assert.ok(!aimOf(rested, "work"));
+    const crowded = keen({ diligence: 0.8 });
+    stepPsyche(crowded, 6, { ...count, shareHolding: () => 0.15 });
+    assert.equal(asked, 0, "the city has its share");
+    assert.ok(!aimOf(crowded, "work"));
+    stepPsyche(crowded, 6, { ...count, shareHolding: () => 0.14 });
+    assert.equal(asked, 1);
+    assert.ok(aimOf(crowded, "work"), "and with room, it is");
+    // the real count, in the real city
+    const given = people.filter((x) => !x.aims?.length).slice(0, Math.ceil(people.length * 0.16));
+    for (const x of given) x.aims = [{ kind: "work", work: "granary", district: "baixa", key: "k", sid: 901, born: clock.t, until: clock.t + 100 }];
+    const late = keen({ diligence: 0.8 });
+    think(late);
+    for (const x of given) x.aims = [];
+    assert.ok(!aimOf(late, "work"), "at most about 15% of the city");
+
+    // to speak up for it is to stake something on it
+    const c = (i) => ({ ...mind.talkWith(spoke, null), rng: rng(i), speed: 1, near: null });
+    const other = someone("merchant");
+    for (let i = 0; i < 60 && !aimOf(spoke, "work").spoke; i++) {
+      spoke.spoken = [];
+      const r = converse(spoke, other, c(i));
+      if (r.turns.some((t) => t.subject === "aim.work" && t.who === spoke)) applyTalk(r, c(i));
+    }
+    assert.equal(aimOf(spoke, "work").spoke, true, "said so to someone");
+
+    // the vote: won, it stands until the work is up; lost, it is let go, a failure only for whoever spoke for it
     a.key = "granary:baixa";
-    aimOf(lost, "work").key = "theatre:baixa";
-    aimOf(lost, "work").work = "theatre";
-    p.ballot = lost.ballot = null;
+    for (const x of [lost, spoke]) Object.assign(aimOf(x, "work"), { key: "theatre:baixa", work: "theatre" });
+    for (const x of [p, lost, spoke]) (x.ballot = null), (x.say = null);
     city.council.session = null;
     mind.voted(sess, sess.options[0]);
     clock.t += 6;
-    think(p);
-    think(lost);
+    for (const x of [p, lost, spoke]) think(x);
     assert.ok(aimOf(p, "work"), "it won: now to see it built");
     assert.ok(!aimOf(lost, "work"), "it lost");
-    assert.equal(scarred(lost, "aimFailed"), 1);
+    assert.equal(scarred(lost, "aimFailed"), 0, "and they already have the vote to remember");
+    assert.equal(lost.say, null, "no chorus");
+    assert.ok(!aimOf(spoke, "work"));
+    assert.equal(scarred(spoke, "aimFailed"), 1, "having gone about saying so");
+    assert.ok(spoke.say?.text);
     mind.workFinished({ job: "granary" });
     assert.ok(!aimOf(p, "work"), "built");
     assert.equal(scarred(p, "aimMet"), 1);
-    // and the governor's veto ends it too
-    const vetoed = someone("resident");
+    // and the governor's veto ends it, on the same terms
+    const vetoed = someone("resident"), loud = someone("resident");
     hold(vetoed, "work", { work: "granary", district: "baixa", key: "granary:baixa", sid: 901, won: true });
+    hold(loud, "work", { work: "granary", district: "baixa", key: "granary:baixa", sid: 901, won: true, spoke: true });
     mind.vetoed({ id: 901, winner: sess.options[0] });
-    assert.ok(!aimOf(vetoed, "work"));
-    assert.equal(scarred(vetoed, "aimFailed"), 1);
+    assert.ok(!aimOf(vetoed, "work") && !aimOf(loud, "work"));
+    assert.equal(scarred(vetoed, "aimFailed"), 0);
+    assert.equal(scarred(loud, "aimFailed"), 1);
+    // back from a save: the question still open, it is theirs again; settled, they let it go with nothing to remember
+    const back = someone("resident"), gone = someone("resident");
+    hold(back, "work", { work: "granary", district: "baixa", key: "granary:baixa", sid: null, spoke: true });
+    hold(gone, "work", { work: "granary", district: "baixa", key: "old", sid: null, spoke: true });
+    city.council.session = sess;
+    think(back);
+    think(gone);
+    assert.equal(aimOf(back, "work")?.sid, 901);
+    assert.ok(!aimOf(gone, "work"));
+    assert.equal(scarred(gone, "aimFailed"), 0);
   } finally {
     city.council.session = null;
   }
@@ -290,12 +367,17 @@ test("house is born of what happened, and ends when it should", () => {
 
 test("fear is born of what happened, and ends when it should", () => {
   at();
-  const p = someone("resident", { patience: 0.2 }), steady = someone("resident", { patience: 0.7 });
+  const p = someone("resident", { patience: 0.2 }), steady = someone("resident", { patience: 0.3 });
   p.fear = steady.fear = 0.8;
   think(p);
   think(steady);
   assert.ok(aimOf(p, "fear"), "frightened, and no patience with it");
   assert.ok(!aimOf(steady, "fear"));
+  // and however many are frightened, only so many make a purpose of it
+  const late = someone("resident", { patience: 0.1 });
+  late.fear = 0.8;
+  stepPsyche(late, 6, { fearOf: (x) => x.fear, shareHolding: () => 0.2 });
+  assert.ok(!aimOf(late, "fear"), "no more than a fifth of the city");
   p.fear = 0.05;
   clock.t += 6;
   think(p);
@@ -320,6 +402,20 @@ test("leave is born of what happened, and ends when it should", () => {
   assert.ok(aimOf(p, "leave"), "three days hungry and low");
   hold3(fed, 3.2, (x) => Object.assign(x, { hunger: 0.2, mood: -0.7 }));
   assert.ok(!aimOf(fed, "leave"), "low, but fed, they stay");
+  for (const role of ["porter", "builder", "guard", "friar", "shipwright", "merchant"]) {
+    const x = people.find((y) => y.role === role) ? someone(role) : null;
+    if (!x) continue;
+    hold3(x, 3.1);
+    assert.ok(!aimOf(x, "leave"), role + " stays by the trade");
+  }
+  // a meal does not wipe out days of it
+  const dips = someone("resident");
+  hold3(dips, 2);
+  hold3(dips, 0.5, (x) => Object.assign(x, { hunger: 0.2, mood: -0.7 }));
+  hold3(dips, 1.4);
+  assert.ok(!aimOf(dips, "leave"), "what the meal took off has still to be made up");
+  hold3(dips, 0.2);
+  assert.ok(aimOf(dips, "leave"));
   // life improves: it is dropped, and is no failure
   const failedBefore = scarred(p, "aimFailed");
   Object.assign(p, { hunger: 0.2, mood: 0 });
@@ -383,12 +479,14 @@ test("aims hold ids and keys, not text: a save holds nothing to translate, and a
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   const { writeSave, loadSave } = await import("../src/save.js");
   p.lonelyFor = 120;
+  p.aimRest = { job: clock.t + 200 };
   city.leftT = 50;
   writeSave({ clock, city, people, era: { applied: [] } });
   const data = loadSave();
   const s = data.people.find((x) => x.id === p.id);
   assert.deepEqual(s.aims, [a]);
   assert.equal(s.lonelyFor, 120);
+  assert.deepEqual(s.aimRest, p.aimRest);
   assert.equal(data.city.leftT, 50);
   // restored, with rubbish and an old save's nothing
   const before = [...people];
@@ -397,13 +495,25 @@ test("aims hold ids and keys, not text: a save holds nothing to translate, and a
   const old = data.people.slice(0, 3).map((x) => ({ ...x }));
   delete old[0].aims;
   delete old[0].lonelyFor;
-  old[1].aims = [a, { kind: "nonsense" }, null, { ...a, kind: "friend" }, { ...a, kind: "job" }];
+  old[1].aims = [{ kind: "nonsense" }, null, 7, { kind: "peace", who: "x", name: 5, born: 1, until: 2 }, { kind: "score", who: 3, born: 1, until: 2 }, { kind: "work", work: 7, district: "baixa", born: 1, until: 2 }, { kind: "work", work: "granary", born: 1, until: 2 }, { kind: "house", born: 1, until: 2 }, { kind: "job", born: "soon", until: 2 }, a, { ...a, kind: "friend" }, { ...a, kind: "job" }];
+  old[1].aimRest = { job: 500, nonsense: 9, friend: "soon" };
+  old[1].scars = [{ kind: "misled", who: 3, name: "R", t: 1, w: -0.7, good: false, stall: "bread", known: true, sour: true, heard: true }];
+  old[2].aims = "corrupt";
+  old[2].aimRest = 7;
+  const saved = old[0];
+  saved.aims = [{ kind: "work", work: "granary", district: "baixa", key: "k", sid: 901, born: 1, until: 2e9, spoke: true, won: true, junk: "x" }];
   try {
     initPeople(c2, {}, 0, old);
-    assert.deepEqual(people[0].aims, []);
+    assert.deepEqual(people[0].aims, [{ kind: "work", born: 1, until: 2e9, work: "granary", district: "baixa", key: "k", sid: null, won: true, spoke: true }], "the question it was before is asked again");
     assert.equal(people[0].lonelyFor, 0);
-    assert.equal(people[1].aims.length, 2, "two at most, of kinds that exist");
-    assert.ok(people[1].aims.every((x) => AIM_KINDS.includes(x.kind)));
+    assert.deepEqual(people[0].aimRest, {});
+    assert.deepEqual(people[1].aims, [a, { kind: "friend", born: a.born, until: a.until }], "two at most, whole, of kinds that exist");
+    assert.deepEqual(people[1].aimRest, { job: 500 });
+    assert.deepEqual(people[2].aims, []);
+    assert.deepEqual(people[2].aimRest, {});
+    for (const x of people) assert.doesNotThrow(() => aimLine(x));
+    const { stall, known, sour, heard, thought } = people[1].scars[0];
+    assert.deepEqual({ stall, known, sour, heard, thought }, { stall: "bread", known: true, sour: true, heard: true, thought: true }, "a scar comes back as it went");
   } finally {
     people.length = 0;
     people.push(...before);
@@ -438,6 +548,15 @@ test("each aim changes what they would do, and the option says why", () => {
     assert.ok(seek.why.some((w) => w.includes(x.name)));
     seek.run(r);
     assert.equal(r.whyKey, "seekFriend");
+    // moved on by the time they get there: after them, twice, and then they let it be for now
+    for (const chase of [true, true, false]) {
+      x.x += 8;
+      const { arrive } = r.task;
+      r.task = null; // (as the walk does on getting there)
+      arrive(r);
+      assert.equal(!!r.task, chase);
+    }
+    r.act = null;
     assert.ok(!opt(r, (o) => o.about?.who === x.id), "and not again straight away");
     mind.drop(r);
   }
@@ -449,13 +568,14 @@ test("each aim changes what they would do, and the option says why", () => {
     p.know["stall:bread"] = { ...k };
     p.know["stall:fish"] = { v: false, t: clock.t, from: null };
     p.pref = "bread";
+    Object.assign(p, { x: nearestShop("bread", p.x, p.y).door[0], y: nearestShop("bread", p.x, p.y).door[1] }); // (no walk to weigh against it)
     const without = mind.trust(p, q.id);
     const u0 = opt(p, (o) => o.key === "eat" && o.about?.stall === "bread")?.u;
     hold(p, "score", { who: q.id, name: q.name });
     assert.ok(mind.trust(p, q.id) < without);
     const eat = opt(p, (o) => o.key === "eat" && o.about?.stall === "bread");
     assert.ok(eat.u < u0, `${eat.u} < ${u0}`);
-    assert.ok(eat.why.join(" ").includes(q.name), eat.why.join(" | "));
+    assert.ok(eat.why.join(" ").includes(T("mind.aim.score", { who: q.name })), eat.why.join(" | "));
     p.know["stall:cloth"] = { v: true, t: clock.t - 50, from: null };
     q.know["stall:cloth"] = { v: false, t: clock.t, from: null };
     exchange(p, q);
@@ -685,6 +805,17 @@ test("leaving is rare: at most one a day, never below 80%", () => {
     const a = someone("resident"), b = someone("resident"), c = someone("resident");
     const crier = people.find((p) => p.role === "crier") || blank({ id: 88100, name: "C", role: "crier", rel: new Map(), know: {}, x: 70, y: 30 });
     assert.equal(mind.canLeave(crier), false, "never a fixed role");
+    for (const role of ["porter", "builder", "guard", "friar", "shipwright", "merchant", "seller"]) {
+      const x = people.find((y) => y.role === role);
+      if (x) assert.equal(mind.canLeave(x), false, "nor " + role);
+    }
+    // and it stays under real work in hand, should someone with some hold it all the same
+    const added = [];
+    const worker = someone("resident");
+    hold(worker, "leave").born = clock.t - 2 * DAY;
+    bend(worker, [{ key: "work", u: 0.5, label: "w", why: [], run() {}, keys: [], at: null }], { add: (key, u) => added.push([key, u]), canLeave: () => true, injured: () => false });
+    assert.deepEqual(added, [["leave", 0.45]]);
+    worker.aims = [];
     assert.equal(mind.canLeave(a), true);
     const home = a.home;
     mind.leaveLisbon(a);
@@ -742,7 +873,32 @@ test("meeting an aim leaves a memory and raises the mood; failing lowers it", ()
   assert.equal(scarred(glad, "aimMet"), 1);
   assert.equal(scarred(sad, "aimFailed"), 1);
   assert.ok(g > n + 0.1, `${g} against ${n}`);
-  assert.ok(s < n - 0.1, `${s} against ${n}`);
+  assert.ok(s < n - 0.03, `${s} against ${n}`);
+});
+
+test("one tremor behind them, a fed person sits near -0.3; more of them, and what was only heard of, add little", () => {
+  at();
+  const settle = (p) => {
+    for (let i = 0; i < 25; i++) (clock.t += 6), mind.thinkOver(p, 6);
+    return p.mood;
+  };
+  const one = someone("merchant");
+  feel(one, { kind: "tremor" });
+  const m1 = settle(one);
+  assert.ok(m1 < -0.2 && m1 > -0.35, "one tremor: " + m1);
+  const three = someone("merchant");
+  for (let i = 0; i < 3; i++) feel(three, { kind: "tremor" });
+  const m3 = settle(three);
+  assert.ok(m3 > -0.5 && m3 < m1, "three: " + m3);
+  // a thief talked of all over town
+  const told = someone("merchant", { pride: 0.1 });
+  for (let i = 0; i < 6; i++) feel(told, { kind: "theft", who: 5000 + i, name: "T" + i, heard: true });
+  assert.equal(told.scars[0].w, -0.9 * 0.25);
+  const mt = settle(told);
+  assert.ok(mt > -0.2, "hearsay: " + mt);
+  const robbed = someone("merchant", { pride: 0.1 });
+  feel(robbed, { kind: "theft", who: 5000, name: "T" });
+  assert.ok(settle(robbed) < mt - 0.1, "being robbed is another thing");
 });
 
 test("they talk of it, in their own words, and of a person only behind their back", () => {
