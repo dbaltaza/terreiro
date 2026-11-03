@@ -12,6 +12,7 @@ import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walk
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
 import { voiceFor } from "./lines.js";
+import { feel, stepPsyche } from "./psyche.js";
 import { converse, applyTalk, talkTime, pace } from "./talk.js";
 import { T, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
@@ -365,6 +366,8 @@ function relate(p, q, d, why) {
   o.n += d;
   o.why = why;
   p.rel.set(q.id, o);
+  // what mattered is kept (a greeting is not); carrying water together is the fire's own memory, not the fire's loss
+  if (why !== "fire") feel(p, { kind: why, who: q.id, name: q.name });
 }
 
 // ---- plans: walking somewhere, then doing something there ----
@@ -1327,6 +1330,8 @@ function makePerson(kind, cell, o = {}) {
   };
   p.traits = o.traits || traitsFor(p);
   p.voice = voiceFor(p.traits);
+  p.scars = []; // what mattered to them (psyche.js)
+  p.mood = 0;
   p.spoken = []; // the last lines they said, so they do not say them again
   // they dress as people did when they were twenty, and live their three score years and ten, more or less
   p.era = fashionOf(p.born + 20);
@@ -1424,7 +1429,9 @@ function restorePeople(saved) {
     // stand at the statue for ever: he goes)
     const p = makePerson(s.kind, c, { role: s.role === "preacher" && city.preacher?.id !== s.id ? "leaving" : s.role });
     Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, fem: s.fem ?? femOf(s.kind, s.name), traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, fearWhy: s.fearWhy || null, proud: s.proud || 0, proudWhy: s.proudWhy || null, hist: s.hist || [], rel: new Map(s.rel || []) });
-    p.voice = voiceFor(p.traits);
+    p.voice = s.voice || voiceFor(p.traits);
+    p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good }));
+    p.mood = s.mood || 0;
     if (s.inside) (p.inside = true), taken.delete(p.cell);
     nextId = Math.max(nextId, p.id + 1);
   }
@@ -1906,7 +1913,7 @@ export function waveHits(reach) {
     if (p.inside) continue;
     if (p.y < reach + 0.5) {
       remember(p, T("told.waveCaught"));
-      if (r() < 0.25) (p.injured = clock.t + DAY * 0.5), (p.carer = null), (p.wasHurt = true), (city.hurtCount = (city.hurtCount || 0) + 1), learn(p, "hurt:" + p.id, p.name);
+      if (r() < 0.25) (p.injured = clock.t + DAY * 0.5), (p.carer = null), (p.wasHurt = true), (city.hurtCount = (city.hurtCount || 0) + 1), feel(p, { kind: "hurt" }), learn(p, "hurt:" + p.id, p.name);
       p.fear = 1;
       p.fearWhy = { k: "wave", t: clock.t };
     } else if (p.y < 45) remember(p, T("told.waveSaw"));
@@ -2008,6 +2015,7 @@ export function feelQuake(strong) {
     const shore = p.y < 15 ? 0.25 : 0;
     p.fear = Math.min(1, Math.max(fearOf(p), 0.4 + 0.45 * (1 - p.traits.patience) + 0.15 * p.traits.piety + shore + (strong ? 0.15 : 0)));
     p.fearWhy = { k: "quake", t: clock.t };
+    feel(p, { kind: "tremor" });
     remember(p, T("told.quake"));
     if (p.inside) continue;
     bubble(p, ICON.ALERT, 2.5);
@@ -2043,6 +2051,7 @@ export function hurtAt(s) {
   p.injured = clock.t + DAY * 0.6;
   p.carer = null;
   p.wasHurt = true;
+  feel(p, { kind: "hurt" });
   city.hurtCount = (city.hurtCount || 0) + 1;
   drop(p);
   interrupt(p);
@@ -2133,6 +2142,7 @@ export function fireOut(f, saved) {
   for (const p of people) {
     if (!p.know["fire:" + f.bid]) continue;
     delete p.know["fire:" + f.bid];
+    if (!saved && p.home && Math.hypot(p.home[0] - f.x, p.home[1] - f.y) < 12) feel(p, { kind: "fire" });
     if (!saved && p.home && Math.hypot(p.home[0] - f.x, p.home[1] - f.y) < 12) (p.fear = Math.min(1, fearOf(p) + 0.25)), (p.fearWhy = { k: "fireHome", t: clock.t }), remember(p, T("told.fireLost", { n: 0 }));
   }
 }
@@ -2283,6 +2293,7 @@ export function launchSeen(h) {
     const built = p.role === "shipwright";
     p.proud = Math.min(1, (p.proud || 0) + (built ? 1 : 0.7));
     p.proudWhy = { k: built ? "launchBuilt" : "launch", what: h.name };
+    feel(p, { kind: "launch" });
     remember(p, T(built ? "told.launchBuilt" : "told.launchSaw", { ship: h.name }));
     bubble(p, ICON.HAT, 2.5);
     if (aloud() < 0.12) say(p, "launch", { ship: h.name }, false, aloud());
@@ -2433,8 +2444,8 @@ export function ballots(s) {
 export function voted(s, win) {
   for (const p of people) {
     if (p.ballot?.sid !== s.id) continue;
-    if (p.ballot.key === win.key) (p.proud = Math.min(1, (p.proud || 0) + 0.25)), (p.proudWhy = { k: "vote", what: workName(win) }), remember(p, T("told.voteWon", { what: workName(win) })), bubble(p, ICON.HAT, 2);
-    else (p.anger = Math.min(1, p.anger + 0.05)), remember(p, T("told.voteLost", { what: workName(win) }));
+    if (p.ballot.key === win.key) (p.proud = Math.min(1, (p.proud || 0) + 0.25)), (p.proudWhy = { k: "vote", what: workName(win) }), remember(p, T("told.voteWon", { what: workName(win) })), feel(p, { kind: "voteWon" }), bubble(p, ICON.HAT, 2);
+    else (p.anger = Math.min(1, p.anger + 0.05)), feel(p, { kind: "voteLost" }), remember(p, T("told.voteLost", { what: workName(win) }));
     p.ballot = { ...p.ballot, done: true };
   }
 }
@@ -2646,7 +2657,8 @@ function around(p, rad) {
 }
 
 let budget = 0,
-  minds = 0;
+  minds = 0,
+  psy = 0; // whose turn it is to have their mood looked at
 export function stepPeople(dt) {
   turnover(dt);
   surveyWorks(dt);
@@ -2669,6 +2681,12 @@ export function stepPeople(dt) {
     proud = 0,
     awake = 0;
   const now = performance.now() / 1000;
+  // how they feel is thought over every few seconds, for as many people a step as that takes
+  for (let n = Math.ceil((people.length * dt) / 5), i = 0; i < n && people.length; i++) {
+    const p = people[psy++ % people.length];
+    stepPsyche(p, Math.max(0, clock.t - (p.psyAt ?? clock.t)), { fearOf });
+    p.psyAt = clock.t;
+  }
   for (const p of [...people]) {
     if (p.sayNext) speakDue(p, now);
     p.hunger = Math.min(1.2, p.hunger + (dt / DAY) * 0.36);
@@ -2788,7 +2806,7 @@ function viewOf(p) {
 }
 function talkWith(p, news) {
   const dear = ["grain", "fish"].find((g) => (city.price[g] || 1) > 1.4);
-  return { h: hour(), year: year(), month: month(), fearOf, rng: r, aloud, session: session() ? viewOf : null, news, speed: anim.speed, near: saidNear(p), dear: dear && resName(dear), edict: (x) => !!city.decree && (knows(x, "decree") || 0) >= city.decree.id, hurried, relate };
+  return { h: hour(), year: year(), month: month(), fearOf, rng: r, aloud, session: session() ? viewOf : null, news, speed: anim.speed, near: saidNear(p), dear: dear && resName(dear), edict: (x) => !!city.decree && (knows(x, "decree") || 0) >= city.decree.id, hurried, relate, feel };
 }
 // Two people talk: the news passes between them, and then whatever each has to say, a turn at a time. Whoever has
 // come to say something in particular (`opening`) says that first.

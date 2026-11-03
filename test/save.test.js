@@ -41,3 +41,43 @@ test("a preacher the save has lost track of (an older save) leaves instead of pr
   reload(data);
   assert.equal(people.find((q) => q.id === p.id)?.role, "leaving");
 });
+
+test("a person saved from before memory and mood opens with no scars, a neutral mood and a fem deduced", () => {
+  const city = E.createCity(E.makeSites());
+  initPeople(city, {}, 20);
+  writeSave({ clock, city, people, era: { applied: [] } });
+  const data = loadSave();
+  const old = data.people[0];
+  for (const k of ["scars", "mood", "voice", "fem"]) delete old[k];
+  old.kind = "varina";
+  const again = reload(data);
+  const p = people.find((q) => q.id === old.id);
+  assert.deepEqual(p.scars, []);
+  assert.equal(p.mood, 0);
+  assert.equal(p.fem, true);
+  assert.ok(p.voice);
+  assert.ok(again);
+});
+
+test("scars, mood, voice and fem are saved; what they said is not; a scar of someone long gone does no harm", () => {
+  const city = E.createCity(E.makeSites());
+  initPeople(city, {}, 20);
+  const p = people[0];
+  p.mood = -0.4;
+  p.spoken = ["Some sentence in the language running"];
+  for (let i = 0; i < 14; i++) p.scars.push({ kind: "theft", who: 9000 + i, name: "Gone " + i, t: clock.t, w: -0.5 - i * 0.01, good: false });
+  writeSave({ clock, city, people, era: { applied: [] } });
+  const raw = JSON.stringify(loadSave());
+  assert.ok(!raw.includes("Some sentence"), "no spoken line in the save");
+  const data = loadSave();
+  const s = data.people.find((q) => q.id === p.id);
+  assert.equal(s.scars.length, 10);
+  assert.equal(s.mood, -0.4);
+  reload(data);
+  const back = people.find((q) => q.id === p.id);
+  assert.equal(back.scars.length, 10);
+  assert.equal(back.scars[0].name.startsWith("Gone"), true);
+  assert.equal(back.mood, -0.4);
+  assert.equal(back.voice, p.voice);
+  assert.deepEqual(back.spoken, []);
+});

@@ -70,6 +70,11 @@ export function writeSave({ clock, city, people, era }) {
         y: Math.round(p.y * 10) / 10,
         rel: [...p.rel.entries()].filter(([, o]) => Math.abs(o.n) >= 0.9),
         hist: p.hist.slice(0, 5),
+        // (what mattered, as kinds and ids and a name; never the lines they have said, which are in the language running)
+        scars: [...(p.scars || [])].sort((a, b) => Math.abs(b.w) - Math.abs(a.w)).slice(0, 10),
+        mood: Math.round((p.mood || 0) * 100) / 100,
+        voice: p.voice,
+        fem: p.fem,
       })),
   };
   try {

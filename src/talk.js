@@ -5,7 +5,8 @@
 // What is settled (who answers how, and so what it leaves behind) comes from the run's chance, c.rng. The words
 // themselves change nothing, and come from another chance, so that fast forward can leave them unsaid.
 //
-// c holds all this knows of the city: { h, year, month, fearOf, rng, session, news, speed, near, aloud, dear, edict, hurried, relate }.
+// c holds all this knows of the city: { h, year, month, fearOf, rng, session, news, speed, near, aloud, dear, edict, hurried, relate, feel }.
+// feel(p, { kind, who, name }) is what they keep of it (see psyche.js); nothing is kept without it.
 // session(p) is what p thinks of the question before the council, { key, what }, or nothing.
 // hurried(p) is whether p has something pressing, and would sooner be off.
 // news is { teller, key, vars, heard, also? }: what the teller has to tell, and what the listener knew of it, "new", "known"
@@ -227,7 +228,9 @@ function marks(turns, p, q) {
   const rel = went < 0 ? Math.max(-0.6, -0.15 + 0.15 * went) : went === 0 ? 0.1 : Math.min(0.4, 0.15 + 0.05 * went);
   const mood = went < 0 ? Math.max(-0.1, -0.03 + 0.02 * went) : Math.min(0.05, 0.01 + 0.01 * went);
   const why = went < 0 ? "words" : "talk";
-  const effects = [{ on: p, with: q, rel, why, mood }, { on: q, with: p, rel, why, mood }];
+  // words that went as far as a quarrel are not forgotten with the next breath
+  const scar = went <= -3 ? "argued" : undefined;
+  const effects = [{ on: p, with: q, rel, why, mood, scar }, { on: q, with: p, rel, why, mood, scar }];
   // one who was consoled remembers it
   const eased = turns.find((t) => t.subject === "console" || t.subject === "reply.fear");
   if (eased) effects.push({ on: eased.who === p ? q : p, with: eased.who, rel: 0.1, why: "comfort", mood: 0.05 });
@@ -264,6 +267,7 @@ export function applyTalk({ effects }, c) {
   for (const e of effects) {
     if (e.rel && e.with) c.relate(e.on, e.with, e.rel, e.why);
     if (e.mood) e.on.mood = clamp((e.on.mood || 0) + e.mood);
+    if (e.scar && c.feel) c.feel(e.on, { kind: e.scar, who: e.with?.id, name: e.with?.name }); // (a quarrel is remembered)
   }
 }
 
