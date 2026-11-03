@@ -230,7 +230,7 @@ test("a pause is a reason on the panel, and the work's reason comes back", () =>
   assert.ok(p.hist.length <= 8);
   assert.ok(keys.has("work"), "and at work again");
   p.act.end(p);
-  assert.ok(first);
+  assert.equal(p.why, first);
 });
 
 test("near home or friends counts a little in choosing a site, never above the edict's priority", () => {
@@ -238,15 +238,19 @@ test("near home or friends counts a little in choosing a site, never above the e
   assert.ok(eligible.length >= 2);
   for (const s of eligible) ready(s);
   const saved = eligible.map((s) => s.done);
-  // two sites about as good as each other for someone standing between them
+  // two sites that are a dead heat for someone standing where they are: found by walking along the line between them
+  const score = (s, x, y) => -Math.hypot(s.x - x, s.y - y) / 25 - Math.hypot(s.x - depot.x, s.y - depot.y) / 40;
   let pair = null;
   for (const A of eligible)
     for (const B of eligible) {
       if (A === B || A.district === B.district || Math.hypot(A.x - B.x, A.y - B.y) < 30) continue;
-      const m = [(A.x + B.x) / 2, (A.y + B.y) / 2];
-      pair ||= { A, B, m };
+      for (let t = 0; t <= 1.0001; t += 0.01) {
+        const m = [A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t];
+        const diff = Math.abs(score(A, ...m) - score(B, ...m));
+        if (diff < 0.2 && (!pair || diff < pair.diff)) pair = { A, B, m, diff };
+      }
     }
-  assert.ok(pair, "two sites in different districts");
+  assert.ok(pair, "two sites in different districts, a near tie for someone");
   const { A, B, m } = pair;
   const only = (fn) => {
     for (const s of eligible) s.done = !(s === A || s === B);
@@ -260,9 +264,10 @@ test("near home or friends counts a little in choosing a site, never above the e
   Object.assign(p, { x: m[0], y: m[1], home: null, rel: new Map() });
   const choice = () => only(() => mind.chooseSite(p).site);
   const base = choice();
+  assert.ok(base === A || base === B, "one of the two");
   const other = base === A ? B : A;
   // home beside the one that was not chosen: a little in its favour, enough when it was a near thing
-  const gap = (s) => -Math.hypot(s.x - m[0], s.y - m[1]) / 25 - Math.hypot(s.x - depot.x, s.y - depot.y) / 40;
+  const gap = (s) => score(s, ...m);
   const lean = mind.siteLean(p, other);
   assert.equal(lean, 0, "no home, no friends, no lean");
   p.home = [other.x, other.y + 2];
@@ -277,7 +282,8 @@ test("near home or friends counts a little in choosing a site, never above the e
   p.rel.set(friend.id, { n: 3, name: friend.name, why: "" });
   const most = mind.siteLean(p, other);
   assert.ok(most > leanHome && most <= 0.8 + 1e-9, "at most 0.8: " + most);
-  if (Math.abs(gap(base) - gap(other)) < most) assert.equal(choice(), other, "a near thing goes to the one near home and friends");
+  assert.ok(Math.abs(gap(base) - gap(other)) < most, "it is a near thing");
+  assert.equal(choice(), other, "a near thing goes to the one near home and friends");
   // but not against an edict that puts the other district first
   city.decree = { id: 5, priority: base.district };
   p.know.decree = { v: 5, t: clock.t };
@@ -319,7 +325,7 @@ test("a distraction is rare, has its reason, and they go back to what they were 
   for (let day = 0; day < 6; day++)
     for (let k = 0; k < DAY * 2; k++) {
       clock.t = DAY * (10 + day) + k * 0.5;
-      const d = distraction(p, { r: Math.random, sights: () => [f], emergency: false });
+      const d = distraction(p, { r: Math.random, sights: () => [f], emergency: () => false });
       if (d) got.push(d);
     }
   assert.ok(got.length >= 3 && got.length <= 7, "about one a day: " + got.length);
@@ -352,7 +358,7 @@ test("a distraction is rare, has its reason, and they go back to what they were 
 
 test("no distraction while carrying, in an emergency or very hungry", () => {
   const f = { key: "distractFriend", at: [87, 46], vars: { who: "Rui" } };
-  const ask = (p, o = {}) => distraction(p, { r: () => 0, sights: () => [f], emergency: false, ...o });
+  const ask = (p, o = {}) => distraction(p, { r: () => 0, sights: () => [f], emergency: () => false, ...o });
   const p = someone("resident");
   p.habits.distractAt = 0;
   assert.ok(ask(p), "left alone they would turn aside");
@@ -360,7 +366,7 @@ test("no distraction while carrying, in an emergency or very hungry", () => {
   p.carry = { res: "fish", n: 1, next() {} };
   assert.equal(ask(p), null, "not carrying");
   p.carry = null;
-  assert.equal(ask(p, { emergency: true }), null, "not in an emergency");
+  assert.equal(ask(p, { emergency: () => true }), null, "not in an emergency");
   p.hunger = 0.9;
   assert.equal(ask(p), null, "not very hungry");
   p.hunger = 0;
@@ -380,6 +386,20 @@ test("no distraction while carrying, in an emergency or very hungry", () => {
   p.hunger = 0.95;
   assert.ok(!mind.distract(p, 1), "starving");
   p.hunger = 0;
+  // running from something, with nobody crying out, is not to be turned aside either
+  for (const key of ["flee", "fleeFire", "helpFriend"]) {
+    const [t, w] = [p.task, p.whyKey];
+    p.whyKey = key;
+    p.habits.distractAt = 0;
+    assert.ok(!mind.distract(p, 1), key);
+    assert.equal(p.task, t, "their plan is not thrown away");
+    p.whyKey = w;
+  }
+  // the cooldown is looked at before anything dear is asked
+  let asked = 0;
+  p.habits.distractAt = clock.t + 100;
+  assert.equal(distraction(p, { r: () => 0, sights: () => [f], emergency: () => (asked++, false) }), null);
+  assert.equal(asked, 0, "not asked in the cooldown");
   assert.deepEqual([p.task, p.why], was);
   p.habits.distractAt = 0;
   assert.ok(mind.distract(p, 1), "and when all is calm, they do");

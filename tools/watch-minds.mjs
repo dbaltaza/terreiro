@@ -38,7 +38,7 @@ const WATCH = `(async () => {
   requestAnimationFrame(tick);
   clock.paused = false; clock.speed = 4;
   const built0 = city.built, quake0 = city.quake?.n || 0;
-  const spoken = new Map(), alarmed = new Map(), last = new Map(), steps = new Map(), lines = [];
+  const spoken = new Map(), alarmed = new Map(), last = new Map(), steps = new Map(), spots = new Map(), lines = [];
   const seenFrom = {}, hungry = [];
   const t0 = performance.now();
   while (performance.now() - t0 < ${WATCH_MS}) {
@@ -54,6 +54,7 @@ const WATCH = `(async () => {
         const mine = last.get(p.id) || []; mine.push(l); if (mine.length > 6) mine.shift(); last.set(p.id, mine);
       }
       if (p.goal && !p.inside) { const a = steps.get(p.id) || []; if (a[a.length - 1] !== p.goal.key) a.push(p.goal.key); steps.set(p.id, a); }
+      if (!p.inside) { const c = Math.round(p.x / 8) + ':' + Math.round(p.y / 8); const a = spots.get(p.id) || []; if (a[a.length - 1] !== c) a.push(c); spots.set(p.id, a); }
       n++; if (p.hunger < 0.7) fed++;
     }
     hungry.push(n ? fed / n : 0);
@@ -64,9 +65,13 @@ const WATCH = `(async () => {
   const routes = {};
   for (const p of people) { const k = (steps.get(p.id) || []).join(">"); const r = (routes[p.role] ||= { people: 0, ways: new Set() }); r.people++; r.ways.add(k); }
   for (const r of Object.values(routes)) r.distinct = r.ways.size, delete r.ways;
+  // where they went: the places they stood in (to about eight tiles), one entry for each change
+  const placeRoutes = {};
+  for (const p of people) { const k = (spots.get(p.id) || []).join(">"); const r = (placeRoutes[p.role] ||= { people: 0, ways: new Set() }); r.people++; r.ways.add(k); }
+  for (const r of Object.values(placeRoutes)) r.distinct = r.ways.size, delete r.ways;
   return JSON.stringify({
     secs, frames, built0, built: city.built, quakes: (city.quake?.n || 0) - quake0, people: people.length,
-    spoken: [...spoken], alarmed: [...alarmed], routes, gameSec: Math.round(clock.t),
+    spoken: [...spoken], alarmed: [...alarmed], routes, placeRoutes, gameSec: Math.round(clock.t),
     belowSeven: hungry.length ? hungry.reduce((a, b) => a + b, 0) / hungry.length : 0,
     belowSevenEnd: hungry.at(-1) ?? 0, lines, last: [...last],
   });
@@ -136,6 +141,7 @@ async function watchSeed(seed) {
       linesSpoken: total, differentLines: different,
       commonestLine: top[0], commonestTimes: top[1], commonestShare: calm ? +(top[1] / calm).toFixed(3) : 0,
       routesByRole: raw.routes,
+      placeRoutesByRole: raw.placeRoutes,
       built: raw.built - raw.built0, builtTotal: raw.built,
       shareBelowSeven: +raw.belowSeven.toFixed(3), shareBelowSevenAtEnd: +raw.belowSevenEnd.toFixed(3),
       framesPerSecond: +(raw.frames / raw.secs).toFixed(1),

@@ -472,8 +472,8 @@ export function pauseRate(p) {
 // emergency, and not twice in a day.
 export function distraction(p, ctx) {
   const h = p.habits;
-  if (!h || p.carry || p.inside || ctx.emergency || (p.hunger || 0) > 0.8 || clock.t < (h.distractAt || 0)) return null;
-  if (ctx.r() >= (ctx.chance ?? DISTRACT_CHANCE)) return null;
+  if (!h || p.carry || p.inside || (p.hunger || 0) > 0.8 || clock.t < (h.distractAt || 0)) return null;
+  if (ctx.r() >= (ctx.chance ?? DISTRACT_CHANCE) || ctx.emergency?.()) return null;
   const sights = ctx.sights?.() || [];
   if (!sights.length) return null;
   const s = sights[Math.floor(ctx.r() * sights.length)];

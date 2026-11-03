@@ -1082,7 +1082,11 @@ function workAt(p, s) {
     end: (p) => s.workers--,
   });
   const end = p.act.end;
-  p.act.cancel = () => end(p);
+  const act = p.act;
+  act.cancel = () => {
+    end(p);
+    if (act.pauseT > 0) [p.why, p.whyKey] = act.pausedFor; // (broken off in a pause: the pause's reason goes with it)
+  };
 }
 
 function cryFish(p) {
@@ -2852,7 +2856,7 @@ export function stepPeople(dt) {
     }
     if (p.inside) {
       // out of the house again in the morning, a few at a time
-      if (!isNight() && hour() < 19 && shiftedHour(p, hour()) >= 6.5 && r() < dt * 0.3) {
+      if (!isNight() && hour() < 19 && shiftedHour(p, hour()) >= 6 && r() < dt * 0.3) {
         const c = nearestFree(p.x, p.y, 3, false, true);
         if (c >= 0) {
           p.inside = false;
@@ -2925,6 +2929,8 @@ function thinkAloud(p) {
 const LOOK_FAR = 16; // tiles
 function distract(p, chance) {
   if (p.inside || p.carry || scripted(p) || ["preacher", "guard", "seller", "leaving"].includes(p.role)) return false;
+  // (running or caught up in something: not to be turned aside)
+  if (RUNNING.has(p.whyKey) || CAUGHT_UP.has(p.whyKey)) return false;
   if (!(p.act?.kind === "idle" || p.task?.loose || (p.task && IDLE_GOALS.has(p.goal?.key)))) return false;
   const sights = () => {
     const out = [];
@@ -2939,7 +2945,7 @@ function distract(p, chance) {
     }
     return out;
   };
-  const d = distraction(p, { r, chance, emergency: emergency(p), sights });
+  const d = distraction(p, { r, chance, emergency: () => emergency(p), sights });
   if (!d) return false;
   drop(p);
   interrupt(p);
