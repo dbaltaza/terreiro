@@ -12,8 +12,10 @@
 // news is { teller, key, vars, heard, also? }: what the teller has to tell, and what the listener knew of it, "new", "known"
 // or "against" (they had heard otherwise). view: it is the teller's view of the vote; claim: it is their own opinion.
 // also is what the other has to tell in return.
+// invitable(p) is what p could ask someone to come and see just now, { kind, place: [x, y], name, job? }, or nothing.
 import { line } from "./lines.js";
 import { T, hullStage } from "./text.js";
+import { clock, DAY } from "./time.js";
 import { scarsOf, viewOf, swayView, aimOf, aimWords, settleAims, standing, AIM_KINDS } from "./psyche.js";
 
 const GAP = 1.9; // seconds between one balloon and the next
@@ -251,7 +253,31 @@ function plan(p, q, c) {
     add(by, next);
     if (next === "cutShort") break;
   }
+  invite(turns, p, q, c);
   return turns;
+}
+
+// A friend who has something on to go and see may ask the other along, in place of saying goodbye. The other comes
+// if nothing presses, mostly, and says why not if it does. It takes two turns, so only where there is room for them.
+const ASK = 0.3; // how likely, between friends with a launch or a work in sight
+const FRIENDS = 0.5;
+const ASKED_FOR = DAY / 24; // an hour of the clock, and up to as much again
+function invite(turns, p, q, c) {
+  if (!c.invitable || turns.some((t) => t.subject === "apology")) return;
+  let rest = turns.length;
+  while (rest && turns[rest - 1].subject === "part") rest--;
+  if (rest < 2 || rest + 2 > MOST || ["cutShort", "forgive", "mock", "disagree"].includes(turns[rest - 1].subject)) return;
+  const guest = turns[rest - 1].who,
+    host = guest === p ? q : p;
+  if (feels(host, guest) < FRIENDS || feels(guest, host) < FRIENDS || rushed(host, c)) return;
+  const on = c.invitable(host);
+  if (!on || c.rng() >= ASK + 0.2 * host.traits.sociability) return;
+  turns.length = rest;
+  turns.push({ who: host, subject: "invite", row: null, about: null, vars: { place: on.name } });
+  const yes = !rushed(guest, c) && c.rng() < Math.min(0.95, 0.55 + 0.3 * guest.traits.curiosity + 0.2 * guest.traits.sociability);
+  const until = clock.t + ASKED_FOR * (1 + c.rng());
+  const going = { kind: on.kind, job: on.job, place: on.place, name: on.name, until };
+  turns.push({ who: guest, subject: yes ? "inviteYes" : "inviteNo", row: null, about: null, going: yes && [{ ...going, who: host.id, by: host.name }, { ...going, who: guest.id, by: guest.name }] });
 }
 
 const NOT_AN_ANSWER = new Set(["agree", "disagree", "doubt", "console", "mock", "forgive"]);
@@ -259,7 +285,7 @@ const NOT_AN_ANSWER = new Set(["agree", "disagree", "doubt", "console", "mock", 
 const PROMISES = /very person|so much to tell|looking for you all|at last, |quem eu queria|tanto para te contar|à tua procura|alguém com quem falar/i;
 // How much each kind of turn warms or cools the two of them. (An answer about the thing itself counts as agreeing,
 // unless the two of them heard it differently.)
-const TONE = { agree: 1, console: 2, forgive: 2, apology: 1, greet: 0.5, doubt: -0.25, disagree: -1, mock: -1.5, cutShort: -2, "reply.fear": 2, "reply.newsNew": 0.5, "reply.newsKnown": 0.5, "reply.newsAgainst": -0.25 };
+const TONE = { agree: 1, console: 2, forgive: 2, apology: 1, greet: 0.5, doubt: -0.25, disagree: -1, mock: -1.5, cutShort: -2, "reply.fear": 2, inviteYes: 1, "reply.newsNew": 0.5, "reply.newsKnown": 0.5, "reply.newsAgainst": -0.25 };
 const toneOf = (subject) => TONE[subject] ?? (subject.startsWith("reply.") ? 1 : 0);
 function marks(turns, p, q, c) {
   const went = turns.reduce((a, t) => a + toneOf(t.subject), 0);
@@ -272,6 +298,12 @@ function marks(turns, p, q, c) {
   // one who was consoled remembers it
   const eased = turns.find((t) => t.subject === "console" || t.subject === "reply.fear");
   if (eased) effects.push({ on: eased.who === p ? q : p, with: eased.who, rel: 0.1, why: "comfort", mood: 0.05 });
+  // asked along and said yes: both are going, each for the other's sake
+  const yes = turns.find((t) => t.going);
+  if (yes) {
+    const [forGuest, forHost] = yes.going;
+    effects.push({ on: yes.who === p ? q : p, invite: forHost }, { on: yes.who, invite: forGuest });
+  }
   // an apology: taken, it ends what they had set their minds on about each other and mends things; refused, they have
   // tried, and it has failed. (One that only came up in talk, with no aim behind it, changes nothing more.)
   const sorry = turns.find((t) => t.subject === "apology");
@@ -324,7 +356,7 @@ export function converse(p, q, c) {
       // what they think of the governor or of a work shows in how they say it: the view is their mood for this line
       const topic = t.row?.topic?.(t.who, c);
       const who = topic ? ((t.who.spoken ||= []), { ...t.who, mood: viewOf(t.who, topic), spoken: t.who.spoken }) : t.who;
-      text = line(who, t.subject, t.about?.vars?.(t.who, other, c) || {}, env);
+      text = line(who, t.subject, t.vars || t.about?.vars?.(t.who, other, c) || {}, env);
     }
     if (!text) continue;
     text = text[0].toUpperCase() + text.slice(1);
@@ -336,6 +368,7 @@ export function converse(p, q, c) {
 
 export function applyTalk({ effects }, c) {
   for (const e of effects) {
+    if (e.invite) e.on.invited = e.invite;
     if (e.view) swayView(e.on, e.view.topic, e.view.by);
     if (e.aim) settleAims(e.on, e.aim);
     if (e.spoke && aimOf(e.on, e.spoke)) aimOf(e.on, e.spoke).spoke = true;

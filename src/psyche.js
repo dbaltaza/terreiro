@@ -247,7 +247,8 @@ export function bend(p, opts, ctx = {}) {
   const mood = p.mood || 0;
   const scars = scarsOf(p, (s) => Math.abs(s.now) >= GONE);
   const aims = aimsInPlay(p, opts, ctx, hurt);
-  if (!scars.length && mood >= LOW && !aims.length) return opts;
+  const asked = askedTo(p, opts, ctx, hurt);
+  if (!scars.length && mood >= LOW && !aims.length && !asked) return opts;
   // goals turn people aside, but do not stop the works: nothing an aim lifts or offers rises above real work in hand
   const trade = Math.max(0, ...opts.filter((o) => o.key === "work").map((o) => o.u));
   const under = (u) => (trade >= REAL_WORK ? Math.min(u, trade - WORK_FIRST) : u);
@@ -286,6 +287,7 @@ export function bend(p, opts, ctx = {}) {
     o.u = Math.max(0.01, Math.round(u * 100) / 100);
   }
   offerAims(p, opts, aims, ctx, under);
+  if (asked) offerInvite(p, asked, ctx, under);
   return opts;
 }
 
@@ -298,6 +300,26 @@ function aimsInPlay(p, opts, ctx, hurt) {
   if (hurt || !p.aims?.length || ctx.shaking?.()) return [];
   if (opts.some((o) => URGENT.has(o.key) && (o.key !== "fear" || o.u >= 0.5))) return [];
   return (p.hunger || 0) > AIMS_FED ? p.aims.filter((a) => a.kind === "leave") : p.aims;
+}
+// Asked along by a friend to something that is on (a launch, a work going up): while it lasts, and it is still there
+// to see, and nothing urgent is on the table. It lapses, and is not saved. Going is the same as going alone.
+function askedTo(p, opts, ctx, hurt) {
+  const a = p.invited;
+  if (!a) return null;
+  if (clock.t >= a.until) return void (p.invited = null);
+  if (hurt || ctx.shaking?.() || opts.some((o) => URGENT.has(o.key) && (o.key !== "fear" || o.u >= 0.5))) return null;
+  if (a.kind === "fest") return ctx.fest?.() ? a : void (p.invited = null);
+  const site = ctx.siteOf?.(a.job);
+  return site ? a : void (p.invited = null);
+}
+function offerInvite(p, a, ctx, under) {
+  if (!ctx.add) return;
+  const t = p.traits || {};
+  const go = (p) => {
+    p.invited = null;
+    return a.kind === "fest" ? ctx.festival(p) : ctx.watchWorks(p, ctx.siteOf(a.job));
+  };
+  ctx.add("curious", under(0.55 + 0.25 * (t.sociability || 0) + 0.1 * (t.curiosity || 0)), T("goal.invited", { place: a.name, who: a.by }), [T("mind.invited", { place: a.name, who: a.by })], go, [], null, { who: a.who });
 }
 // What an aim makes of what is already on the table: how many times its worth.
 function aimBears(a, o) {

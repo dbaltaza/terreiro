@@ -833,3 +833,171 @@ test("a scar of someone who has died is spoken of without throwing", () => {
   assert.ok(!(bad.weighs(nameless, q, ctx(1)) > 0));
   converse(nameless, q, ctx(2));
 });
+
+// ---- invitations and thinking aloud ----
+const ON = { kind: "fest", place: [10, 10], name: "the launching of the São João" };
+const friendsOf = (a, b) => (feels(a, b, 1.5), feels(b, a, 1.5));
+const asking = (seed, a, b, o = {}) => ctx(seed, { invitable: (x) => (x === a ? ON : null), hurried: (x) => x === b && !!o.pressed, ...o });
+// the pair, a at hand with something on and b who may be asked, as many times as it takes to see what comes of it
+function rounds(n, o = {}) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = person({ traits: { sociability: 0.9 } }),
+      b = person({ traits: { curiosity: 0.8, sociability: 0.8 } });
+    friendsOf(a, b);
+    out.push({ a, b, ...converse(a, b, asking(i, a, b, o)) });
+  }
+  return out;
+}
+
+test("with a launch or a work in sight of the talk, a friend may ask the other along", () => {
+  clock.t = 0;
+  const all = rounds(400);
+  const asked = all.filter((x) => x.turns.some(say("invite")));
+  assert.ok(asked.length > 40 && asked.length < 300, "now and then: " + asked.length);
+  for (const x of asked) {
+    const i = x.turns.findIndex(say("invite"));
+    assert.equal(x.turns[i].who, x.a, "the one with something on asks");
+    assert.ok(x.turns[i].text.includes("São João") || x.turns[i].text.length > 0);
+    assert.ok(x.turns.length <= 5);
+  }
+  // nothing on, nothing asked; strangers and the hostile are not asked
+  for (let i = 0; i < 200; i++) {
+    const a = person(),
+      b = person();
+    friendsOf(a, b);
+    assert.ok(!converse(a, b, ctx(i, { invitable: () => null })).turns.some(say("invite")));
+    assert.ok(!converse(a, b, ctx(i)).turns.some(say("invite")));
+    const c = person(),
+      d = person();
+    assert.ok(!converse(c, d, asking(i, c, d)).turns.some(say("invite")), "strangers");
+  }
+});
+
+test("asked, they go together if nothing presses, or say why not", () => {
+  clock.t = 0;
+  const free = rounds(600).filter((x) => x.turns.some(say("invite")));
+  const yes = free.filter((x) => x.turns.some(say("inviteYes")));
+  assert.ok(yes.length > free.length * 0.6 && yes.length < free.length, `${yes.length} of ${free.length}`);
+  for (const x of yes) {
+    const going = x.effects.filter((e) => e.invite);
+    assert.deepEqual(going.map((e) => e.on).sort((m, n) => m.id - n.id), [x.a, x.b].sort((m, n) => m.id - n.id), "both go");
+    for (const e of going) {
+      assert.deepEqual(e.invite.place, ON.place);
+      assert.ok(e.invite.until > clock.t && e.invite.until <= clock.t + (2 * 360) / 24);
+    }
+    applyTalk(x, { relate() {}, feel() {} });
+    assert.equal(x.a.invited.who, x.b.id);
+    assert.equal(x.b.invited.who, x.a.id);
+  }
+  // and whoever has something pressing does not stop to ask
+  assert.ok(!rounds(300, { hurried: (x) => x.invitable !== 0 }).some((x) => x.turns.some(say("invite"))));
+  // pressed, the one asked says no, and nobody sets out
+  const pressed = rounds(600, { pressed: true }).filter((x) => x.turns.some(say("invite")));
+  assert.ok(pressed.length > 20);
+  for (const x of pressed) {
+    assert.ok(x.turns.some(say("inviteNo")) && !x.turns.some(say("inviteYes")));
+    assert.ok(!x.effects.some((e) => e.invite));
+  }
+});
+
+test("an invitation is weighed like anything else, under real work, and lapses", () => {
+  const p = people.find((q) => q.role === "resident");
+  const calm = () => {
+    clock.t = 360 * 0.3;
+    Object.assign(p, { hunger: 0, energy: 1, lonely: 0, fear: 0, mood: 0, anger: 0, scars: [], aims: [], goal: null, act: null, inside: false, carry: null, injured: 0, watchT: 0 });
+    city.fest = { at: [p.x + 10, p.y], icon: "HAT", until: clock.t + 360 * 0.1, what: "the launching of the São João" };
+  };
+  calm();
+  const plain = mind.weigh(p).find((o) => o.key === "curious" && o.why.length && o.about?.who === 4242);
+  assert.ok(!plain);
+  p.invited = { kind: "fest", place: city.fest.at, name: city.fest.what, until: clock.t + 15, who: 4242, by: "Ana" };
+  const o = mind.weigh(p).find((x) => x.key === "curious" && x.about?.who === 4242);
+  assert.ok(o, "on the table");
+  assert.ok(o.why.some((w) => w.includes("Ana")), "with its reason: " + o.why);
+  // urgent things come first: a fire they know of
+  const real = mind.weigh(p).filter((x) => x.key === "curious" && x.about?.who === 4242);
+  assert.equal(real.length, 1);
+  // under real work: it does not rise above the trade
+  const work = mind.weigh(p).find((x) => x.key === "work");
+  if (work && work.u >= 0.3) assert.ok(o.u < work.u);
+  // hurt, they do not go
+  p.injured = clock.t + 100;
+  assert.ok(!mind.weigh(p).some((x) => x.about?.who === 4242));
+  p.injured = 0;
+  // it lapses
+  clock.t += 16;
+  assert.ok(!mind.weigh(p).some((x) => x.about?.who === 4242));
+  assert.equal(p.invited, null);
+  // and so does the feast it was for
+  calm();
+  p.invited = { kind: "fest", place: city.fest.at, name: "x", until: clock.t + 100, who: 4242, by: "Ana" };
+  city.fest = null;
+  assert.ok(!mind.weigh(p).some((x) => x.about?.who === 4242));
+  assert.equal(p.invited, null);
+});
+
+test("someone alone mutters rarely: at most once in a good while", () => {
+  const p = people.find((q) => q.role === "resident");
+  Object.assign(p, { inside: false, act: { kind: "idle" }, x: -300, y: -300, say: null, sayNext: null, mutterAt: undefined, fear: 0, hist: [], scars: [] });
+  city.quake = null;
+  city.fires = [];
+  const gap = (2 * 360) / 24,
+    said = [];
+  const before = p.hist.length;
+  for (let t = 0; t < 360 * 10; t += 0.5) {
+    clock.t = t;
+    const n = p.say;
+    mind.thinkAloud(p);
+    if (p.say && p.say !== n) said.push(t), (p.say = null);
+  }
+  assert.ok(said.length >= 3, "it does happen: " + said.length);
+  for (let i = 1; i < said.length; i++) assert.ok(said[i] - said[i - 1] >= gap, "gap " + (said[i] - said[i - 1]));
+  assert.ok((said.at(-1) - said[0]) / (said.length - 1) >= gap);
+  assert.equal(p.hist.length, before, "not a thing anyone remembers");
+  // not with someone beside them
+  const q = people.find((x) => x !== p && x.role === "resident");
+  Object.assign(q, { x: p.x + 1, y: p.y, inside: false });
+  mind.stepPeople(0.01);
+  p.mutterAt = 0;
+  p.act = { kind: "idle" };
+  p.say = null;
+  for (let t = 0; t < 600; t++) (clock.t += 0.5), mind.thinkAloud(p);
+  assert.equal(p.say, null);
+  Object.assign(q, { x: 300, y: 300 }); // (and out of the way again)
+  mind.stepPeople(0.01);
+});
+
+test("nobody mutters in an emergency", () => {
+  const p = people.find((q) => q.role === "resident");
+  const tries = () => {
+    Object.assign(p, { inside: false, act: { kind: "idle" }, x: -300, y: -300, say: null, sayNext: null, mutterAt: 0 });
+    mind.stepPeople(0.01); // (the people are seen to again)
+    Object.assign(p, { x: -300, y: -300, act: { kind: "idle" }, say: null, mutterAt: 0 });
+    let n = 0;
+    for (let t = 0; t < 1200; t++) {
+      clock.t += 0.5;
+      mind.thinkAloud(p);
+      if (p.say) n++, (p.say = null), (p.mutterAt = 0);
+    }
+    return n;
+  };
+  city.quake = null;
+  city.fires = [];
+  assert.ok(tries() > 5, "on an ordinary day they do");
+  city.fires = [{ bid: 1, x: p.x + 3, y: p.y }];
+  assert.equal(tries(), 0, "a fire near");
+  city.fires = [];
+  city.quake = { t: clock.t };
+  assert.equal(tries(), 0, "a quake");
+  city.quake = null;
+  p.say = { text: "Fire!", from: 0, until: Infinity, emergency: true };
+  const cry = people.find((q) => q.role === "resident" && q !== p);
+  Object.assign(cry, { x: p.x + 4.6, y: p.y, inside: false }); // (within earshot, but not close)
+  cry.say = { text: "Fire!", from: 0, until: performance.now() / 1000 + 1000, emergency: true };
+  assert.equal(tries(), 0, "someone crying out within hearing");
+  cry.say = null;
+  Object.assign(cry, { x: 300, y: 300 });
+  mind.stepPeople(0.01);
+  city.quake = null;
+});

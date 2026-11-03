@@ -308,7 +308,7 @@ function say(p, key, vars = {}, alarm = false, after = 0) {
 const TALK_LOG = 6;
 function followed(who, to, text) {
   for (const x of [who, to]) {
-    if (x !== selected) continue;
+    if (!x || x !== selected) continue;
     (x.talkLog ||= []).unshift({ t: clock.t, text: `${who.name}: ${text}` });
     if (x.talkLog.length > TALK_LOG) x.talkLog.length = TALK_LOG;
   }
@@ -2746,7 +2746,7 @@ const homeDone = (p, since) => {
   return mine != null && !!city.renovated?.some((h) => h.bid === mine && h.t >= since);
 };
 // What of the city a mind may ask of, for psyche.js, which does not import this file.
-const ofCity = { fearOf, find: findPerson, canHire, session, opinion, homeDone, say: sayAim, shareHolding: (kind) => people.filter((q) => aimOf(q, kind)).length / Math.max(1, people.length), shaking: () => !!(city.quake && shaking()), siteOf: (kind) => busy.find((s) => s.job === kind && !s.done), canLeave, leaveLisbon, seekFriend, seekCompany, askForWork, askForWorks, watchWorks, pray };
+const ofCity = { fearOf, find: findPerson, canHire, session, opinion, homeDone, say: sayAim, shareHolding: (kind) => people.filter((q) => aimOf(q, kind)).length / Math.max(1, people.length), shaking: () => !!(city.quake && shaking()), fest: () => city.fest && clock.t < city.fest.until, festival, siteOf: (kind) => busy.find((s) => s.job === kind && !s.done), canLeave, leaveLisbon, seekFriend, seekCompany, askForWork, askForWorks, watchWorks, pray };
 
 // ---- the step ----
 const near = new Map(); // people by tile, rebuilt each frame
@@ -2828,7 +2828,7 @@ export function stepPeople(dt) {
     anger += p.anger;
     if (p.act?.kind === "queue" || p.act?.kind === "quarrel") city.queue++;
     if (p.act?.kind === "noMat") city.idleNow++;
-    if ((p.seeT -= dt) <= 0) (p.seeT = 0.5), look(p), meet(p), mutter(p);
+    if ((p.seeT -= dt) <= 0) (p.seeT = 0.5), look(p), meet(p), mutter(p), thinkAloud(p);
     step(p, dt);
   }
   city.hungry = hungry;
@@ -2853,6 +2853,26 @@ function mutter(p) {
   mutterAt = now;
   const lines = p.traits.piety > 0.6 ? ["alone", "alone3", "alone2"] : ["alone2", "alone4", "alone5", ...(p.y < INLAND ? ["alone6"] : [])];
   say(p, lines[Math.floor(aloud() * lines.length)]);
+}
+
+// Someone alone and idle may think aloud now and then, to nobody: once in a good while, never in an emergency. The
+// time is the clock's, so that fast forward does not make a chatterbox of anyone; the words are only for the ear, and
+// stay out of what anyone remembers.
+const ALONE = 4; // tiles
+const MUTTER_GAP = (2 * DAY) / 24;
+const MUTTER_CHANCE = 1 / 60; // each look (twice a second), once the gap is over
+function thinkAloud(p) {
+  if (clock.t < (p.mutterAt ?? 0) || aloud() >= MUTTER_CHANCE) return;
+  const now = performance.now() / 1000;
+  const idle = p.act?.kind === "idle" || (!p.act && p.whyKey === "stroll");
+  if (!idle || p.inside || p.sayNext || (p.say && p.say.until > now) || scripted(p) || p.role === "preacher") return;
+  if (city.quake || (city.fires || []).some((f) => Math.hypot(f.x - p.x, f.y - p.y) < 40) || around(p, ALARM_HEARD).some((q) => crying(q, now))) return; // (p themselves included)
+  if (around(p, ALONE).some((q) => q !== p)) return;
+  p.mutterAt = clock.t + MUTTER_GAP;
+  const text = line(p, "mutter", {}, { year: year(), h: hour(), month: month(), near: saidNear(p), r: aloud });
+  if (!text) return;
+  sayText(p, text);
+  followed(p, null, text);
 }
 
 // Conversations: two people at leisure who meet stop to talk, and the news passes between them.
@@ -2906,9 +2926,16 @@ function viewOf(p) {
     o = s && opinion(p, s)[0];
   return o && { key: o.o.key, what: workName(o.o), kind: o.o.kind };
 }
+// What someone could ask a friend along to see just now: a launch or a feast, or a public work going up near them.
+function whatIsOn(p) {
+  const f = city.fest;
+  if (f && clock.t < f.until) return { kind: "fest", place: f.at, name: f.what };
+  const s = worksToWatch(p);
+  return s?.job ? { kind: "work", job: s.job, place: [s.x, s.y], name: T("place.works", { work: T("work." + s.job) }) } : null;
+}
 function talkWith(p, news) {
   const dear = ["grain", "fish"].find((g) => (city.price[g] || 1) > 1.4);
-  return { h: hour(), year: year(), month: month(), fearOf, rng: r, aloud, session: session() ? viewOf : null, news, speed: anim.speed, near: saidNear(p), dear: dear && resName(dear), edict: (x) => !!city.decree && (knows(x, "decree") || 0) >= city.decree.id, hurried, relate, feel };
+  return { h: hour(), year: year(), month: month(), fearOf, rng: r, aloud, session: session() ? viewOf : null, news, speed: anim.speed, near: saidNear(p), dear: dear && resName(dear), edict: (x) => !!city.decree && (knows(x, "decree") || 0) >= city.decree.id, hurried, relate, feel, invitable: whatIsOn };
 }
 // Two people talk: the news passes between them, and then whatever each has to say, a turn at a time. Whoever has
 // come to say something in particular (`opening`) says that first.
@@ -3243,4 +3270,4 @@ export function ageOf(p) {
 }
 export { why as setWhy, remember, exchange, learn, newsLine };
 // the workings of a mind, for the tests and for poking at from the console
-export const mind = { thinkOver: (p, dt = 6) => stepPsyche(p, dt, ofCity), relate, survey: () => ((surveyT = 0), surveyWorks(0)), voted, vetoed, workFinished, canLeave, leaveLisbon, drop, remove, judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };
+export const mind = { thinkAloud, thinkOver: (p, dt = 6) => stepPsyche(p, dt, ofCity), relate, survey: () => ((surveyT = 0), surveyWorks(0)), voted, vetoed, workFinished, canLeave, leaveLisbon, drop, remove, judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };
