@@ -375,7 +375,7 @@ export function applyTalk({ effects }, c) {
     const had = e.with ? standing(e.on.rel?.get(e.with.id)) : {}; // (as they stood before these words)
     if (e.rel && e.with) c.relate(e.on, e.with, e.rel, e.why);
     if (e.mood) e.on.mood = clamp((e.on.mood || 0) + e.mood);
-    if (e.scar && c.feel) c.feel(e.on, { kind: e.scar, who: e.with?.id, name: e.with?.name, ...had }); // (a quarrel is remembered)
+    if (e.scar && c.feel) c.feel(e.on, { kind: e.scar, who: e.with?.id, name: e.with?.name, at: [e.on.x, e.on.y], ...had }); // (a quarrel is remembered)
   }
 }
 

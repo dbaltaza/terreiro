@@ -32,11 +32,12 @@ const left = (s, t = clock.t) => s.w * 0.5 ** ((t - s.t) / DAY / halfLife(s.w));
 const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
 
 // Something happened to p that they will remember. `who` is the id of the other party, if any, and `name`
-// theirs, which outlives them; `at` is only where, and is not kept. `stall` is the id of a stall, when the
+// theirs, which outlives them; `at` is where, kept (in whole numbers) only for what can drive someone from a place or make
+// it dear to them (see below). `stall` is the id of a stall, when the
 // memory is of a place and not only of a person. `known`: they knew each other before this. `sour`: and it had
 // already gone bad between them. `heard`: it was done to someone else, and they only saw it or were told. (These bear
 // on what they set their mind on, below.)
-export function feel(p, { kind, who, name, stall, known, sour, heard }) {
+export function feel(p, { kind, who, name, stall, known, sour, heard, at }) {
   const e = EVENTS[kind];
   if (!e) return;
   const scars = (p.scars ||= []);
@@ -46,6 +47,10 @@ export function feel(p, { kind, who, name, stall, known, sour, heard }) {
   if (known) scar.known = true;
   if (sour) scar.sour = true;
   if (heard) scar.heard = true;
+  const where = at && (AT_BAD.has(kind) || AT_GOOD.has(kind)) ? spot(at) : null;
+  if (where) scar.at = where;
+  // a wrong done to them in a place they went to is not soon given up, however it fades in the mind
+  if (where && !heard && AT_BAD.has(kind) && scar.w <= LASTING) avoidFor(p).push([...where, Math.round(clock.t)]);
   scars.push(scar);
   if (scars.length > MOST) {
     let weakest = 0;
@@ -397,4 +402,81 @@ export function swayView(p, topic, by) {
   const [o, k] = slot(p, topic);
   o[k] = Math.round(clamp((o[k] || 0) + by) * 1000) / 1000;
   return o[k];
+}
+
+// ---- habits: a day of their own ----
+// Hours kept a little early or late, a few places they go, what turns them aside, and what makes them stop at work. None
+// of this decides what anyone does (that is weigh, in agents.js): it colours how a choice already made is carried out.
+const AT_BAD = new Set(["theft", "hurt", "quarrel", "misled"]); // where these happened can drive them from it
+const AT_GOOD = new Set(["shared", "helped", "launch"]); // and where these did can make it a place of theirs
+const LASTING = -0.8; // a wrong this heavy keeps them away longer than it weighs on them
+const AVOID_NEAR = 8; // tiles
+const AVOID_FOR = DAY * 20;
+const AVOID_MOST = 3;
+const DISTRACT_CHANCE = 1 / 40; // each look (twice a second), once the day is over
+const spot = (a) => (Array.isArray(a) && Number.isFinite(a[0]) && Number.isFinite(a[1]) ? [Math.round(a[0]), Math.round(a[1])] : null);
+const tenth = (n) => Math.round(n * 10) / 10;
+function avoidFor(p) {
+  const h = (p.habits ||= { shift: 0, places: [], avoid: [], distractAt: 0 });
+  h.avoid ||= [];
+  if (h.avoid.length >= AVOID_MOST) h.avoid.splice(0, h.avoid.length - AVOID_MOST + 1);
+  return h.avoid;
+}
+// What they keep at birth: hours within an hour either way, and two to four places among those they could reach
+// (`spots`), the ones the kind of person favours first (`dear`: the church for the devout, the quay for a fisherman).
+export function makeHabits(r, from, spots, dear = []) {
+  const reach = spots.filter(([x, y]) => Math.hypot(x - from.x, y - from.y) < 45);
+  const pool = (reach.length >= 2 ? reach : spots).map(([x, y]) => [tenth(x), tenth(y)]);
+  const places = [];
+  const take = (pt) => pt && !places.some((q) => q[0] === pt[0] && q[1] === pt[1]) && places.push([tenth(pt[0]), tenth(pt[1])]);
+  const n = 2 + Math.floor(r() * 3);
+  for (const d of dear) if (places.length < n - 1 && r() < 0.75) take(d);
+  while (places.length < n && pool.length) take(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+  return { shift: Math.round((r() * 2 - 1) * 100) / 100, places, avoid: [], distractAt: 0 };
+}
+// A saved person's habits, or nothing if they are not any: whatever else a save holds, it cannot throw later.
+export function keptHabits(h) {
+  if (!h || !Number.isFinite(h.shift)) return null;
+  const places = (Array.isArray(h.places) ? h.places : []).filter((q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1])).map(([x, y]) => [x, y]).slice(0, 4);
+  if (places.length < 2) return null;
+  const avoid = (Array.isArray(h.avoid) ? h.avoid : []).filter((q) => Array.isArray(q) && q.length >= 3 && q.slice(0, 3).every(Number.isFinite)).map(([x, y, t]) => [x, y, t]).slice(0, AVOID_MOST);
+  return { shift: clamp(h.shift), places, avoid, distractAt: Number.isFinite(h.distractAt) ? h.distractAt : 0 };
+}
+// The hour as their routine reads it: an hour early or late, round the clock. (The curfew reads the clock's own.)
+export const shiftedHour = (p, h) => (((h + (p.habits?.shift || 0)) % 24) + 24) % 24;
+// A place of their own to go to: one of theirs, or one a kindness has made theirs, never one near where they were wronged.
+// ok(pt) is the caller's say on whether it is there to go to at all.
+export function habitPlace(p, r, ok = () => true) {
+  const h = p.habits;
+  if (!h?.places?.length) return null;
+  const keep = (s) => s.at && !s.heard;
+  const away = [
+    ...(h.avoid || []).filter((a) => clock.t - a[2] < AVOID_FOR),
+    ...scarsOf(p, (s) => AT_BAD.has(s.kind) && keep(s) && s.now <= -0.15).map((s) => s.at),
+  ];
+  const dear = scarsOf(p, (s) => AT_GOOD.has(s.kind) && keep(s) && s.now >= 0.15).map((s) => s.at);
+  const pool = [...h.places, ...dear].filter((pt) => ok(pt) && !away.some((a) => Math.hypot(a[0] - pt[0], a[1] - pt[1]) < AVOID_NEAR));
+  return pool.length ? pool[Math.floor(r() * pool.length)] : null;
+}
+// How often, in the second, a builder takes a breath instead of working: the slack more than the keen, the tired more
+// than the rested, the low in spirits more than the cheerful.
+export function pauseRate(p) {
+  const lazy = 1 - (p.traits?.diligence ?? 0.5),
+    tired = Math.max(0, 0.6 - (p.energy ?? 1)) / 0.6,
+    low = Math.max(0, -(p.mood || 0));
+  return 0.002 + 0.012 * lazy + 0.015 * tired + 0.006 * low;
+}
+// Something seen from afar that turns them aside, once in a while: a friend, a boat coming in. ctx: r (the seeded
+// chance), emergency (anyone's cry, a tremor, a fire), chance (each look), and sights, a function for what there is to
+// see, which is only asked when it comes to it: [{ key, at, vars }]. Not while carrying, hurried by hunger or in an
+// emergency, and not twice in a day.
+export function distraction(p, ctx) {
+  const h = p.habits;
+  if (!h || p.carry || p.inside || ctx.emergency || (p.hunger || 0) > 0.8 || clock.t < (h.distractAt || 0)) return null;
+  if (ctx.r() >= (ctx.chance ?? DISTRACT_CHANCE)) return null;
+  const sights = ctx.sights?.() || [];
+  if (!sights.length) return null;
+  const s = sights[Math.floor(ctx.r() * sights.length)];
+  h.distractAt = clock.t + DAY;
+  return { at: s.at, why: { key: s.key, vars: s.vars || {} } };
 }

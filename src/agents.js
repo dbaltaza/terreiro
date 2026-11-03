@@ -12,7 +12,7 @@ import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walk
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
 import { voiceFor, line } from "./lines.js";
-import { feel, stepPsyche, bend, viewOf as view, swayView, aimOf, endAim, keptAim, standing, AIM_KINDS } from "./psyche.js";
+import { feel, stepPsyche, bend, makeHabits, keptHabits, shiftedHour, habitPlace, pauseRate, distraction, viewOf as view, swayView, aimOf, endAim, keptAim, standing, AIM_KINDS } from "./psyche.js";
 import { converse, applyTalk, talkTime, pace } from "./talk.js";
 import { T, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
@@ -380,7 +380,7 @@ function relate(p, q, d, why, more = {}) {
   o.why = why;
   p.rel.set(q.id, o);
   // what mattered is kept (a greeting is not); carrying water together is the fire's own memory, not the fire's loss
-  if (why !== "fire") feel(p, { kind: why, who: q.id, name: q.name, ...had, ...more });
+  if (why !== "fire") feel(p, { kind: why, who: q.id, name: q.name, at: [p.x, p.y], ...had, ...more });
 }
 
 // ---- plans: walking somewhere, then doing something there ----
@@ -745,7 +745,9 @@ function seekShade(p) {
 function stroll(p) {
   const spots = shownOf(STROLL, [STATUE]);
   const near = spots.filter(([x, y]) => Math.hypot(x - p.x, y - p.y) < 30);
-  const [x, y] = near.length ? pick(near) : pick(spots);
+  // two strolls in three go to one of their own places, when they have one they can go to
+  const mine = r() < 2 / 3 ? habitPlace(p, r, onShow) : null;
+  const [x, y] = mine || (near.length ? pick(near) : pick(spots));
   const place = matAt(x, y) === M.SQUARE ? "square" : y < 4 ? "quay" : x < 47 ? "yard" : "baixa";
   go(p, x + (r() - 0.5) * 4, y + (r() - 0.5) * 3, "stroll", { place: T("place." + place) }, (p) => stay(p, 3 + r() * 8, null, null, { kind: "idle" }), { near: 3 });
   return true;
@@ -852,8 +854,20 @@ function takeCargo(p, b) {
 
 // Builders pick a site from what they know: the edict's district first, a site they started,
 // one that has what it needs, and one whose goods the yard is believed to hold.
+// A little for a site near home, or where a friend works: never more than LEAN, which is less than any edict or public work.
+const LEAN = 0.8;
+function friendSites(p) {
+  const out = new Set();
+  for (const [id, o] of p.rel) if (o.n > 0.5) out.add(people.find((q) => q.id === id)?.site);
+  return out;
+}
+function siteLean(p, s, friends = friendSites(p)) {
+  const home = p.home ? 0.5 * Math.max(0, 1 - Math.hypot(p.home[0] - s.x, p.home[1] - s.y) / 20) : 0;
+  return Math.min(LEAN, home + (friends.has(s) ? 0.3 : 0));
+}
 function chooseSite(p) {
   const prio = knows(p, "decree") && city.decree && knows(p, "decree") >= city.decree.id ? city.decree.priority : null;
+  const friends = friendSites(p);
   let best = null,
     bs = -Infinity;
   for (const s of city.sites) {
@@ -865,6 +879,7 @@ function chooseSite(p) {
     if (prio && s.district === prio) sc += 4;
     if (s.job) sc += 2; // a public work is the governor's own order
     if (s === p.site) sc += 1.5;
+    sc += siteLean(p, s, friends);
     if (E.ready(s)) sc += 2.5 - s.workers * 0.8;
     else if (inYard.length) sc += 1 - Object.values(s.coming || {}).reduce((a, n) => a + n, 0) * 0.6;
     else sc -= 4;
@@ -1018,6 +1033,26 @@ function waitForGoods(p, g) {
     }), { loose: true, near: 4 });
 }
 
+// Now and then a builder stops to drink, rest or talk, the slack and the tired and the low more often than the rest:
+// the hands are still, nothing is built, and the panel says so. Then back to it.
+const PAUSES = [["pauseDrink", ICON.WATER], ["pauseTalk", ICON.TALK]];
+function pause(p, dt) {
+  const a = p.act;
+  if (a.pauseT > 0) {
+    p.energy = Math.min(1, p.energy + (dt / DAY) * 2.5);
+    if ((a.pauseT -= dt) > 0) return true;
+    a.anim = a.pausedFrom;
+    [p.why, p.whyKey] = a.pausedFor;
+    return false;
+  }
+  if (p.role !== "builder" || r() >= dt * pauseRate(p)) return false;
+  const tired = p.energy < 0.5 && r() < 0.7;
+  const [key, icon] = tired ? ["pauseRest", ICON.ZZZ] : pick(PAUSES);
+  Object.assign(a, { pauseT: 1.5 + r() * 2, pausedFrom: a.anim, pausedFor: [p.why, p.whyKey], anim: null });
+  [p.why, p.whyKey] = [T("why." + key), key]; // (a pause is not a memory: it stays out of what they remember)
+  bubble(p, icon, 2);
+  return true;
+}
 function workAt(p, s) {
   if (s.done) return;
   s.workers++;
@@ -1028,6 +1063,7 @@ function workAt(p, s) {
     anim: ph?.name === "frame" || ph?.name === "scaffold" ? (p.id % 2 ? "saw" : "hammer") : "hammer",
     tick: (p, dt) => {
       if (s.done || !E.ready(s)) return false;
+      if (pause(p, dt)) return true;
       if (r() < dt * 0.8) bubble(p, ICON.HAMMER, 0.6), (city.dust = city.dust || []).push({ x: s.x + (r() - 0.5) * 1.5, y: s.y + (r() - 0.5) * 1.5, t: 0 });
       const changed = E.work(city, s, dt);
       if (changed === "finished") (hooks.onWork?.(s), seenDone(p, s), workFinished(s)); // a public work: the city comes to see it
@@ -1344,6 +1380,12 @@ function makePerson(kind, cell, o = {}) {
   };
   p.traits = o.traits || traitsFor(p);
   p.voice = voiceFor(p.traits);
+  // a day of their own: hours, places they go (the church for the devout, the quay for those of the river), and so on (psyche.js)
+  const dear = [];
+  if (p.traits.piety > 0.6) dear.push(CHURCH);
+  if (p.kind === "fisherman" || p.role === "porter" || p.role === "varina") dear.push([120, 2]);
+  if (p.traits.sociability > 0.6) dear.push([FOUNTAINS[0][0] + 1.2, FOUNTAINS[0][1] - 1.2]);
+  p.habits = makeHabits(r, p, STROLL, dear);
   p.scars = []; // what mattered to them (psyche.js)
   p.mood = 0;
   p.views = { gov: 0, works: {}, trades: {} }; // what they think of the governor, of works and of trades (psyche.js)
@@ -1451,7 +1493,8 @@ function restorePeople(saved) {
     const p = makePerson(s.kind, c, { role: s.role === "preacher" && city.preacher?.id !== s.id ? "leaving" : s.role });
     Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, fem: s.fem ?? femOf(s.kind, s.name), traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, fearWhy: s.fearWhy || null, proud: s.proud || 0, proudWhy: s.proudWhy || null, hist: s.hist || [], rel: new Map(s.rel || []) });
     p.voice = s.voice || voiceFor(p.traits);
-    p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good, thought: true, ...(c.stall && { stall: c.stall }), ...(c.known && { known: true }), ...(c.sour && { sour: true }), ...(c.heard && { heard: true }) }));
+    p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good, thought: true, ...(c.stall && { stall: c.stall }), ...(c.known && { known: true }), ...(c.sour && { sour: true }), ...(c.heard && { heard: true }), ...(Array.isArray(c.at) && c.at.length === 2 && c.at.every(Number.isFinite) && { at: c.at }) }));
+    p.habits = keptHabits(s.habits) || p.habits; // (an older save has none: those it drew at birth will do)
     p.mood = s.mood || 0;
     p.judged = s.judged || 0;
     p.views = { gov: s.views?.gov || 0, works: { ...s.views?.works }, trades: { ...s.views?.trades } };
@@ -1707,7 +1750,7 @@ function weigh(p) {
     } else if (p.kind === "galego" && FOUNTAINS.some(onShow)) add("work", (0.2 + 0.25 * t.diligence) * fit, T("goal.water"), [T("mind.noShip"), pr], (p) => carryWater(p));
     else add("work", 0.12 + 0.1 * t.diligence, T("goal.waitShip"), [T("mind.noShip")], (p) => waitOnQuay(p), [], null, { quay: true });
   }
-  if (p.role === "builder" && h <= 18.5) {
+  if (p.role === "builder" && shiftedHour(p, h) <= 18.5) {
     const c = chooseSite(p),
       s = c.site;
     if (s) {
@@ -1944,7 +1987,7 @@ export function waveHits(reach) {
     if (p.inside) continue;
     if (p.y < reach + 0.5) {
       remember(p, T("told.waveCaught"));
-      if (r() < 0.25) (p.injured = clock.t + DAY * 0.5), (p.carer = null), (p.wasHurt = true), (city.hurtCount = (city.hurtCount || 0) + 1), feel(p, { kind: "hurt" }), learn(p, "hurt:" + p.id, p.name);
+      if (r() < 0.25) (p.injured = clock.t + DAY * 0.5), (p.carer = null), (p.wasHurt = true), (city.hurtCount = (city.hurtCount || 0) + 1), feel(p, { kind: "hurt", at: [p.x, p.y] }), learn(p, "hurt:" + p.id, p.name);
       p.fear = 1;
       p.fearWhy = { k: "wave", t: clock.t };
     } else if (p.y < 45) remember(p, T("told.waveSaw"));
@@ -2083,7 +2126,7 @@ export function hurtAt(s) {
   p.injured = clock.t + DAY * 0.6;
   p.carer = null;
   p.wasHurt = true;
-  feel(p, { kind: "hurt" });
+  feel(p, { kind: "hurt", at: [p.x, p.y] });
   city.hurtCount = (city.hurtCount || 0) + 1;
   drop(p);
   interrupt(p);
@@ -2809,7 +2852,7 @@ export function stepPeople(dt) {
     }
     if (p.inside) {
       // out of the house again in the morning, a few at a time
-      if (!isNight() && hour() < 19 && r() < dt * 0.3) {
+      if (!isNight() && hour() < 19 && shiftedHour(p, hour()) >= 6.5 && r() < dt * 0.3) {
         const c = nearestFree(p.x, p.y, 3, false, true);
         if (c >= 0) {
           p.inside = false;
@@ -2827,7 +2870,7 @@ export function stepPeople(dt) {
     anger += p.anger;
     if (p.act?.kind === "queue" || p.act?.kind === "quarrel") city.queue++;
     if (p.act?.kind === "noMat") city.idleNow++;
-    if ((p.seeT -= dt) <= 0) (p.seeT = 0.5), look(p), meet(p), mutter(p), thinkAloud(p);
+    if ((p.seeT -= dt) <= 0) (p.seeT = 0.5), look(p), meet(p), mutter(p), thinkAloud(p), distract(p);
     step(p, dt);
   }
   city.hungry = hungry;
@@ -2857,6 +2900,8 @@ function mutter(p) {
 // Someone alone and idle may think aloud now and then, to nobody: once in a good while, never in an emergency. The
 // time is the clock's, so that fast forward does not make a chatterbox of anyone; the words are only for the ear, and
 // stay out of what anyone remembers.
+// An earthquake, a fire not far off, or a cry of alarm close by (p themselves included).
+const emergency = (p, now = performance.now() / 1000) => !!city.quake || (city.fires || []).some((f) => Math.hypot(f.x - p.x, f.y - p.y) < 40) || around(p, ALARM_HEARD).some((q) => crying(q, now));
 const ALONE = 4; // tiles
 const MUTTER_GAP = (2 * DAY) / 24;
 const MUTTER_CHANCE = 1 / 60; // each look (twice a second), once the gap is over
@@ -2865,13 +2910,42 @@ function thinkAloud(p) {
   const now = performance.now() / 1000;
   const idle = p.act?.kind === "idle" || (!p.act && p.whyKey === "stroll");
   if (!idle || p.inside || p.sayNext || (p.say && p.say.until > now) || scripted(p) || p.role === "preacher") return;
-  if (city.quake || (city.fires || []).some((f) => Math.hypot(f.x - p.x, f.y - p.y) < 40) || around(p, ALARM_HEARD).some((q) => crying(q, now))) return; // (p themselves included)
+  if (emergency(p, now)) return;
   if (around(p, ALONE).some((q) => q !== p)) return;
   p.mutterAt = clock.t + MUTTER_GAP;
   const text = line(p, "mutter", {}, { year: year(), h: hour(), month: month(), near: saidNear(p), r: aloud });
   if (!text) return;
   sayText(p, text);
   followed(p, null, text);
+}
+
+// Someone out for a walk, or at their ease, may turn aside to see what has caught the eye (a friend a long way off, a
+// boat coming in), and then go back to what they were about: nothing here decides anything, the plan stays as it was
+// and the next thing they do is weighed as ever. Not carrying, not in an emergency, not very hungry, and not twice a day.
+const LOOK_FAR = 16; // tiles
+function distract(p, chance) {
+  if (p.inside || p.carry || scripted(p) || ["preacher", "guard", "seller", "leaving"].includes(p.role)) return false;
+  if (!(p.act?.kind === "idle" || p.task?.loose || (p.task && IDLE_GOALS.has(p.goal?.key)))) return false;
+  const sights = () => {
+    const out = [];
+    for (const [id, o] of p.rel) {
+      const q = o.n > 0.5 && people.find((x) => x.id === id);
+      const d = q && !q.inside && dist(p, q);
+      if (d > 5 && d < LOOK_FAR) out.push({ key: "distractFriend", at: [q.x, q.y], vars: { who: q.name } });
+    }
+    for (const sh of city.ships || []) {
+      const at = sh.state === "sailing" && stand(BERTHS.find((b) => b.id === sh.berth));
+      if (at && Math.hypot(at[0] - p.x, at[1] - p.y) < 3 * LOOK_FAR) out.push({ key: "distractBoat", at, vars: { ship: sh.name } });
+    }
+    return out;
+  };
+  const d = distraction(p, { r, chance, emergency: emergency(p), sights });
+  if (!d) return false;
+  drop(p);
+  interrupt(p);
+  const [x, y] = d.at;
+  go(p, x + 0.6, y - 0.6, d.why.key, d.why.vars, (p) => stay(p, 2 + r() * 3, null, null, { kind: "idle", icon: ICON.ASK, iconT: 1.5, face: [x, y] }), { loose: true, near: 3 });
+  return true;
 }
 
 // Conversations: two people at leisure who meet stop to talk, and the news passes between them.
@@ -3273,4 +3347,4 @@ export function ageOf(p) {
 }
 export { why as setWhy, remember, exchange, learn, newsLine };
 // the workings of a mind, for the tests and for poking at from the console
-export const mind = { thinkAloud, thinkOver: (p, dt = 6) => stepPsyche(p, dt, ofCity), relate, survey: () => ((surveyT = 0), surveyWorks(0)), voted, vetoed, workFinished, canLeave, leaveLisbon, drop, remove, judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };
+export const mind = { stroll, distract, decide, chooseSite, siteLean, workAt, thinkAloud, thinkOver: (p, dt = 6) => stepPsyche(p, dt, ofCity), relate, survey: () => ((surveyT = 0), surveyWorks(0)), voted, vetoed, workFinished, canLeave, leaveLisbon, drop, remove, judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };

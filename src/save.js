@@ -90,6 +90,7 @@ export function writeSave({ clock, city, people, era }) {
         wretchedFor: Math.round(p.wretchedFor || 0),
         voice: p.voice,
         fem: p.fem,
+        habits: p.habits,
       })),
   };
   try {

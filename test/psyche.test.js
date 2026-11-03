@@ -124,7 +124,9 @@ test("memories hold keys and ids, not sentences", () => {
   const p = person();
   for (const kind of Object.keys(EVENTS)) feel(p, { kind, who: 3, name: "Rui Gomes", at: [4, 5] });
   for (const s of p.scars) {
-    assert.deepEqual(Object.keys(s).sort(), ["good", "kind", "name", "t", "w", "who"]);
+    // (where it happened is kept, in whole numbers, only for what can drive someone from a place or make it dear: habits)
+    const where = ["theft", "hurt", "quarrel", "misled", "shared", "helped", "launch"].includes(s.kind);
+    assert.deepEqual(Object.keys(s).sort(), [...(where ? ["at"] : []), "good", "kind", "name", "t", "w", "who"]);
     assert.ok(typeof s.kind === "string" && /^[a-zA-Z]+$/.test(s.kind));
   }
 });
@@ -156,7 +158,7 @@ test("a quarrel in talk is an argued scar, through the city's own hand", () => {
     q = person({ id: 2 });
   const got = [];
   applyTalk({ effects: [{ on: p, with: q, rel: -0.3, why: "words", mood: -0.05, scar: "argued" }] }, { relate() {}, feel: (...a) => got.push(a) });
-  assert.deepEqual(got, [[p, { kind: "argued", who: 2, name: q.name }]]);
+  assert.deepEqual(got, [[p, { kind: "argued", who: 2, name: q.name, at: [p.x, p.y] }]]);
 });
 
 test("a tremor is remembered by everyone who felt it", async () => {
