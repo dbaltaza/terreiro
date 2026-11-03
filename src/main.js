@@ -639,6 +639,7 @@ function frame(now) {
     const sp = TL.on ? TL.speed : clock.speed;
     anim.t += real * Math.min(2, Math.max(1, sp / 2));
     anim.fast = sp >= 4;
+    anim.speed = sp;
   }
   if (!clock.paused && city) {
     // fast speeds run several small steps, so nobody walks through a wall; fast forward takes longer

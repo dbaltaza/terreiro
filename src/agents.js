@@ -12,6 +12,7 @@ import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walk
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
 import { voiceFor } from "./lines.js";
+import { converse, applyTalk, talkTime, pace } from "./talk.js";
 import { T, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
 import { shops, nearestShop, marketDoor, marketShop, isOpen, shut, initShops } from "./shops.js";
@@ -116,7 +117,7 @@ function look(p) {
     interrupt(p);
     answerTheft(p);
   }
-  for (const f of city.fires || []) if (Math.abs(f.x - p.x) < 16 && Math.abs(f.y - p.y) < 16 && learn(p, "fire:" + f.bid, true) && !p.inside) bubble(p, ICON.ALERT, 2);
+  for (const f of city.fires || []) if (Math.abs(f.x - p.x) < 16 && Math.abs(f.y - p.y) < 16 && learn(p, "fire:" + f.bid, true) && !p.inside) bubble(p, ICON.ALERT, 2), hush(p);
   if (city.preacher && !p.know.preacher) {
     const q = people.find((x) => x.id === city.preacher.id);
     if (q && dist(p, q) < 12) learn(p, "preacher", q.name);
@@ -164,8 +165,9 @@ export function beliefAt(key, p) {
 // Word passing from one to another, for the watcher: who told whom, what, and when (in real seconds),
 // drawn as a pulse between them (life.js). Not part of the run: nothing reads it back.
 export const hops = [];
-// Two people compare what they know; the fresher news wins. Returns the news that changed hands.
-function exchange(a, b) {
+// Two people compare what they know; the fresher news wins. Returns the news that changed hands. A cry of alarm
+// is said on the spot; ordinary news is said too, unless `tell` is there to take it and work it into a conversation.
+function exchange(a, b, tell = null) {
   const told = [];
   const hop = new Map(); // (for the watcher: the word each one took from the other, news that changed their mind first)
   for (const [x, y] of [[a, b], [b, a]])
@@ -200,7 +202,9 @@ function exchange(a, b) {
   // aloud, each says the most pressing of what they told (or that they do not believe a word)
   for (const x of [a, b]) {
     const best = told.filter(([y, t]) => t === x && !y.inside).map(([y, , , own, k, v]) => (own ? { rank: 0, key: "distrust", vars: { who: x.name }, sayer: y } : { ...sayNews(k, v, x), sayer: x })).filter((o) => o.key).sort((m, n) => m.rank - n.rank)[0];
-    if (best) say(best.sayer, best.key, best.vars, best.rank <= 2);
+    if (!best) continue;
+    if (tell && best.rank > 2) tell({ teller: best.sayer, key: best.key, vars: best.vars, rank: best.rank });
+    else say(best.sayer, best.key, best.vars, best.rank <= 2);
   }
   return told.length;
 }
@@ -238,13 +242,53 @@ function sayNews(k, v, teller) {
 }
 // What is said aloud is for the watcher only and changes nothing, so it does not draw on the run's seed.
 const aloud = Math.random;
-// A few words said aloud, over the head for a moment (in real seconds, whatever the speed); after a
-// pause, for an answer.
-function say(p, key, vars = {}, alarm = false, after = 0) {
+const SAY_FOR = 3.4; // seconds a balloon stays up
+const ALARM_HEARD = 5; // how far a cry stops the talk of those around it, in tiles
+// What has just been said, and where: the city does not say the same thing twice in the same place.
+const lately = [];
+const LATELY = 64,
+  LATELY_FOR = 25, // seconds
+  LATELY_NEAR = 12; // tiles
+function saidNear(p) {
+  const now = performance.now() / 1000;
+  const here = new Set(lately.filter((l) => now - l.t < LATELY_FOR && Math.hypot(l.x - p.x, l.y - p.y) < LATELY_NEAR).map((l) => l.text));
+  return (text) => here.has(text);
+}
+// A few words said aloud, over the head for a moment (in real seconds, whatever the speed). If they are to be said
+// after a pause they wait in turn on p.sayNext, and do not cut off what the person is saying now. `to` is the one
+// they are talking to: the turn is said only if the two are still talking when it comes.
+function sayText(p, text, alarm = false, after = 0, to = null) {
   if (p.inside) return;
-  const now = performance.now() / 1000 + after;
-  const text = T("say." + key, vars);
-  p.say = { text: text[0].toUpperCase() + text.slice(1), from: now, until: now + 3.4, alarm };
+  const now = performance.now() / 1000;
+  const words = text[0].toUpperCase() + text.slice(1);
+  if (lately.push({ text: words, x: p.x, y: p.y, t: now }) > LATELY) lately.shift();
+  if (alarm) {
+    // a cry stops what they were saying, and the talk of everyone around them
+    hush(p);
+    for (const q of around(p, ALARM_HEARD)) hush(q);
+    p.say = { text: words, from: now + after, until: now + after + SAY_FOR, alarm };
+  } else if (after > 0) (p.sayNext ||= []).push({ text: words, at: now + after, to });
+  else p.say = { text: words, from: now, until: now + SAY_FOR, alarm };
+}
+function say(p, key, vars = {}, alarm = false, after = 0) {
+  if (!p.inside) sayText(p, T("say." + key, vars), alarm, after);
+}
+// What they had still to say goes unsaid, and they do not stand there as if they meant to say it.
+function hush(p) {
+  p.sayNext = null;
+  if (p.act?.kind === "talk") p.act.t = Math.min(p.act.t, 0.2);
+}
+// The next turn of a conversation, when its moment comes. It goes unsaid if the speaker has gone indoors, if the two
+// are no longer talking to each other, or if the moment has passed (the game was paused in the middle of it).
+const STALE = 2; // seconds
+function speakDue(p, now) {
+  const next = p.sayNext[0];
+  if (!p.inside && next.at > now) return;
+  const to = next.to;
+  if (p.inside || now - next.at > STALE || (to && (to.inside || p.act?.with !== to || to.act?.with !== p || !people.includes(to)))) return void (p.sayNext = null);
+  p.sayNext.shift();
+  if (!p.sayNext.length) p.sayNext = null;
+  p.say = { text: next.text, from: next.at, until: next.at + SAY_FOR, alarm: false };
 }
 function newsLine(k, v) {
   if (k.startsWith("stall:")) {
@@ -1927,6 +1971,7 @@ const fearOf = (p) => p.fear || 0;
 export function feelQuake(strong) {
   for (const p of people) {
     if (p.role === "crier" || p.role === "marques") continue;
+    hush(p); // nobody finishes what they were saying
     // by the water they remember the wave of 1755 and run first
     const shore = p.y < 15 ? 0.25 : 0;
     p.fear = Math.min(1, Math.max(fearOf(p), 0.4 + 0.45 * (1 - p.traits.patience) + 0.15 * p.traits.piety + shore + (strong ? 0.15 : 0)));
@@ -2333,8 +2378,7 @@ function persuade(p, q) {
       mine = s && opinion(p, s)[0];
     sway(p, q);
     sway(p, q);
-    talk(p, q);
-    if (mine) say(p, "vote", { what: workName(mine.o) });
+    talk(p, q, mine && { teller: p, key: "vote", vars: { what: workName(mine.o) } });
   }, { loose: true, near: 2, check: () => !q.inside && !!session() });
 }
 // At the hour of the vote, those who care enough come to the square and stand with their choice.
@@ -2592,7 +2636,9 @@ export function stepPeople(dt) {
     fear = 0,
     proud = 0,
     awake = 0;
+  const now = performance.now() / 1000;
   for (const p of [...people]) {
+    if (p.sayNext) speakDue(p, now);
     p.hunger = Math.min(1.2, p.hunger + (dt / DAY) * 0.36);
     p.needs += dt / DAY / 2.5;
     // carrying and building tire; a rest, a seat or a night at home restore; company is missed in between
@@ -2686,12 +2732,42 @@ function meet(p) {
     return talk(p, q);
   }
 }
-function talk(p, q) {
+// Fixed parts in the city's play: they keep to their script, and what passes between them and anyone else is only news.
+const scripted = (p) => p.role === "crier" || p.role === "marques";
+const crying = (p, now) => p.say?.alarm && p.say.until > now;
+// What they think of the question before the council, for the talk.
+function viewOf(p) {
+  const s = session(),
+    o = s && opinion(p, s)[0];
+  return o && { key: o.o.key, what: workName(o.o) };
+}
+function talkWith(p, news) {
+  const dear = ["grain", "fish"].find((g) => (city.price[g] || 1) > 1.4);
+  return { h: hour(), year: year(), month: month(), fearOf, rng: r, aloud, session: session() ? viewOf : null, news, speed: anim.speed, near: saidNear(p), dear: dear && resName(dear), edict: (x) => !!city.decree && (knows(x, "decree") || 0) >= city.decree.id, relate };
+}
+// Two people talk: the news passes between them, and then whatever each has to say, a turn at a time. Whoever has
+// come to say something in particular (`opening`) says that first.
+function talk(p, q, opening = null) {
+  for (const a of [p, q]) a.sayNext = null; // whatever they were saying to someone else stays unsaid
+  const told = [];
+  exchange(p, q, (n) => told.push(n));
+  const now = performance.now() / 1000;
+  let result = null,
+    ctx = null;
+  // (no time for talk if a cry of alarm has gone up, or one of them has just raised it)
+  if (scripted(p) || scripted(q)) for (const n of told) say(n.teller, n.key, n.vars);
+  else if (!crying(p, now) && !crying(q, now)) {
+    told.sort((a, b) => a.rank - b.rank);
+    const [news, also] = opening ? [opening, ...told] : told;
+    ctx = talkWith(p, news ? { ...news, also: also && also.teller !== news.teller ? also : null } : null);
+    result = converse(p, q, ctx);
+  }
+  const speed = anim.speed;
   for (const [a, b] of [[p, q], [q, p]]) {
     drop(a);
     const prev = a.act;
     interrupt(a);
-    stay(a, 3.5, "talk", { who: b.name }, {
+    stay(a, result ? talkTime(result.turns.length, speed) : 3.5, "talk", { who: b.name }, {
       icon: ICON.TALK,
       iconT: 2.5,
       face: [b.x, b.y],
@@ -2705,58 +2781,22 @@ function talk(p, q) {
         }
       },
     });
+    a.act.with = b;
     a.talkCd = 14 + r() * 24 * (1.2 - a.traits.sociability); // the sociable stop to talk more often
     a.lonely = Math.max(0, a.lonely - 0.45);
   }
-  relate(p, q, 0.2, "talk");
-  relate(q, p, 0.2, "talk");
-  if (!exchange(p, q)) smallTalk(p, q);
-}
-// With no news to pass on, they talk of whatever weighs on them most, and a friend agrees.
-function smallTalk(p, q) {
-  const s = session(),
-    mine = s && opinion(p, s)[0];
-  // one of the ways of saying it
-  const way = (key, n) => {
-    const k = Math.floor(aloud() * n);
-    return key + (k ? k + 1 : "");
-  };
-  const trade = { porter: "porter", builder: "builder", friar: "friar", guard: "guard", sailor: "sailor", shipwright: "shipwright", water: "galego" }[p.role];
-  const kindTalk = { fisherman: "fisherman", elder: "elder", beggar: "beggar", nun: "nun", maid: "maid", gentleman: "gentleman", lady: "lady", galego: "galego" }[p.kind] || trade;
-  const friend = [...p.rel.entries()].find(([id, o]) => o.n > 1 && id !== q.id),
-    enemy = [...p.rel.entries()].find(([id, o]) => o.n < -1 && id !== q.id);
-  const old = year() - (p.born || 1730) > 30; // old enough to remember the great earthquake well
-  const dear = ["grain", "fish"].find((g) => (city.price[g] || 1) > 1.4);
-  const h = hour();
-  const said = [
-    [fearOf(p) > 0.3, way("afraid", 6)],
-    [p.hunger > 0.5, way("hungry", 3)],
-    [p.anger > 0.3, way("angry", 3)],
-    [mine, way("leaning", 2), { what: mine && workName(mine.o) }],
-    [(p.proud || 0) > 0.3, way("proud", 3)],
-    [p.energy < 0.35, way("tired", 2)],
-    [!!p.wants, way("envy", 2)],
-    [p.role === "shipwright" && p.hullAt?.stage >= 0 && p.hullAt.stage <= 2 && aloud() < 0.6, "hull", { stage: hullStage(p.hullAt?.kind, p.hullAt?.stage) }],
-    [kindTalk && aloud() < 0.5, way(kindTalk, 2)],
-    [old && aloud() < 0.3, way("quake", 3)],
-    [!!dear && aloud() < 0.4, "dear", { res: dear && resName(dear) }],
-    [city.decree && (knows(p, "decree") || 0) >= city.decree.id && aloud() < 0.3, "edict", { gist: city.decree && gist(city.decree) }],
-    [!!friend && aloud() < 0.3, "friend", { who: friend?.[1].name }],
-    [!!enemy && aloud() < 0.4, "enemy", { who: enemy?.[1].name }],
-    [h > 11.3 && h < 12 && aloud() < 0.5, "noon"],
-    [aloud() < 0.3, way("weather", 3)],
-  ].find(([yes]) => yes) || [aloud() < 0.35, h < 13 ? "morning" : "evening"];
-  if (!said[0]) return;
-  say(p, said[1], said[2]);
-  // and the other answers, as they feel about the one speaking
-  const greeting = said[1] === "morning" || said[1] === "evening";
-  const feel = q.rel.get(p.id)?.n || 0;
-  if (greeting) say(q, said[1], {}, false, 1.2);
-  // a fright told: the frightened share it, the steady talk them down
-  else if (said[1].startsWith("afraid") && fearOf(q) > 0.4) say(q, way("afraidToo", 2), {}, false, 1.5);
-  else if (said[1].startsWith("afraid") && q.traits.patience > 0.5 && feel > -0.5) say(q, way("calm", 2), {}, false, 1.5);
-  else if (feel < -0.5) say(q, "hmph", {}, false, 1.4);
-  else if (feel > 0.5 || aloud() < 0.3) say(q, q.traits.piety > 0.6 ? way("godWilling", 2) : way("agree", 3), {}, false, 1.6);
+  if (!result) {
+    relate(p, q, 0.2, "talk");
+    relate(q, p, 0.2, "talk");
+    return;
+  }
+  applyTalk(result, ctx);
+  for (const t of result.turns) sayText(t.who, t.text, false, t.after / pace(speed), t.who === p ? q : p);
+  // each remembers the first thing the other said to them, unless it was news, which they remember already
+  for (const [a, b] of [[p, q], [q, p]]) {
+    const heard = result.turns.find((t) => t.who === b && t.subject !== "news");
+    if (heard) remember(a, `${b.name}: ${heard.text}`);
+  }
 }
 
 function step(p, dt) {
@@ -3038,4 +3078,4 @@ export function ageOf(p) {
 }
 export { why as setWhy, remember, exchange, learn, newsLine };
 // the workings of a mind, for the tests and for poking at from the console
-export const mind = { opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled };
+export const mind = { opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople };

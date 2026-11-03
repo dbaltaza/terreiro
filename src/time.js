@@ -6,8 +6,9 @@ export const YEAR0 = 1765;
 const MONTH0 = 4; // May
 export const clock = { t: 0, speed: 1, paused: false };
 // The clock the drawing moves by: real seconds, stopped while paused, a little quicker at speed (but
-// never so quick that a hammer or a blink becomes a blur). `fast`: the walk is timed by it too.
-export const anim = { t: 0, fast: false };
+// never so quick that a hammer or a blink becomes a blur). `fast`: the walk is timed by it too. `speed`: how
+// quickly the clock is really running, fast forward included.
+export const anim = { t: 0, fast: false, speed: 1 };
 
 export const hour = () => ((clock.t / DAY) * 24 + 6.5) % 24; // the scene opens at half past six in the morning
 export const dayNo = () => Math.floor(((clock.t / DAY) * 24 + 6.5) / 24);

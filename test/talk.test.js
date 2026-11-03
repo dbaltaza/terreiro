@@ -1,0 +1,489 @@
+// Two people in the street: what they say to each other, how it ends, and what it leaves behind.
+import "./seed.js";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { rng } from "../src/iso.js";
+import { converse, applyTalk, SUBJECTS, talkTime, pace } from "../src/talk.js";
+import { T } from "../src/text.js";
+import * as E from "../src/economy.js";
+import { initPeople, people, learn, mind, feelQuake } from "../src/agents.js";
+import { clock, anim } from "../src/time.js";
+import en from "../src/linedata.en.js";
+
+let nextId = 1;
+const TRAITS = { patience: 0.5, piety: 0.3, pride: 0.5, sociability: 0.5, curiosity: 0.5, diligence: 0.5 };
+const person = (o = {}) => {
+  const id = nextId++;
+  return { id, name: "N" + id, voice: "blunt", role: "resident", kind: "capote", fem: false, rel: new Map(), hunger: 0, energy: 1, ...o, traits: { ...TRAITS, ...o.traits } };
+};
+const ctx = (seed, o = {}) => ({ h: 10, year: 1770, month: 5, fearOf: (p) => p.fear || 0, rng: rng(seed), session: null, news: null, speed: 1, ...o });
+const feels = (a, b, n) => a.rel.set(b.id, { n, name: b.name, why: "talk" });
+const say = (intent) => (t) => t.subject === intent;
+
+test("a conversation has two to five turns, by two people in turn, and always ends", () => {
+  const r = rng(5);
+  for (let i = 0; i < 2000; i++) {
+    const traits = () => ({ patience: r(), piety: r(), pride: r(), sociability: r(), curiosity: r(), diligence: r() });
+    const mood = () => r() * 2 - 1;
+    const p = person({ traits: traits(), voice: ["blunt", "devout", "talkative", "complaining"][i % 4], mood: mood(), hunger: r(), energy: r(), fear: r() < 0.3 ? r() : 0, anger: r() < 0.3 ? r() : 0 });
+    const q = person({ traits: traits(), voice: ["talkative", "blunt", "complaining", "devout"][i % 4], mood: mood(), hunger: r(), energy: r(), fear: r() < 0.3 ? r() : 0 });
+    if (i % 3 === 0) feels(q, p, r() * 4 - 2);
+    if (i % 5 === 0) feels(p, q, r() * 4 - 2);
+    const { turns } = converse(p, q, ctx(i));
+    assert.ok(turns.length >= 2 && turns.length <= 5, `${turns.length} turns`);
+    turns.forEach((t, k) => {
+      assert.ok(t.who === p || t.who === q);
+      assert.ok(t.text && t.text.length <= 90, t.text);
+      assert.equal(t.after, k * 1.9);
+      if (k) assert.notEqual(t.who, turns[k - 1].who, "they speak in turn");
+    });
+  }
+});
+
+test("someone they fell out with gets short answers", () => {
+  for (const both of [false, true])
+    for (const who of ["listener", "opener"])
+      for (let i = 0; i < 300; i++) {
+        const [p, q] = [person(), person()];
+        if (who === "listener" || both) feels(q, p, -0.8);
+        if (who === "opener" || both) feels(p, q, -0.8);
+        const { turns } = converse(p, q, ctx(i));
+        assert.equal(turns.at(-1).subject, "cutShort");
+        assert.ok(turns.length <= 3, `${turns.length} turns`);
+        assert.ok(!turns.some(say("greet")), "no good morning for them");
+      }
+});
+
+test("friends agree more than strangers", () => {
+  const share = (rel) => {
+    let n = 0;
+    for (let i = 0; i < 500; i++) {
+      const [p, q] = [person({ proud: 0.9 }), person()]; // (something said to agree with or not)
+      if (rel) feels(q, p, rel);
+      const { turns } = converse(p, q, ctx(i));
+      if (turns[1].subject === "agree") n++;
+    }
+    return n / 500;
+  };
+  const friends = share(2),
+    strangers = share(0);
+  assert.ok(friends > strangers + 0.15, `${friends} against ${strangers}`);
+});
+
+test("the frightened are consoled by the steady", () => {
+  let consoled = 0;
+  for (let i = 0; i < 300; i++) {
+    const p = person({ fear: 0.9 }),
+      q = person({ traits: { patience: 0.85 } });
+    const { turns } = converse(p, q, ctx(i));
+    assert.equal(turns[0].who, p);
+    assert.equal(turns[0].subject, "fear", "the fright comes first");
+    if (turns[1].subject === "console") consoled++;
+  }
+  assert.equal(consoled, 300);
+  // and the frightened share it
+  const { turns } = converse(person({ fear: 0.9 }), person({ fear: 0.8 }), ctx(3));
+  assert.equal(turns[1].subject, "fear");
+});
+
+test("nobody is left talking to the air", () => {
+  for (let i = 0; i < 1000; i++) {
+    const { turns } = converse(person({ hunger: 0.8, voice: "blunt" }), person({ energy: 0.2, voice: "blunt" }), ctx(i));
+    const last = turns.at(-1).subject;
+    assert.ok(["part", "agree", "console", "disagree", "doubt", "mock", "deflect", "cutShort", "forgive", "hunger", "tired", "fear", "greet", "weather"].includes(last), last);
+    if (turns.length > 2) assert.ok(!["work", "edict", "dear", "proud", "envy", "anger"].includes(last), turns.map((t) => t.subject).join(">"));
+  }
+});
+
+test("whoever has most on their mind speaks first", () => {
+  const p = person(),
+    q = person({ fear: 0.9 });
+  const { turns } = converse(p, q, ctx(1));
+  assert.equal(turns[0].who, q);
+});
+
+test("the talkative go on longer than the blunt", () => {
+  const mean = (voice) => {
+    let n = 0;
+    for (let i = 0; i < 800; i++) n += converse(person({ voice }), person({ voice }), ctx(i)).turns.length;
+    return n / 800;
+  };
+  const talkers = mean("talkative"),
+    blunt = mean("blunt");
+  assert.ok(talkers > blunt + 0.4, `${talkers} against ${blunt}`);
+});
+
+test("a friendly talk raises the relationship, a quarrel lowers it", () => {
+  const on = (r, a, b) => r.effects.filter((e) => e.on === a && e.with === b).reduce((s, e) => s + (e.rel || 0), 0);
+  let warm = 0,
+    cold = 0;
+  for (let i = 0; i < 500; i++) {
+    const [p, q] = [person(), person()];
+    feels(q, p, i % 2 ? -0.8 : 1.5);
+    const r = converse(p, q, ctx(i));
+    const quarrel = r.turns.some((t) => ["cutShort", "mock", "disagree"].includes(t.subject));
+    const friendly = r.turns.some(say("agree")) && !quarrel;
+    if (friendly) (warm++, assert.ok(on(r, p, q) > 0 && on(r, q, p) > 0, JSON.stringify(r.turns.map((t) => t.subject))));
+    if (r.turns.at(-1).subject === "cutShort") (cold++, assert.ok(on(r, p, q) < 0 && on(r, q, p) < 0));
+    assert.ok(r.effects.every((e) => !e.mood || Math.abs(e.mood) <= 0.15), "mood moves by a small amount");
+  }
+  assert.ok(warm > 20 && cold > 20, `${warm} warm, ${cold} cold`);
+});
+
+test("applying a talk changes the relation through the city's own hand, and keeps mood within bounds", () => {
+  const [p, q] = [person({ mood: 0.99 }), person({ mood: -0.99 })];
+  const calls = [];
+  applyTalk({ turns: [], effects: [{ on: p, with: q, rel: 0.3, why: "talk", mood: 0.5 }, { on: q, with: p, rel: -0.2, why: "words", mood: -0.5 }, { on: person(), mood: 0.05 }] }, { relate: (...a) => calls.push(a) });
+  assert.equal(p.mood, 1);
+  assert.equal(q.mood, -1);
+  assert.deepEqual(calls, [[p, q, 0.3, "talk"], [q, p, -0.2, "words"]]);
+});
+
+test("news told comes as the first turn, in the teller's words", () => {
+  const [p, q] = [person(), person()];
+  const vars = { res: "stone" };
+  const { turns } = converse(p, q, ctx(2, { news: { teller: q, key: "ship", vars } }));
+  assert.equal(turns[0].who, q, "the teller speaks first, whoever stopped whom");
+  assert.equal(turns[0].text, T("say.ship", vars));
+  assert.equal(turns[0].subject, "news");
+  // and news is answered with news, when the other has some
+  const both = converse(p, q, ctx(2, { news: { teller: p, key: "ship", vars, also: { teller: q, key: "preacher", vars: {} } } }));
+  assert.deepEqual(both.turns.slice(0, 2).map((t) => [t.who, t.text]), [[p, T("say.ship", vars)], [q, T("say.preacher")]]);
+});
+
+test("above speed 8 there is one turn and the same effects", () => {
+  for (let i = 0; i < 200; i++) {
+    const make = () => [person({ id: 1, hunger: 0.8, voice: "talkative" }), person({ id: 2, voice: "talkative" })];
+    const slow = make(),
+      fast = make();
+    const a = converse(...slow, ctx(i)),
+      b = converse(...fast, ctx(i, { speed: 16 }));
+    assert.equal(b.turns.length, 1);
+    assert.equal(b.turns[0].after, 0);
+    const plain = (r, [x]) => r.effects.map((e) => ({ ...e, on: e.on === x ? 1 : 2, with: e.with && (e.with === x ? 1 : 2) }));
+    assert.deepEqual(plain(b, fast), plain(a, slow));
+  }
+});
+
+test("at speed 8 and below the turns are all shown; the stay lasts as long as they do, and is cut down at speed", () => {
+  assert.equal(talkTime(3, 1), 1.2 + 3 * 1.9);
+  assert.equal(talkTime(3, 2), 1.2 + 3 * 1.9 * 2, "at speed 2 they stand long enough to be read");
+  assert.equal(talkTime(3, 8), talkTime(3, 2), "and no longer at speed 8");
+  assert.equal(talkTime(1, 32), 1.2 + 1.9);
+  assert.equal(pace(1), 1);
+  assert.equal(pace(2), 1);
+  assert.equal(pace(4), 2);
+});
+
+test("nobody answers a greeting by agreeing with it, or goes on after a cold word", () => {
+  for (let i = 0; i < 1000; i++) {
+    const q = person({ voice: "talkative" }),
+      p = person({ voice: "talkative" });
+    if (i % 4 === 0) feels(p, q, 1);
+    const { turns } = converse(p, q, ctx(i));
+    turns.forEach((t, k) => {
+      if (!k) return;
+      const before = turns[k - 1].subject;
+      if (before === "greet" && k === 1) assert.equal(t.subject, "greet");
+      assert.notEqual(before, "cutShort");
+      assert.notEqual(before, "forgive");
+      if (before === "apology") assert.ok(["forgive", "cutShort"].includes(t.subject));
+      if (before === "part") assert.equal(t.subject, "part");
+    });
+    assert.ok(turns.filter(say("part")).length <= 2);
+  }
+});
+
+test("nobody says the same thing as the other in one conversation, nor what was just said nearby", () => {
+  for (let i = 0; i < 300; i++) {
+    const { turns } = converse(person({ voice: "talkative" }), person({ voice: "talkative" }), ctx(i));
+    assert.equal(new Set(turns.map((t) => t.text)).size, turns.length, turns.map((t) => t.text).join(" / "));
+  }
+  const asked = [];
+  const { turns } = converse(person(), person(), ctx(1, { near: (t) => (asked.push(t), false) }));
+  assert.ok(asked.length && turns.every((t) => asked.includes(t.text)), "the neighbours are asked about the very sentence said");
+});
+
+// (a close such as "Who listens?" wants no answer)
+const rhetorical = Object.values(en).flat().filter((f) => f.part === "close").map((f) => f.t);
+test("a question is answered by more than a nod, and nobody leaves on one", () => {
+  for (let i = 0; i < 1500; i++) {
+    const { turns } = converse(person({ voice: i % 2 ? "talkative" : "complaining" }), person({ voice: i % 3 ? "talkative" : "blunt" }), ctx(i));
+    turns.forEach((t, k) => {
+      if (!t.text.endsWith("?") || rhetorical.some((c) => t.text.endsWith(c))) return;
+      const next = turns[k + 1];
+      assert.ok(next, `the last word was a question: ${t.text}`);
+      assert.ok(!["agree", "disagree", "doubt", "console", "mock"].includes(next.subject), `${t.text} / ${next.text}`);
+    });
+  }
+});
+
+test("plain news is believed or not, and nobody laughs at it", () => {
+  for (let i = 0; i < 500; i++) {
+    const [p, q] = [person(), person({ traits: { patience: 0.1, pride: 0.9 } })];
+    const { turns } = converse(p, q, ctx(i, { news: { teller: p, key: "ship", vars: { res: "stone" } } }));
+    assert.notEqual(turns[1].subject, "mock");
+  }
+});
+
+test("the council's question comes up only among those with a view on it", () => {
+  const seen = (session) => {
+    const out = new Set();
+    for (let i = 0; i < 400; i++) for (const t of converse(person(), person(), ctx(i, { session })).turns) out.add(t.subject);
+    return out;
+  };
+  assert.ok(!seen(null).has("workView") && !seen(null).has("governor"));
+  const views = seen((p) => ({ key: p.id % 2 ? "a" : "b", what: "a marble fountain" }));
+  assert.ok(views.has("workView"));
+  // holding different views they argue it, holding the same they agree
+  const replyTo = (same) => {
+    let n = 0, all = 0;
+    for (let i = 0; i < 600; i++) {
+      const r = converse(person(), person(), ctx(i, { session: (p) => ({ key: same ? "a" : p.id, what: "a fountain" }) }));
+      const at = r.turns.findIndex((t) => t.subject === "workView");
+      if (at < 0 || !r.turns[at + 1]) continue;
+      all++;
+      if (r.turns[at + 1].subject === "agree") n++;
+    }
+    return n / all;
+  };
+  assert.ok(replyTo(true) > replyTo(false) + 0.3);
+});
+
+test("a new subject is one row in the table", () => {
+  const row = { intent: "edict", kind: "claim", weighs: (p) => (p.hasOrder ? 9 : 0) };
+  SUBJECTS.push(row);
+  try {
+    const { turns } = converse(person({ hasOrder: true }), person(), ctx(1));
+    assert.equal(turns[0].subject, "edict");
+    assert.ok(turns[0].text);
+  } finally {
+    SUBJECTS.pop();
+  }
+});
+
+test("in Portuguese too", () => {
+  const { turns } = converse(person(), person(), ctx(1, { lang: "pt" }));
+  assert.ok(turns.every((t) => t.text));
+});
+
+test("what a conversation does not show draws nothing from the run's chance", () => {
+  let draws = 0;
+  const counted = (seed) => {
+    const r = rng(seed);
+    return () => (draws++, r());
+  };
+  converse(person({ id: 1 }), person({ id: 2 }), ctx(9, { rng: counted(9) }));
+  const a = draws;
+  draws = 0;
+  converse(person({ id: 1 }), person({ id: 2 }), ctx(9, { rng: counted(9), speed: 32 }));
+  assert.equal(draws, a);
+});
+
+// ---- in the city ----
+const city = E.createCity(E.makeSites(), { stock: { grain: 40, fish: 40 } });
+initPeople(city, {}, 160);
+clock.t = 360 * 0.2;
+const residents = people.filter((p) => p.role === "resident");
+const calm = (p) => Object.assign(p, { hunger: 0, energy: 1, lonely: 0, needs: 0, know: {}, rel: new Map(), hist: [], goal: null, task: null, act: null, inside: false, say: null, sayNext: null, fear: 0, talkCd: 0 });
+const pair = (n) => {
+  const [p, q] = residents.slice(n, n + 2).map(calm);
+  q.x = p.x + 1;
+  q.y = p.y;
+  return [p, q];
+};
+// everything said in a talk at ordinary speed: one now, the rest waiting their turn
+const pending = (p) => p.sayNext?.length || 0;
+const waiting = (p, q) => pending(p) + pending(q);
+const nearTalk = (n) => {
+  // a seed's luck decides how long they go on: the first pair with something left to say
+  for (let i = 0; i < 40; i++) {
+    const [p, q] = pair(n);
+    mind.talk(p, q);
+    if (waiting(p, q) >= 1) return [p, q];
+  }
+  throw new Error("nobody had anything to say");
+};
+
+test("in the street: the first is said at once, the rest wait, and each comes in its time", () => {
+  const [p, q] = nearTalk(10);
+  const first = p.say || q.say;
+  assert.ok(first?.text, "the first turn is on someone's lips");
+  assert.ok(!(p.say && q.say), "and only one speaks first");
+  assert.ok(p.act.kind === "talk" && q.act.kind === "talk");
+  const next = p.say ? q : p;
+  const now = next.sayNext[0].at + 0.01;
+  mind.speakDue(next, now);
+  assert.ok(next.say?.text, "the other answers");
+  assert.ok(next.say.from <= now && next.say.until > now);
+  assert.ok(p.rel.has(q.id) && q.rel.has(p.id), "and it left its mark straight away");
+  assert.ok(next.hist.some((h) => h.text.startsWith((next === p ? q : p).name + ":")), "they remember what the other said");
+});
+
+test("a person's second turn waits and does not overwrite their first", () => {
+  const [p] = pair(12);
+  mind.sayText(p, "one");
+  mind.sayText(p, "two", false, 3);
+  assert.equal(p.say.text, "One");
+  assert.equal(p.sayNext.length, 1);
+  mind.speakDue(p, p.sayNext[0].at + 0.01);
+  assert.equal(p.say.text, "Two");
+  assert.equal(p.sayNext, null);
+});
+
+test("a turn pending when an alarm is said is dropped", () => {
+  const [p] = pair(14);
+  mind.sayText(p, "still talking", false, 2);
+  mind.say(p, "robbed", {}, true);
+  assert.equal(p.sayNext, null);
+  assert.ok(p.say.alarm);
+  // and through sayText too
+  mind.sayText(p, "still talking", false, 2);
+  mind.sayText(p, "Fire!", true);
+  assert.equal(p.sayNext, null);
+  assert.equal(p.say.text, "Fire!");
+});
+
+test("an alarm near a conversation ends it, for both", () => {
+  const [p, q] = nearTalk(16);
+  // (the grid of who is where is made in each step)
+  mind.stepPeople(0.01);
+  const shouter = residents[18];
+  calm(shouter);
+  Object.assign(shouter, { x: p.x, y: p.y + 1 });
+  mind.stepPeople(0.01);
+  mind.say(shouter, "robbed", {}, true);
+  assert.equal(pending(p) + pending(q), 0, "nothing more is said");
+  assert.ok(p.act == null || p.act.t <= 0.2, "and they do not stand about");
+});
+
+test("one who hears an alarm leaves the other with nothing to answer", () => {
+  const [p, q] = nearTalk(19);
+  const speaker = pending(p) ? p : q,
+    other = speaker === p ? q : p;
+  other.sayNext = null;
+  other.act = null; // called away
+  const due = speaker.sayNext[0].at + 0.01,
+    was = speaker.say;
+  mind.speakDue(speaker, due);
+  assert.equal(speaker.sayNext, null);
+  assert.equal(speaker.say, was);
+});
+
+test("a talk in which one has just cried an alarm is no conversation", () => {
+  const [p, q] = pair(21);
+  mind.say(q, "robbed", {}, true);
+  p.sayNext = [{ text: "from before", at: performance.now() / 1000 + 5 }];
+  mind.talk(p, q);
+  assert.equal(p.sayNext, null);
+  assert.equal(q.sayNext, null);
+  assert.equal(p.say, null, "nothing said back");
+});
+
+test("a fire or a rumour cried in the telling is an alarm, and nothing follows it", () => {
+  const [p, q] = pair(23);
+  learn(p, "rumour", "quake");
+  mind.talk(p, q);
+  assert.ok(p.say?.alarm, "the rumour is cried");
+  assert.equal(waiting(p, q), 0);
+});
+
+test("ordinary news becomes the first turn, and the talk goes on from it", () => {
+  const [p, q] = pair(25);
+  learn(p, "stall:fish", true);
+  mind.talk(p, q);
+  assert.match(p.say.text, /fish|peixe/i);
+  assert.ok(!p.say.alarm);
+  assert.ok(pending(q) >= 1, "and the other answers");
+});
+
+test("a tremor stops every conversation", () => {
+  const [p, q] = nearTalk(27);
+  Object.assign(p, { y: Math.max(p.y, 60) });
+  Object.assign(q, { y: Math.max(q.y, 60) });
+  feelQuake(false);
+  assert.equal(waiting(p, q), 0);
+  assert.ok(!p.act || p.act.kind !== "talk" || p.act.t <= 0.2, "they do not stand finishing it");
+});
+
+test("a turn for someone gone indoors is dropped without throwing", () => {
+  const [p, q] = nearTalk(29);
+  const speaker = pending(p) ? p : q,
+    other = speaker === p ? q : p;
+  other.inside = true;
+  const was = speaker.say;
+  mind.speakDue(speaker, speaker.sayNext[0].at + 0.01);
+  assert.equal(speaker.sayNext, null);
+  assert.equal(speaker.say, was);
+  // gone indoors themselves
+  const [a, b] = nearTalk(31);
+  const s = pending(a) ? a : b;
+  s.inside = true;
+  mind.speakDue(s, s.sayNext[0].at + 0.01);
+  assert.equal(s.sayNext, null);
+});
+
+test("a turn for someone gone from the city is dropped without throwing", () => {
+  const [p, q] = nearTalk(33);
+  const speaker = pending(p) ? p : q,
+    other = speaker === p ? q : p;
+  people.splice(people.indexOf(other), 1);
+  mind.speakDue(speaker, speaker.sayNext[0].at + 0.01);
+  assert.equal(speaker.sayNext, null);
+  people.push(other);
+});
+
+test("turns left after a pause are not said: the moment has passed", () => {
+  const [p, q] = nearTalk(35);
+  const speaker = pending(p) ? p : q;
+  const was = speaker.say;
+  mind.speakDue(speaker, speaker.sayNext[0].at + 60);
+  assert.equal(speaker.sayNext, null);
+  assert.equal(speaker.say, was);
+});
+
+test("the fast-forward speed: one turn, nothing pending, and the mark still left", () => {
+  anim.speed = 32;
+  try {
+    const [p, q] = pair(37);
+    mind.talk(p, q);
+    assert.equal(waiting(p, q), 0);
+    assert.ok((p.say ? 1 : 0) + (q.say ? 1 : 0) === 1);
+    assert.ok(p.rel.has(q.id));
+    assert.ok(p.act.t <= 1.2 + 1.9);
+  } finally {
+    anim.speed = 1;
+  }
+});
+
+test("the stay in a talk lasts as long as the turns", () => {
+  const [p, q] = nearTalk(39);
+  const turns = 1 + waiting(p, q);
+  assert.ok(Math.abs(p.act.t - talkTime(turns, 1)) < 1e-9, `${p.act.t} for ${turns} turns`);
+  assert.equal(p.act.with, q);
+  assert.equal(q.act.with, p);
+});
+
+test("the crier and the minister keep to their script: news passes, and no conversation", () => {
+  const [p, crier] = pair(41);
+  crier.role = "crier";
+  try {
+    mind.talk(p, crier);
+    assert.equal(waiting(p, crier), 0);
+    assert.equal(crier.say, null);
+    assert.equal(p.say, null);
+  } finally {
+    crier.role = "resident";
+  }
+});
+
+test("what has just been said nearby is kept in a short ring", () => {
+  const [p] = pair(43);
+  for (let i = 0; i < 1000; i++) mind.sayText(p, "line " + i);
+  assert.ok(mind.lately.length <= 64);
+  const heard = mind.saidNear(p);
+  assert.ok(heard("Line 999"));
+  assert.ok(!heard("Line 0"), "the ring has let it go");
+  const far = { x: p.x + 80, y: p.y };
+  assert.ok(!mind.saidNear(far)("Line 999"), "and nobody heard it over there");
+});
