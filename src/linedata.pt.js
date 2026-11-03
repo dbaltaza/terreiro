@@ -26,7 +26,7 @@ const WARM = [5, 6, 7, 8];
 const d = {};
 
 d.greet = [
-  ...f({}, "olha quem aparece!", "então, como vai isso?", "ainda por cá?", "há que tempos!", "como estão os teus?", "ora viva!", "até que enfim uma cara conhecida.", "olha, estava agora mesmo a pensar em ti.", "vai-se andando, ou quê?", "que bons ventos te trazem?", "então, que há de novo?", "e a família, está boa?", "quase não te conhecia.", "tu por aqui?", "dá cá um abraço."),
+  ...f({}, "olha quem aparece!", "então, como vai isso?", "ainda por cá?", "há que tempos!", "como estão os teus?", "ora viva!", "até que enfim uma cara conhecida.", "olha, estava agora mesmo a pensar em ti.", "vai-se andando, ou quê?", "que bons ventos te trazem?", "então, que há de novo?", "e a família, está boa?", "quase não te reconhecia.", "tu por aqui?", "dá cá um abraço."),
   ...f(OLD, "às ordens de vossemecê."),
   ...f({ ...devout, h: MORNING }, "Deus nos dê bons dias, a ti e aos teus."),
   ...f(devout, "Deus te dê saúde.", "a paz do Senhor.", "louvado seja Nosso Senhor Jesus Cristo.", "mais um dia que Deus nos dá."),
@@ -35,7 +35,7 @@ d.greet = [
   ...f(blunt, "ah. És tu.", "vais bem?", "ainda aqui?", "pois cá estás.", "tens a cara chupada, ou é de mim?"),
   ...f({ role: "porter" }, "olha a carga! Ah, és tu."),
   ...f({ role: "builder" }, "cuidado com a tábua! Ah, viva."),
-  ...f({ role: "guard" }, "circula… ah, és tu."),
+  ...f({ role: "guard" }, "andando… ah, és tu."),
   ...f({ role: "shipwright", to: 1880 }, "afasta-te da enxó, que ela morde. Viva."),
   ...f({ kind: "friar" }, "a paz seja convosco."),
   ...f({ kind: "nun" }, "Deus te abençoe, criatura."),
@@ -52,7 +52,7 @@ d.greet = [
 ];
 
 d.weather = [
-  ...f({ h: MORNING, h: [14, 23] }, "amanhã de manhã há nevoeiro no rio, ouve o que te digo."),
+  ...f({ h: [14, 23] }, "amanhã de manhã há nevoeiro no rio, ouve o que te digo."),
   ...f({ h: DAYLIGHT }, "bom dia para os barcos."),
   ...f({ h: MORNING }, "manhãs de nevoeiro, tardes de soalheiro."),
   ...f({ h: DAYLIGHT }, "céu limpo, para variar."),
@@ -142,7 +142,8 @@ d.anger = [
   ...f({}, "estou fart{o|a} destas filas.", "fazem-nos esperar como cães naquela banca.", "alguém lhes devia dizer como se vive.", "digo-lhes na cara, se for preciso.", "um dia destes atiro com tudo ao rio.", "já me calei tempo de mais.", "e quem é que julgam que paga isto tudo?", "é a última vez que me fazem de parv{o|a}.", "passam-nos à frente como se não existíssemos.", "não me fales, que não estou para isso.", "ferve-me o sangue, ouve o que te digo.", "experimenta ter paciência nesta cidade.", "eu estava primeiro, e toda a gente viu.", "o que não aguento é a mentira.", "apetece-me partir a cara a alguém."),
   ...f(COUNT, "alguém devia dizer ao Conde como vivemos."),
   ...f(MARQUIS, "alguém devia dizer ao Marquês como vivemos."),
-  ...f(devout, "Deus me perdoe, mas dava-lhe um estalo.", "confesso-me no sábado, mas aquilo é um patife.", "Deus vê quem passa à frente, espero que esteja a tomar nota.", "paciência, diz o frade. Ele não faz fila.", "é pecado, esta raiva. Eu sei. Mas não passa."),
+  ...f(devout, "Deus me perdoe, mas dava-lhe um estalo.", "confesso-me no sábado, mas aquilo é um patife.", "Deus vê quem passa à frente, espero que esteja a tomar nota.", "é pecado, esta raiva. Eu sei. Mas não passa."),
+  ...f({ ...devout, to: 1834 }, "paciência, diz o frade. Ele não faz fila."),
   ...f(talky, "e sabes o que ela me disse? Diante de toda a gente!", "o meu primo diz para deixar andar. O meu primo é tolo.", "eu conto-te tudo, desde o princípio, e tu julgas.", "e o pior ainda nem te disse, espera até ouvires."),
   ...f(moan, "quem parte e reparte fica com a melhor parte.", "ninguém nos ouve, à gente como nós.", "sobem o preço e ainda querem que agradeçamos.", "trabalho como um burro, e para quê?", "quem não chora não mama, e eu já chorei."),
   ...f(blunt, "parto-lhe a cara.", "basta.", "alguém vai pagar.", "sai-me da frente.", "são todos uns ladrões."),
@@ -179,7 +180,7 @@ d.tired = [
   ...f({ kind: "friar", h: [5, 14] }, "matinas à meia-noite. O corpo protesta."),
   ...f({ kind: "nun" }, "os doentes não dormem, nós também não."),
   ...f(low, "é um cansaço que o sono não cura."),
-  ...f(high, "cansad{o|a}, mas do bom cansaço."),
+  ...f(high, "cansad{o|a}, mas é um cansaço que sabe bem."),
 ];
 
 d.tired.push(...f({ from: 1950 }, "dois autocarros para lá, dois para cá, e depois as escadas."), ...f({ from: 1960 }, "passo o dia sentad{o|a} a uma secretária, e canso-me na mesma."));
@@ -190,7 +191,8 @@ d.work = [
   ...f({}, "há sempre mais trabalho do que braços.", "dia de trabalho, dia de pão.", "vai devagar, mas vai.", "ou se faz bem, ou faz-se duas vezes.", "querem tudo pronto até domingo. Como sempre.", "é trabalho honrado, e mais não digo.", "já fiz pior e ganhei menos.", "isto tem um jeito, sabes?", "aprendi com o meu pai, Deus o tenha.", "ninguém agradece, mas faz-se.", "quem tem as ferramentas? Alguém as levou.", "quem tem ofício tem benefício.", "hei de andar nisto até me levarem.", "se o tempo aguentar, acabamos.", "ao menos há trabalho, que já é alguma coisa."),
   ...f(COUNT, "o Conde quere-o direito, direito há de ficar."),
   ...f(MARQUIS, "o Marquês quere-o direito, direito há de ficar."),
-  ...f(devout, "se Deus quiser, acabamos para a festa.", "rezo antes de começar. Mal não faz.", "o trabalho também é oração, diz o frade. Podia experimentar.", "com a ajuda de Deus, isto fica de pé cem anos.", "Deus ajuda quem madruga."),
+  ...f(devout, "se Deus quiser, acabamos para a festa.", "rezo antes de começar. Mal não faz.", "com a ajuda de Deus, isto fica de pé cem anos.", "Deus ajuda quem madruga."),
+  ...f({ ...devout, to: 1834 }, "o trabalho também é oração, diz o frade. Podia experimentar."),
   ...f(talky, "tinhas de ver como fazem no Porto, diz o meu cunhado.", "a mulher do mestre disse-me, e ela sabe: vem aí mais trabalho.", "há ali um que canta todo o dia. Uma pessoa habitua-se.", "vou-te contar como aprendi isto, tem graça.", "o rapaz novo? Nem me fales do rapaz novo."),
   ...f(moan, "o trabalho é cada vez mais e a jorna é a mesma.", "ficam a ver e depois dizem que está torto.", "Deus dá nozes a quem não tem dentes.", "boas jornas? Já ouvi falar."),
   ...f(blunt, "trabalho é trabalho.", "dá para comer.", "não falo disso. Faço.", "aguenta."),
@@ -204,7 +206,7 @@ d.work = [
   ...f({ kind: "nun" }, "a enfermaria voltou a encher."),
   ...f({ kind: "nun", to: 1850 }, "os pobres são muitos desde o terramoto."),
   ...f({ role: "guard", h: MORNING }, "manhã sossegada, graças a Deus."),
-  ...f({ role: "guard" }, "circulem, não há nada para ver."),
+  ...f({ role: "guard" }, "andando, andando, que aqui não há nada para ti."),
   ...f({ kind: "sailor" }, "já vi mais portos do que tu viste ruas."),
   ...f({ kind: "sailor", to: 1880 }, "daqui a um mês largamos para o Brasil.", "seis semanas até à Baía, se o vento ajudar."),
   ...f({ kind: "galego", to: 1900 }, "a água do chafariz está mais doce hoje.", "dois vinténs o barril, nem mais um real.", "vim da Galiza com um barril e estas duas pernas."),
@@ -255,7 +257,8 @@ d.proud = [
   ...f(devout, "Deus tem sido bom para esta cidade, digam o que disserem."),
   ...f(talky, "veio um homem do Algarve e ficou de boca aberta.", "digo a toda a gente que me ouve: vão ver a praça.", "um francês perguntou-me o caminho e tirou o chapéu à obra."),
   ...f(moan, "bonitas ruas, não digo que não. Pena o preço do pão."),
-  ...f(blunt, "está de pé. Chega-me.", "bom trabalho, aquele.", "fomos nós."),
+  ...f(blunt, "está de pé. Chega-me.", "bom trabalho, aquele."),
+  ...f({ ...blunt, to: 1900 }, "fomos nós."),
   ...f({ role: "builder" }, "aquela fiada assentei-a eu. Vai lá ver se mexe."),
   ...f({ role: "shipwright", to: 1940 }, "desceu a carreira que nem um pato para a água."),
   ...f({ role: "porter", to: 1950 }, "metade do que está naquele prédio subiu às minhas costas."),
@@ -288,7 +291,7 @@ d.edict = [
   ...f({ from: 1850, to: 1925 }, "vem no jornal. Lês-me isso, que eu não sei?"),
   ...f({ from: 1925, to: 1957 }, "deu na telefonia, entre as músicas."),
   ...f({ from: 1957 }, "deu na televisão, com um senhor muito sério."),
-  ...f({ from: 2005 }, "a minha neta mostrou-me no telemóvel. Já é velho."),
+  ...f({ from: 2005 }, "a minha neta mostrou-me no telemóvel. Já toda a gente sabia."),
   ...f(devout, "esperemos que tenham perguntado a Deus primeiro.", "a César o que é de César, mas não diz quanto."),
   ...f(talky, "espera, ainda não sabes? Deixa-me contar o que mandaram.", "o meu cunhado conhece um escrivão, e diz que vem aí mais."),
   ...f(moan, "diga o que disser, sai-nos do bolso.", "casa roubada, trancas à porta."),
@@ -332,11 +335,11 @@ d.governor = [
 
 // The same for a work: high is for it, low against, the rest could go either way.
 d.workView = [
-  ...f({}, "voltaram a falar em fazer {work}.", "que achas de fazer {work}?", "{work}, dizem eles. Logo se vê.", "sobre fazer {work}, cada um tem a sua.", "quem paga {work}? É o que eu queria saber.", "ouvi os pedreiros a falar de fazer {work}.", "{work}? Só acredito quando vir a pedra.", "para fazer {work} eram precisos cem braços."),
+  ...f({}, "voltaram a falar em fazer {work}.", "que achas de fazer {work}?", "{work}, dizem eles. Logo se vê.", "{work}? Cada um diz a sua.", "quem paga {work}? É o que eu queria saber.", "ouvi os pedreiros a falar de fazer {work}.", "{work}? Só acredito quando vir a pedra.", "para fazer {work} eram precisos cem braços."),
   ...f(high, "{work}: é disso que a cidade precisa!", "façam {work}, que eu carrego a pedra.", "gostava de ver {work} antes de morrer."),
   ...f(low, "{work}? Dinheiro deitado ao rio.", "primeiro o pão, depois {work}.", "{work}? E quem é que pediu isso?"),
   ...f(devout, "se Deus quiser, ainda vemos {work}.", "antes um altar novo do que {work}, mas quem sou eu?"),
-  ...f(talky, "no mercado não se falava de outra coisa: {work}.", "tenho uma ideia sobre fazer {work}, ninguém pensou nisto."),
+  ...f(talky, "no mercado não se falava de outra coisa: {work}.", "tenho cá uma ideia para {work}, em que ninguém pensou."),
   ...f(moan, "{work}, e o meu telhado cheio de buracos.", "e quem carrega para fazer {work}? Gente como eu."),
   ...f(blunt, "{work}. Podia ser pior.", "{work}? Talvez."),
   ...f({ role: "builder" }, "com {work}, tinha trabalho até ficar de cabelo branco."),
@@ -360,7 +363,8 @@ d.agree = [
 
 d.disagree = [
   ...f({}, "não vejo as coisas assim.", "não foi isso que eu ouvi.", "estás a ver mal.", "não, não, não.", "quem é que te disse isso?", "isso não me entra na cabeça.", "isso é um disparate, e tu sabes.", "não é o que eu tenho visto.", "aí é que te enganas.", "nisso não te acompanho.", "é exatamente ao contrário.", "ora essa! Pensa lá bem.", "andas a ouvir quem não deves.", "não é assim que me lembro.", "aí é que nós não nos entendemos."),
-  ...f(devout, "Deus te perdoe, não é assim.", "isso não são palavras de cristão.", "pela Santa Cruz, percebeste tudo ao contrário.", "vou rezar por ti, que estás a ver mal.", "o frade tinha muito que dizer sobre isso."),
+  ...f(devout, "Deus te perdoe, não é assim.", "isso não são palavras de cristão.", "pela Santa Cruz, percebeste tudo ao contrário.", "vou rezar por ti, que estás a ver mal."),
+  ...f({ ...devout, to: 1834 }, "o frade tinha muito que dizer sobre isso."),
   ...f(talky, "não, espera, espera, que eu conto-te como foi mesmo.", "isso disse o sacristão, e também estava enganado.", "ai não. Ai não, não. Senta-te, que eu explico.", "podia dar-te dez razões, a começar pela minha tia."),
   ...f(moan, "cada um puxa a brasa à sua sardinha.", "és igual a todos.", "de fora, tudo é fácil.", "errado, e quem paga é gente como eu.", "ninguém pensa no outro lado da coisa, pois não?"),
   ...f(blunt, "não.", "errado.", "ora, cantigas.", "enganas-te.", "nem pensar."),
@@ -387,7 +391,7 @@ d.console = [
   ...f({}, "já passou. Toma fôlego.", "fica aqui fora comigo até acalmar.", "depois da tempestade vem a bonança.", "não és só tu, sabes?", "anda lá, não é assim tão mau.", "senta-te um bocadinho. Pronto.", "já passámos por pior, tu e eu.", "quem canta seus males espanta.", "o que não tem remédio, remediado está.", "pronto, pronto. Isto passa.", "há males que vêm por bem.", "não há mal que sempre dure.", "bebe um golinho disto, que faz bem.", "fizeste o que podias.", "amanhã é outro dia."),
   ...f({ ...devout, h: [6, 20] }, "logo rezo um terço por ti."),
   ...f(devout, "Deus aperta mas não afoga.", "Deus não dá mais do que se pode aguentar.", "Nossa Senhora já viu pior, e há de te valer.", "deixa isso nas mãos de Deus."),
-  ...f(talky, "aconteceu o mesmo à minha comadre, e olha para ela agora!", "tinhas de ouvir o que passou o sapateiro, e está rijo.", "anda comer lá a casa, e contas-me tudo.", "desabafa lá, que desabafar alivia.", "lembras-te daquele meu desgosto? Passou. Passa tudo."),
+  ...f(talky, "aconteceu o mesmo à minha comadre, e olha para ela agora!", "tinhas de ouvir o que passou o sapateiro, e está rijo.", "anda lá a casa comer qualquer coisa, e contas-me tudo.", "desabafa lá, que desabafar alivia.", "lembras-te daquele meu desgosto? Passou. Passa tudo."),
   ...f(moan, "estamos todos no mesmo barco, e mete água.", "mal de muitos, consolo é.", "chora, se quiseres. É de graça, a única coisa que é.", "se te serve de consolo, eu estou pior."),
   ...f(blunt, "isso passa.", "cabeça erguida.", "não é nada.", "anda. Levanta-te.", "toma. Agarra-te ao meu braço."),
   ...f({ kind: "friar" }, "vem à igreja, há sempre lugar."),
@@ -427,16 +431,16 @@ d.cutShort = [
   ...f({}, "agora não.", "não tenho tempo para isto.", "não tenho nada a dizer-te.", "deixa-me em paz.", "vai bugiar.", "já ouvi que chegue.", "quem diz o que quer, ouve o que não quer.", "fica para outro dia.", "hoje não, já disse.", "acabou a conversa.", "passa de largo.", "não gastes o teu latim.", "segue o teu caminho.", "tu sabes bem porque não te falo.", "nem comeces, que acabas mal."),
   ...f(devout, "Deus te perdoe. Eu ainda não.", "vai com Deus, e vai já.", "rezo por ti, de longe.", "o que tenho a dizer não é coisa de cristão.", "Deus dá-me paciência, mas não para isto."),
   ...f(talky, "hoje falo com toda a gente, menos contigo.", "toda a gente sabe o que fizeste, portanto nem tentes.", "mais uma palavra e conto tudo no chafariz.", "pela primeira vez na vida, não tenho nada a dizer."),
-  ...f(moan, "como se eu já não tivesse que aturar.", "só me faltava esta.", "uma pessoa não pode ter sossego?", "é só isto que me calha, não é? Deixa-me.", "tu também não. Hoje não."),
+  ...f(moan, "como se eu já não tivesse que aturar.", "só me faltava esta.", "uma pessoa não pode ter sossego?", "é só isto que me calha, não é? Deixa-me.", "até tu! Hoje não."),
   ...f(blunt, "não.", "vai-te embora.", "basta.", "vai à tua vida.", "sai da frente."),
-  ...f({ role: "guard" }, "circula."),
+  ...f({ role: "guard" }, "andando."),
   ...f({ kind: "gentleman" }, "creio que não temos nada a tratar."),
   ...f({ kind: "maid" }, "chamam-me lá em cima."),
   ...f({ kind: "varina" }, "ou compras ou sais-me da luz."),
 ];
 
 d.part = [
-  ...f({}, "bem, vou andando.", "tenho de ir.", "olha por ti.", "cumprimentos aos teus.", "havemos de falar.", "já te prendi muito.", "vai devagar.", "até à próxima.", "ficava, mas o trabalho não espera.", "vai lá, que eu também vou.", "até amanhã, se cá estivermos.", "não te empato mais.", "já devem estar a perguntar por mim.", "vou antes que deem pela minha falta.", "pronto. Passa bem."),
+  ...f({}, "bem, vou andando.", "tenho de ir.", "vê lá, cuida-te.", "cumprimentos aos teus.", "havemos de falar.", "já te prendi muito.", "vai devagar.", "até à próxima.", "ficava, mas o trabalho não espera.", "vai lá, que eu também vou.", "até amanhã, se cá estivermos.", "não te empato mais.", "já devem estar a perguntar por mim.", "vou antes que deem pela minha falta.", "pronto. Passa bem."),
   ...f(devout, "fica com Deus.", "vai com Deus.", "até amanhã, se Deus quiser.", "Nossa Senhora te acompanhe.", "lembra-te de mim nas tuas orações."),
   ...f(talky, "tenho de ir, que eu falava o dia todo, tu conheces-me.", "ai, tenho de fugir! Lembra-me de te falar da minha tia.", "só mais uma coisa, e vou. Não, depois conto-te.", "passa lá por casa, que ainda agora começámos."),
   ...f(moan, "bem, de volta ao mesmo. Para nós não há descanso.", "não tenho tempo, nunca tenho.", "vou, que ninguém o faz por mim.", "bem, se não nos virmos, é porque morri.", "lá vou eu, por aquelas escadas outra vez."),
@@ -628,7 +632,7 @@ d.invite = [
 ];
 
 d.inviteYes = [
-  ...f({}, "porque não? Vai à frente.", "de boa vontade. O passeio faz-me bem.", "está bem, só desta vez.", "espera que vou buscar o chapéu.", "vá lá, convenceste-me.", "ia mesmo para esses lados.", "o trabalho espera uma hora.", "até que enfim que me convidas."),
+  ...f({}, "porque não? Vai à frente.", "de boa vontade. O passeio faz-me bem.", "está bem, só desta vez.", "espera que vou buscar o chapéu.", "vá lá, convenceste-me.", "ia mesmo para esses lados.", "o trabalho espera uma hora.", "até que enfim me convidas."),
   ...f(devout, "com a licença de Deus, vou.", "de boa vontade, e rezamos pelo caminho."),
   ...f(talky, "ai, sim! E vais-me falando da tua irmã pelo caminho.", "sim, sim, que tenho tanto para te contar."),
   ...f(moan, "se os meus pés me levarem até lá.", "pronto. Pior do que aqui não há de ser."),
@@ -663,11 +667,12 @@ const OPINION = ["anger", "work", "weather", "edict", "governor", "workView", "p
 const HEARSAY = ["fear", "anger", "edict", "governor", "workView"];
 const GRIEVANCE = ["hunger", "fear", "anger", "tired", "dear"];
 const VIEWS = ["edict", "governor", "workView"];
-give(FEELING, "open", { devout: ["por Nossa Senhora,", "sabe Deus,"], talkative: ["e digo-te mais,", "olha que te digo,"], complaining: ["ai,", "ainda por cima,"], blunt: ["olha,", "francamente,", "pois,"] });
-give(OPINION, "open", { devout: ["por Nossa Senhora,", "Deus é testemunha,", "sabe Deus,"], talkative: ["e digo-te mais,", "olha que te digo,", "como eu digo sempre,"], complaining: ["ai,", "a meu ver,", "cá para mim,"], blunt: ["olha,", "francamente,", "ora,", "pois,"] });
+give(FEELING, "open", { devout: ["por Nossa Senhora,", "valha-me Deus,"], talkative: ["e digo-te mais,", "ouve o que te digo,"], complaining: ["ai,", "ainda por cima,"], blunt: ["olha,", "francamente,", "pois,"] });
+give(OPINION, "open", { devout: ["por Nossa Senhora,", "Deus é testemunha,"], talkative: ["e digo-te mais,", "ouve o que te digo,", "como eu digo sempre,"], complaining: ["ai,", "a meu ver,", "cá para mim,"], blunt: ["olha,", "francamente,", "ora,", "pois,"] });
 give(HEARSAY, "open", { talkative: ["cá entre nós,", "nem vais acreditar,"] });
 give(["anger"], "open", { devout: ["Deus me perdoe,"], complaining: ["ainda por cima,"] });
-give(["agree", "disagree", "doubt"], "open", { devout: ["sabe Deus,"], talkative: ["cá entre nós,"], complaining: ["ai,"], blunt: ["ora,"] });
+give(["agree", "disagree"], "open", { devout: ["por Nossa Senhora,"], talkative: ["cá entre nós,"], complaining: ["ai,"], blunt: ["ora,"] });
+give(["doubt"], "open", { devout: ["sabe Deus,"], talkative: ["cá entre nós,"], complaining: ["ai,"], blunt: ["ora,"] });
 give(GRIEVANCE, "close", { devout: ["Valha-me Deus.", "Deus nos acuda.", "Deus nos valha."], talkative: ["Tu sabes como é.", "Já o disse a todos."], complaining: ["E ninguém quer saber.", "É sempre o mesmo.", "E quem me ouve?"], blunt: ["E mais nada.", "Digam o que disserem."] });
 give(["weather"], "close", { devout: ["Seja o que Deus quiser.", "Está nas mãos de Deus."], talkative: ["Pergunta aos barqueiros.", "É o que dizem."], complaining: ["Enfim.", "A mim ninguém pergunta."], blunt: ["Está dito.", "E mais nada."] });
 give(["work"], "close", { devout: ["Seja o que Deus quiser.", "Deus vê tudo."], talkative: ["Tu sabes como é.", "Pergunta por aí."], complaining: ["E ninguém agradece.", "Mas pronto."], blunt: ["E mais nada.", "Está dito."] });
@@ -685,11 +690,11 @@ d["reply.newsNew"] = [
   ...f({}, "não me digas.", "não sabia.", "ora aí está, fiquei a saber.", "isso é novidade para mim.", "ainda não tinha ouvido.", "será?", "logo se vê.", "pode ser. Pode ser."),
   ...f(devout, "Deus sabe. Eu não."),
   ...f(talky, "conta lá tudo, e depois digo-te o que penso."),
-  ...f(moan, "isso são histórias da carochinha."),
+  ...f(moan, "a nós, ninguém nos diz nada."),
   ...f(blunt, "ai sim."),
 ];
 d["reply.newsKnown"] = [
-  ...f({}, "já me tinham dito.", "já sabia.", "anda toda a gente a dizer isso.", "isso já é velho.", "já é a terceira vez que mo dizem.", "assim dizem.", "essa já eu ouvi.", "a quem o dizes."),
+  ...f({}, "já me tinham dito.", "já sabia.", "anda toda a gente a dizer isso.", "isso já não é novidade.", "já é a terceira vez que mo dizem.", "assim dizem.", "essa já eu ouvi.", "a quem o dizes."),
   ...f(devout, "valha-nos Deus."),
   ...f(talky, "foi o que eu disse ao barbeiro, tal e qual!"),
   ...f(moan, "sempre foi assim, por mal dos nossos pecados."),
@@ -703,9 +708,9 @@ d["reply.newsAgainst"] = [
   ...f(blunt, "errado."),
 ];
 d["reply.hunger"] = [
-  ...f({}, "anda tudo a comer pouco.", "em casa de todos é magro o caldo.", "saco vazio não se põe de pé.", "há sopa à porta da igreja, se não tiveres vergonha.", "olha que emagreceste.", "tenho meio pão em casa, se for preciso.", "andamos todos a contar as côdeas.", "nada na panela, nada na bolsa."),
+  ...f({}, "anda tudo a comer pouco.", "em casa de todos é magro o caldo.", "em casa onde não há pão, todos ralham e ninguém tem razão.", "há sopa à porta da igreja, se não tiveres vergonha.", "olha que emagreceste.", "tenho meio pão em casa, se for preciso.", "andamos todos a contar as côdeas.", "nada na panela, nada na bolsa."),
   ...f(devout, "Deus há de mandar pão, e hás de o comer."),
-  ...f(talky, "anda comer lá a casa, e contas-me tudo."),
+  ...f(talky, "anda lá a casa comer qualquer coisa, e contas-me tudo."),
   ...f(moan, "fome? Põe-te na fila."),
   ...f(blunt, "então come."),
 ];
@@ -731,9 +736,9 @@ d["reply.tired"] = [
   ...f(blunt, "isso passa."),
 ];
 d["reply.work"] = [
-  ...f({}, "e como vai isso?", "ao menos corre bem?", "é trabalho honesto, paguem o que pagarem.", "andam-te a puxar, bem vejo.", "já vi como vocês lhe dão.", "e quem é que paga tudo isso?", "ao menos não falta.", "há sempre mais trabalho do que braços."),
+  ...f({}, "e como vai isso?", "ao menos corre bem?", "é trabalho honesto, paguem o que pagarem.", "andam a apertar contigo, bem vejo.", "já vi como vocês lhe dão.", "e quem é que paga tudo isso?", "ao menos não falta.", "há sempre mais trabalho do que braços."),
   ...f(devout, "Deus abençoe o trabalho das tuas mãos."),
-  ...f(talky, "o meu primo fez isso anos, e tinha muito que contar."),
+  ...f(talky, "o meu primo andou anos nisso, e tinha muito que contar."),
   ...f(moan, "e agradecem-te com nada, como sempre."),
   ...f(blunt, "dia de trabalho, dia de pão."),
 ];
@@ -759,7 +764,9 @@ d["reply.edict"] = [
   ...f(blunt, "não leio essas coisas."),
 ];
 d["reply.proud"] = [
-  ...f({}, "lá bonito é, isso concedo.", "tens razão para ter orgulho.", "o meu pai havia de gostar de ver.", "fomos nós que a fizemos, gente como nós.", "foi longe, isso é verdade.", "e pensar como isto estava.", "não há outra igual, nem em Paris, nem em Londres.", "os estrangeiros param a olhar para estas ruas."),
+  ...f({}, "lá bonito é, isso concedo.", "tens razão para ter orgulho.", "o meu pai havia de gostar de ver.", "foi longe, isso é verdade.", "e pensar como isto estava.", "não há outra igual, nem em Paris, nem em Londres.", "os estrangeiros param a olhar para estas ruas."),
+  ...f({ to: 1900 }, "fomos nós que a fizemos, gente como nós."),
+  ...f({ from: 1900 }, "os meus netos ainda hão de passar ali debaixo."),
   ...f(devout, "Deus tem sido bom para esta cidade, digam o que disserem."),
   ...f(talky, "espera até o meu primo do Porto ver isto."),
   ...f(moan, "muito bonito, e quem mora lá?"),

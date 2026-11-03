@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rng } from "../src/iso.js";
 import { converse, applyTalk, SUBJECTS, talkTime, pace } from "../src/talk.js";
-import { T } from "../src/text.js";
+import { T, waysOf } from "../src/text.js";
 import * as E from "../src/economy.js";
 import { initPeople, people, learn, mind, feelQuake } from "../src/agents.js";
 import { clock, anim } from "../src/time.js";
@@ -250,7 +250,8 @@ test("news told comes as the first turn, in the teller's words", () => {
   const vars = { res: "stone" };
   const { turns } = converse(p, q, ctx(2, { news: { teller: q, key: "ship", vars } }));
   assert.equal(turns[0].who, q, "the teller speaks first, whoever stopped whom");
-  assert.equal(turns[0].text, T("say.ship", vars));
+  const ship = waysOf("ship").map((k) => T("say." + k, vars));
+  assert.ok(ship.length >= 3 && ship.includes(turns[0].text), turns[0].text);
   assert.equal(turns[0].subject, "news");
   // what someone comes to say about the vote is a view, and answered as one
   const view = converse(p, q, ctx(2, { news: { teller: p, key: "vote", vars: { what: "A fountain" }, view: true } }));
@@ -258,7 +259,9 @@ test("news told comes as the first turn, in the teller's words", () => {
   assert.equal(view.turns[0].text, T("say.vote", { what: "A fountain" }));
   // and news is answered with news, when the other has some
   const both = converse(p, q, ctx(2, { news: { teller: p, key: "ship", vars, also: { teller: q, key: "preacher", vars: {} } } }));
-  assert.deepEqual(both.turns.slice(0, 2).map((t) => [t.who, t.text]), [[p, T("say.ship", vars)], [q, T("say.preacher")]]);
+  assert.deepEqual(both.turns.slice(0, 2).map((t) => t.who), [p, q]);
+  assert.ok(ship.includes(both.turns[0].text), both.turns[0].text);
+  assert.ok(waysOf("preacher").map((k) => T("say." + k)).includes(both.turns[1].text), both.turns[1].text);
 });
 
 test("above speed 8 there is one turn and the same effects", () => {
@@ -333,6 +336,21 @@ test("plain news is believed or not, and nobody laughs at it", () => {
     const [p, q] = [person(), person({ traits: { patience: 0.1, pride: 0.9 } })];
     const { turns } = converse(p, q, ctx(i, { news: { teller: p, key: "ship", vars: { res: "stone" } } }));
     assert.notEqual(turns[1].subject, "mock");
+  }
+});
+
+test("nobody says what was just said to them, with an opening or without; and a goodbye is no answer to a question", () => {
+  const r = rng(12);
+  for (let i = 0; i < 1500; i++) {
+    const traits = () => ({ patience: r(), piety: r(), pride: r(), sociability: r(), curiosity: r(), diligence: r() });
+    const voice = () => ["blunt", "devout", "talkative", "complaining"][Math.floor(r() * 4)];
+    const p = person({ traits: traits(), voice: voice(), kind: "elder", hunger: r(), energy: r() }),
+      q = person({ traits: traits(), voice: voice(), kind: "elder", hunger: r(), energy: r() });
+    const { turns } = converse(p, q, ctx(i, { aloud: r }));
+    turns.forEach((t, k) => {
+      for (const o of turns.slice(0, k)) assert.ok(!t.text.toLowerCase().includes(o.text.toLowerCase()), `${o.text} / ${t.text}`);
+      if (turns[k + 1]?.subject === "part") assert.ok(!t.text.endsWith("?"), `${t.text} / ${turns[k + 1].text}`);
+    });
   }
 });
 

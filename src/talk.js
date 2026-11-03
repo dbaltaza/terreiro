@@ -14,7 +14,7 @@
 // also is what the other has to tell in return.
 // invitable(p) is what p could ask someone to come and see just now, { kind, place: [x, y], name, job? }, or nothing.
 import { line } from "./lines.js";
-import { T, hullStage } from "./text.js";
+import { T, hullStage, waysOf } from "./text.js";
 import { clock, DAY } from "./time.js";
 import { scarsOf, viewOf, swayView, aimOf, aimWords, settleAims, standing, AIM_KINDS } from "./psyche.js";
 
@@ -280,7 +280,13 @@ function invite(turns, p, q, c) {
   turns.push({ who: guest, subject: yes ? "inviteYes" : "inviteNo", row: null, about: null, going: yes && [{ ...going, who: host.id, by: host.name }, { ...going, who: guest.id, by: guest.name, host: true }] });
 }
 
-const NOT_AN_ANSWER = new Set(["agree", "disagree", "doubt", "console", "mock", "forgive"]);
+const NOT_AN_ANSWER = new Set(["agree", "disagree", "doubt", "console", "mock", "forgive", "part", "cutShort"]);
+// One line said again inside another, with an opening or a close to it, is still the same thing said twice.
+const sameWords = (a, b) => {
+  const x = a.toLowerCase(),
+    y = b.toLowerCase();
+  return x.includes(y) || y.includes(x);
+};
 // A greeting of this sort is not said if there is then nothing to tell.
 const PROMISES = /very person|so much to tell|looking for you all|at last, |quem eu queria|tanto para te contar|à tua procura|alguém com quem falar/i;
 // How much each kind of turn warms or cools the two of them. (An answer about the thing itself counts as agreeing,
@@ -335,6 +341,15 @@ function marks(turns, p, q, c) {
   return effects;
 }
 
+// News in the words of whoever tells it, not those just heard nearby: there is more than one way of saying it, and the
+// way changes nothing.
+function told(n, env) {
+  const all = waysOf(n.key).map((k) => T("say." + k, n.vars || {}));
+  const pool = all.filter((w) => !env.near(w));
+  const from = pool.length ? pool : all;
+  return from[Math.floor(env.r() * from.length)];
+}
+
 export function converse(p, q, c) {
   const planned = plan(p, q, c);
   const effects = marks(planned, p, q, c);
@@ -348,9 +363,9 @@ export function converse(p, q, c) {
     const noQuestion = !next || NOT_AN_ANSWER.has(next);
     // and a greeting that promises news has to have something after it
     const noPromise = t.subject === "greet" && !planned.slice(i + 1).some((x) => x.subject !== "greet" && x.subject !== "part");
-    const env = { year: c.year, h: c.h, month: c.month, lang: c.lang, r: c.aloud || Math.random, near: (w) => said.some((x) => x.includes(w) || w.includes(x)) || !!c.near?.(w) || (noQuestion && w.endsWith("?")) || (noPromise && PROMISES.test(w)) };
+    const env = { year: c.year, h: c.h, month: c.month, lang: c.lang, r: c.aloud || Math.random, near: (w) => said.some((x) => sameWords(x, w)) || !!c.near?.(w) || (noQuestion && w.endsWith("?")) || (noPromise && PROMISES.test(w)) };
     let text;
-    if (t.news) text = T("say." + t.news.key, t.news.vars || {});
+    if (t.news) text = told(t.news, env);
     else if (t.row?.words) text = t.row.words(t.who, other, c);
     else {
       // what they think of the governor or of a work shows in how they say it: the view is their mood for this line
