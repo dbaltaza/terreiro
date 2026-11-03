@@ -165,6 +165,8 @@ export function beliefAt(key, p) {
 // Word passing from one to another, for the watcher: who told whom, what, and when (in real seconds),
 // drawn as a pulse between them (life.js). Not part of the run: nothing reads it back.
 export const hops = [];
+// News that can go against what someone believed: they had heard one thing, and are now told another.
+const GAINSAID = /^(stall|shut|yard):/;
 // Two people compare what they know; the fresher news wins. Returns the news that changed hands. A cry of alarm
 // is said on the spot; ordinary news is said too, unless `tell` is there to take it and work it into a conversation.
 function exchange(a, b, tell = null) {
@@ -187,7 +189,7 @@ function exchange(a, b, tell = null) {
       if (kv.contra && yv?.v && yv.fromId === kv.contra.id && y.id !== kv.contra.id) relate(y, people.find((q) => q.id === kv.contra.id) || { id: kv.contra.id, name: kv.contra.who }, -0.3, "misled");
       if (changed) {
         const line = newsLine(k, kv.v);
-        if (line) told.push([y, x, line, false, k, kv.v]);
+        if (line) told.push([y, x, line, false, k, kv.v, yv && GAINSAID.test(k) ? "against" : "new"]);
         if (k.startsWith("reno:") && kv.v !== "on") envy(y, +k.slice(5), kv.v, 0.5);
         // a rumour of a worse tremor frightens as much as the teller is trusted; a thief named is thought the less of
         if (k === "rumour") (y.fear = Math.min(1, fearOf(y) + 0.3 * trust(y, x.id) * (0.4 + y.traits.piety))), (y.fearWhy = { k: "rumour", who: x.name, t: clock.t });
@@ -201,9 +203,9 @@ function exchange(a, b, tell = null) {
   for (const h of hop.values()) if (!a.inside && !b.inside && hops.push({ ...h, at: performance.now() / 1000 }) > 200) hops.shift();
   // aloud, each says the most pressing of what they told (or that they do not believe a word)
   for (const x of [a, b]) {
-    const best = told.filter(([y, t]) => t === x && !y.inside).map(([y, , , own, k, v]) => (own ? { rank: 0, key: "distrust", vars: { who: x.name }, sayer: y } : { ...sayNews(k, v, x), sayer: x })).filter((o) => o.key).sort((m, n) => m.rank - n.rank)[0];
+    const best = told.filter(([y, t]) => t === x && !y.inside).map(([y, , , own, k, v, heard]) => (own ? { rank: 0, key: "distrust", vars: { who: x.name }, sayer: y, claim: true } : { ...sayNews(k, v, x), sayer: x, heard })).filter((o) => o.key).sort((m, n) => m.rank - n.rank)[0];
     if (!best) continue;
-    if (tell && best.rank > 2) tell({ teller: best.sayer, key: best.key, vars: best.vars, rank: best.rank });
+    if (tell && (best.rank === 0 || best.rank > 2)) tell({ teller: best.sayer, key: best.key, vars: best.vars, rank: best.rank, heard: best.heard, claim: best.claim });
     else say(best.sayer, best.key, best.vars, best.rank <= 2);
   }
   return told.length;
@@ -244,6 +246,12 @@ function sayNews(k, v, teller) {
 const aloud = Math.random;
 const SAY_FOR = 3.4; // seconds a balloon stays up
 const ALARM_HEARD = 5; // how far a cry stops the talk of those around it, in tiles
+// A cry of something really wrong stops the talk around it: loud as they are, a quarrel in a queue or a preacher do not.
+// Fire, a rumour, a thief and a soldier's call are the run's own doing, and end the talk. Whether someone shouts
+// "run" or "buckets" is left to the speech's own chance, so those stop the words and do not move anybody: the tremor
+// or the fire itself does that, everywhere it happens (feelQuake, look).
+const ENDS_TALK = new Set(["fire", "rumour", "robbed", "halt"]);
+const STOPS_WORDS = new Set(["run", "run2", "run3", "run4", "wave", "buckets"]);
 // What has just been said, and where: the city does not say the same thing twice in the same place.
 const lately = [];
 const LATELY = 64,
@@ -263,15 +271,34 @@ function sayText(p, text, alarm = false, after = 0, to = null) {
   const words = text[0].toUpperCase() + text.slice(1);
   if (lately.push({ text: words, x: p.x, y: p.y, t: now }) > LATELY) lately.shift();
   if (alarm) {
-    // a cry stops what they were saying, and the talk of everyone around them
-    hush(p);
-    for (const q of around(p, ALARM_HEARD)) hush(q);
+    hush(p); // raising their voice, they stop what they were saying
     p.say = { text: words, from: now + after, until: now + after + SAY_FOR, alarm };
   } else if (after > 0) (p.sayNext ||= []).push({ text: words, at: now + after, to });
-  else p.say = { text: words, from: now, until: now + SAY_FOR, alarm };
+  else {
+    p.say = { text: words, from: now, until: now + SAY_FOR, alarm };
+    if (to) followed(p, to, words);
+  }
 }
 function say(p, key, vars = {}, alarm = false, after = 0) {
-  if (!p.inside) sayText(p, T("say." + key, vars), alarm, after);
+  if (p.inside) return;
+  sayText(p, T("say." + key, vars), alarm, after);
+  const ends = ENDS_TALK.has(key);
+  if (!ends && !STOPS_WORDS.has(key)) return;
+  p.say.emergency = true;
+  for (const q of around(p, ALARM_HEARD)) {
+    if (ends) hush(q);
+    else q.sayNext = null;
+  }
+}
+// What is said to the person followed, or by them, for the panel only. It is finished text, in the language of the
+// moment: it is not saved, and nothing that decides anything reads it.
+const TALK_LOG = 6;
+function followed(who, to, text) {
+  for (const x of [who, to]) {
+    if (x !== selected) continue;
+    (x.talkLog ||= []).unshift({ t: clock.t, text: `${who.name}: ${text}` });
+    if (x.talkLog.length > TALK_LOG) x.talkLog.length = TALK_LOG;
+  }
 }
 // What they had still to say goes unsaid, and they do not stand there as if they meant to say it.
 function hush(p) {
@@ -285,10 +312,15 @@ function speakDue(p, now) {
   const next = p.sayNext[0];
   if (!p.inside && next.at > now) return;
   const to = next.to;
-  if (p.inside || now - next.at > STALE || (to && (to.inside || p.act?.with !== to || to.act?.with !== p || !people.includes(to)))) return void (p.sayNext = null);
+  if (p.inside || now - next.at > STALE || (to && (to.inside || p.act?.with !== to || to.act?.with !== p || !people.includes(to)))) {
+    p.sayNext = null;
+    if (to) to.sayNext = null; // (and the other will not answer what was never said)
+    return;
+  }
   p.sayNext.shift();
   if (!p.sayNext.length) p.sayNext = null;
   p.say = { text: next.text, from: next.at, until: next.at + SAY_FOR, alarm: false };
+  if (to) followed(p, to, next.text);
 }
 function newsLine(k, v) {
   if (k.startsWith("stall:")) {
@@ -2378,7 +2410,7 @@ function persuade(p, q) {
       mine = s && opinion(p, s)[0];
     sway(p, q);
     sway(p, q);
-    talk(p, q, mine && { teller: p, key: "vote", vars: { what: workName(mine.o) } });
+    talk(p, q, mine && { teller: p, key: "vote", vars: { what: workName(mine.o) }, view: true });
   }, { loose: true, near: 2, check: () => !q.inside && !!session() });
 }
 // At the hour of the vote, those who care enough come to the square and stand with their choice.
@@ -2734,7 +2766,20 @@ function meet(p) {
 }
 // Fixed parts in the city's play: they keep to their script, and what passes between them and anyone else is only news.
 const scripted = (p) => p.role === "crier" || p.role === "marques";
-const crying = (p, now) => p.say?.alarm && p.say.until > now;
+const crying = (p, now) => p.say?.emergency && p.say.until > now;
+// Something pressing: work with a site waiting, real hunger, a load, or being expected home.
+const hurried = (p) => !!p.carry || p.hunger > 0.8 || p.goal?.key === "eat" || (p.goal?.key === "work" && p.act?.kind !== "idle") || (p.whyKey === "home" && hour() >= 18);
+// News they both have already, lately come by: now and then one of them tells it all the same.
+function sharedNews(p, q) {
+  let best = null;
+  for (const [k, kv] of Object.entries(p.know)) {
+    const qv = q.know[k];
+    if (!qv || clock.t - kv.t > 60 || clock.t - qv.t > 60 || JSON.stringify(qv.v) !== JSON.stringify(kv.v)) continue;
+    const n = sayNews(k, kv.v, p);
+    if (n.key && n.rank > 2 && (!best || n.rank < best.rank)) best = n;
+  }
+  return best && { teller: p, key: best.key, vars: best.vars, rank: best.rank, heard: "known" };
+}
 // What they think of the question before the council, for the talk.
 function viewOf(p) {
   const s = session(),
@@ -2743,7 +2788,7 @@ function viewOf(p) {
 }
 function talkWith(p, news) {
   const dear = ["grain", "fish"].find((g) => (city.price[g] || 1) > 1.4);
-  return { h: hour(), year: year(), month: month(), fearOf, rng: r, aloud, session: session() ? viewOf : null, news, speed: anim.speed, near: saidNear(p), dear: dear && resName(dear), edict: (x) => !!city.decree && (knows(x, "decree") || 0) >= city.decree.id, relate };
+  return { h: hour(), year: year(), month: month(), fearOf, rng: r, aloud, session: session() ? viewOf : null, news, speed: anim.speed, near: saidNear(p), dear: dear && resName(dear), edict: (x) => !!city.decree && (knows(x, "decree") || 0) >= city.decree.id, hurried, relate };
 }
 // Two people talk: the news passes between them, and then whatever each has to say, a turn at a time. Whoever has
 // come to say something in particular (`opening`) says that first.
@@ -2758,6 +2803,10 @@ function talk(p, q, opening = null) {
   if (scripted(p) || scripted(q)) for (const n of told) say(n.teller, n.key, n.vars);
   else if (!crying(p, now) && !crying(q, now)) {
     told.sort((a, b) => a.rank - b.rank);
+    if (!told.length && !opening && r() < 0.25) {
+      const old = sharedNews(p, q);
+      if (old) told.push(old);
+    }
     const [news, also] = opening ? [opening, ...told] : told;
     ctx = talkWith(p, news ? { ...news, also: also && also.teller !== news.teller ? also : null } : null);
     result = converse(p, q, ctx);
@@ -2792,11 +2841,6 @@ function talk(p, q, opening = null) {
   }
   applyTalk(result, ctx);
   for (const t of result.turns) sayText(t.who, t.text, false, t.after / pace(speed), t.who === p ? q : p);
-  // each remembers the first thing the other said to them, unless it was news, which they remember already
-  for (const [a, b] of [[p, q], [q, p]]) {
-    const heard = result.turns.find((t) => t.who === b && t.subject !== "news");
-    if (heard) remember(a, `${b.name}: ${heard.text}`);
-  }
 }
 
 function step(p, dt) {
@@ -3078,4 +3122,4 @@ export function ageOf(p) {
 }
 export { why as setWhy, remember, exchange, learn, newsLine };
 // the workings of a mind, for the tests and for poking at from the console
-export const mind = { opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople };
+export const mind = { opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };

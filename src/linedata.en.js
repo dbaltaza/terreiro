@@ -682,4 +682,91 @@ give(["greet"], "close", { devout: ["God keep you."] });
 give(["part"], "close", { devout: ["Peace be with you."] });
 d.mock.push({ t: "ha,", part: "open" });
 
+// Answers about the thing said: what a person says back to news, by what they knew of it, and to a subject, naming it.
+// Some are lines already said elsewhere: an answer may well be what anyone would say of it.
+d["reply.newsNew"] = [
+  ...f({}, "you don't say.", "I didn't know that.", "well, now I know.", "that's news to me.", "I hadn't heard.", "is that so?", "I wonder.", "we'll see about that."),
+  ...f(devout, "God knows. I don't."),
+  ...f(talky, "well, tell me all of it, and then I'll tell you what I think."),
+  ...f(moan, "nobody tells the likes of us the truth."),
+  ...f(blunt, "really."),
+];
+d["reply.newsKnown"] = [
+  ...f({}, "so I heard.", "I know, I was told.", "so everyone's saying.", "that's old news.", "that's the third time I've been told.", "so they say.", "I've heard that one before.", "you've said it."),
+  ...f(devout, "heaven help us all."),
+  ...f(talky, "that's what I told the barber, those very words!"),
+  ...f(moan, "and don't I know it."),
+  ...f(blunt, "aye."),
+];
+d["reply.newsAgainst"] = [
+  ...f({}, "that's not what I was told.", "I heard the very opposite.", "somebody's told you wrong.", "I had it otherwise, and from a good source.", "that was so, perhaps, but not now.", "that's not how I heard it.", "not as I remember it.", "you've been listening to the wrong people."),
+  ...f(devout, "God forgive you, that's not so."),
+  ...f(talky, "funny, because the barber told me just the opposite."),
+  ...f(moan, "nobody tells the likes of us the truth."),
+  ...f(blunt, "wrong."),
+];
+d["reply.hunger"] = [
+  ...f({}, "nobody's eating well this week.", "it's thin at everyone's table.", "an empty belly hears no reason.", "there's soup at the church door, if you're not proud.", "you've gone thin, I can see it.", "I've half a loaf at home, if it comes to that.", "we're all counting crusts.", "nothing in the pot, and nothing in the purse."),
+  ...f(devout, "God will send bread, and you'll eat it yet."),
+  ...f(talky, "come and eat with us, and tell me all of it."),
+  ...f(moan, "hungry? Join the queue."),
+  ...f(blunt, "eat something, then."),
+];
+d["reply.fear"] = [
+  ...f({}, "these walls have stood a long while.", "it was a small one, no more.", "the ground's quiet now. Feel it.", "nobody was hurt, they say.", "keep to the open square and you've nothing to fear.", "it frightens me as well, I won't lie.", "stay out here with me till it's quiet.", "it's passed. Get your breath."),
+  ...f(devout, "Our Lady kept us last time, and she will now."),
+  ...f(talky, "I felt it too! My cup walked off the table."),
+  ...f(moan, "if it falls, it falls. We'll not hear it."),
+  ...f(blunt, "it's stopped. Breathe."),
+];
+d["reply.anger"] = [
+  ...f({}, "you've a right to be angry.", "I'd have told them the same.", "easy, or you'll be the one they take away.", "shouting won't mend it, but I'd shout too.", "they've done the same to all of us.", "don't let them see you boil.", "cool your head before you go back there.", "don't take on so."),
+  ...f(devout, "God sees who wrongs you. Leave them to Him."),
+  ...f(talky, "wait till you hear what they did to my cousin."),
+  ...f(moan, "and they'll do it again, you'll see."),
+  ...f(blunt, "leave it."),
+];
+d["reply.tired"] = [
+  ...f({}, "you look it.", "sit a while, the work won't run away.", "go home, then, while you've legs.", "nobody's slept well this week.", "we're none of us as young as we were.", "rest a bit, you've earned that much.", "you've done enough for one day.", "sit down a moment. There."),
+  ...f(devout, "the Lord rested too, and nobody called Him idle."),
+  ...f(talky, "my brother-in-law was just the same, till he sat down."),
+  ...f(moan, "tired? Wait till you're my age."),
+  ...f(blunt, "it'll pass."),
+];
+d["reply.work"] = [
+  ...f({}, "and how far along is it?", "is it going well, at least?", "it's honest work, whatever they pay.", "they've you working hard, I see.", "I've seen how you lot go at it.", "and who's paying for all that?", "there's plenty of it, at least.", "there's always more to do than hands to do it."),
+  ...f(devout, "God bless the work of your hands."),
+  ...f(talky, "my cousin did that for years, he'd tell you a thing or two."),
+  ...f(moan, "and they'll thank you with nothing, as ever."),
+  ...f(blunt, "a day's work is a day's bread."),
+];
+d["reply.weather"] = [
+  ...f({}, "it'll turn, it always does.", "I've seen worse, this time of year.", "better this than last year's.", "good for the washing, at least.", "the boatmen won't complain.", "my knee told me as much.", "nobody can do a thing about it.", "it suits me well enough."),
+  ...f(devout, "it's as God sends it."),
+  ...f(talky, "that's just what the boatmen were saying!"),
+  ...f(moan, "and they call this a good climate."),
+  ...f(blunt, "aye."),
+];
+d["reply.dear"] = [
+  ...f({}, "I know what they're asking for {res}.", "{res}! Don't speak of it.", "and they say the warehouses are full.", "who can pay that?", "I came home without any myself.", "I've stopped asking the price.", "it's the same at every stall.", "nobody I know can afford {res} any more."),
+  ...f(devout, "God forgive those who set that price."),
+  ...f(talky, "my neighbour said the very same, only worse."),
+  ...f(moan, "and it'll be dearer by Sunday."),
+  ...f(blunt, "too dear, {res}."),
+];
+d["reply.edict"] = [
+  ...f({}, "what does it say, then?", "and what's it to us?", "I saw them putting it up.", "nobody I know has read it.", "it'll be forgotten in a month.", "they'll want money for it, you'll see.", "another one? They never stop.", "they've changed the rules again."),
+  ...f(devout, "let's hope it's for the good of the poor."),
+  ...f(talky, "my brother-in-law could tell you what it really means."),
+  ...f(moan, "whatever it says, it'll cost us."),
+  ...f(blunt, "I don't read them."),
+];
+d["reply.proud"] = [
+  ...f({}, "it's a fine thing, I grant you.", "you've reason to be proud.", "my father would have liked to see it.", "we did that, the likes of us.", "it's come a long way, I'll give you that.", "and to think how it looked before.", "there's nothing like it, not in Paris, not in London.", "foreigners stop and stare at those streets."),
+  ...f(devout, "God has been good to this city, whatever they say."),
+  ...f(talky, "wait till my cousin from Porto sees it."),
+  ...f(moan, "handsome, and who lives in it?"),
+  ...f(blunt, "it'll do."),
+];
+
 export default d;

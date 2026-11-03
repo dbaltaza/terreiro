@@ -80,9 +80,9 @@ test("an intent with no fragments gives null", () => {
   assert.equal(line(who(), "t.nothing", {}, { lang: "en" }), null);
 });
 test("opening and close join the core", () => {
-  addFragments("pt", { "t.join": [{ t: "ai, ", part: "open" }, { t: "estou cansad{o|a}" }, { t: "pois.", part: "close" }] });
-  assert.equal(line(who({ fem: true }), "t.join", {}, { lang: "pt", r: () => 0 }), "Ai, estou cansada pois.");
-  assert.equal(line(who(), "t.join", {}, pt), "Estou cansado");
+  addFragments("pt", { "t.join": [{ t: "ai, ", part: "open" }, { t: "estou cansad{o|a} de tudo" }, { t: "pois.", part: "close" }] });
+  assert.equal(line(who({ fem: true }), "t.join", {}, { lang: "pt", r: () => 0 }), "Ai, estou cansada de tudo pois.");
+  assert.equal(line(who(), "t.join", {}, pt), "Estou cansado de tudo");
 });
 test("the voices", () => assert.deepEqual(VOICES, ["blunt", "devout", "talkative", "complaining"]));
 test("a numeric mood runs from -1 to 1, the middle being neither low nor high", () => {
@@ -93,8 +93,8 @@ test("a numeric mood runs from -1 to 1, the middle being neither low nor high", 
   assert.equal(line(who({ mood: 0.4 }), "t.num", {}, pt), "Alegre");
 });
 test("what is checked against the neighbours is the whole sentence said", () => {
-  addFragments("pt", { "t.whole": [{ t: "ai, ", part: "open" }, { t: "um" }, { t: "dois" }] });
-  for (let i = 0; i < 10; i++) assert.equal(line(who(), "t.whole", {}, { lang: "pt", r: () => 0, near: (s) => s === "Ai, um" }), "Ai, dois");
+  addFragments("pt", { "t.whole": [{ t: "ai, ", part: "open" }, { t: "um dia destes, talvez" }, { t: "dois dias destes, talvez" }] });
+  for (let i = 0; i < 10; i++) assert.equal(line(who(), "t.whole", {}, { lang: "pt", r: () => 0, near: (s) => s === "Ai, um dia destes, talvez" }), "Ai, dois dias destes, talvez");
 });
 
 // The fragments themselves: what the city says, in both languages.
@@ -106,6 +106,8 @@ const INTENT_VARS = {
   scarBad: ["who"], scarGood: ["who"],
   "aim.peace": ["who"], "aim.score": ["who"], "aim.job": [], "aim.friend": [], "aim.work": ["work"], "aim.house": [], "aim.fear": [], "aim.leave": [],
   aimMet: [], aimFailed: [], mutter: [], invite: ["place"], inviteYes: [], inviteNo: [], habit: ["place"],
+  "reply.newsNew": [], "reply.newsKnown": [], "reply.newsAgainst": [],
+  "reply.hunger": [], "reply.fear": [], "reply.anger": [], "reply.tired": [], "reply.work": [], "reply.weather": [], "reply.dear": ["res"], "reply.edict": [], "reply.proud": [],
 };
 const COMMON = ["greet", "weather", "hunger", "fear", "anger", "tired", "work", "agree", "disagree", "doubt", "console", "deflect", "cutShort", "part", "mutter"];
 const LANGS = ["en", "pt"];
@@ -121,10 +123,10 @@ test("English and Portuguese have the same intents", () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(ptData).sort());
   assert.deepEqual(Object.keys(en).sort(), Object.keys(INTENT_VARS).sort());
 });
-test("each language has between 800 and 1200 fragments", () => {
+test("each language has between 800 and 1300 fragments", () => {
   for (const l of LANGS) {
     const n = new Set(everyFragment(DATA[l]).filter(([, f]) => isCore(f)).map(([, f]) => f.t)).size;
-    assert.ok(n >= 800 && n <= 1200, `${l}: ${n}`);
+    assert.ok(n >= 800 && n <= 1300, `${l}: ${n}`);
   }
 });test("in every age, each intent has enough to say, for anyone and for each voice", () => {
   const inYear = (f, y) => (f.from == null || y >= f.from) && (f.to == null || y <= f.to);
@@ -195,7 +197,24 @@ test("{res} reads with every good the city has, one or many, and agrees with non
       }
     }
   }
-});test("nobody repeats a fragment within an intent", () => {
+});test("what is said in answer to a subject has at least twelve lines, and the answer about prices can name the good", () => {
+  for (const l of LANGS) {
+    for (const intent of Object.keys(INTENT_VARS).filter((k) => k.startsWith("reply."))) assert.ok(DATA[l][intent].filter(isCore).length >= 12, `${l} ${intent}`);
+    const named = DATA[l]["reply.dear"].filter((f) => f.t.includes("{res}"));
+    assert.ok(named.length >= 2, l);
+    assert.ok(named.every((f) => !/\{res\}('s| is | are | costs? | has | was )|\{res\} (está|estão|custa|custam|anda|andam|é |são )/.test(f.t)), l);
+  }
+});
+test("a short answer takes no opening before it", () => {
+  addFragments("pt", {
+    "t.short": [{ t: "olha,", part: "open" }, { t: "hoje nada." }],
+    "t.longer": [{ t: "olha,", part: "open" }, { t: "hoje não há nada para ninguém." }],
+  });
+  const all = { lang: "pt", r: () => 0 };
+  assert.equal(line(who(), "t.short", {}, all), "Hoje nada.");
+  assert.equal(line(who(), "t.longer", {}, all), "Olha, hoje não há nada para ninguém.");
+});
+test("nobody repeats a fragment within an intent", () => {
   for (const l of LANGS)
     for (const [intent, list] of Object.entries(DATA[l])) {
       const seen = new Set();

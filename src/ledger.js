@@ -522,8 +522,10 @@ function inspector(p) {
         .map(([k, v]) => `<span>${T("trait." + k)} ${bar(v, 1, "dim")}</span>`)
         .join("")
     : "";
-  const hist = p.hist
-    .slice(1, 6)
+  // (what happened to them, and what they have been saying and hearing, in the order it came)
+  const hist = [...p.hist.slice(1, 6), ...(p.talkLog || [])]
+    .sort((a, b) => b.t - a.t)
+    .slice(0, 8)
     .map((h) => `<li><small>${ago(h.t)}</small> ${esc(h.text)}</li>`)
     .join("");
   const marks = standout(p);

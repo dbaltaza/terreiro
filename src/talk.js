@@ -5,9 +5,12 @@
 // What is settled (who answers how, and so what it leaves behind) comes from the run's chance, c.rng. The words
 // themselves change nothing, and come from another chance, so that fast forward can leave them unsaid.
 //
-// c holds all this knows of the city: { h, year, month, fearOf, rng, session, news, speed, near, aloud, dear, edict, relate }.
+// c holds all this knows of the city: { h, year, month, fearOf, rng, session, news, speed, near, aloud, dear, edict, hurried, relate }.
 // session(p) is what p thinks of the question before the council, { key, what }, or nothing.
-// news is { teller, key, vars, also? }, already said to be told; also is what the other has to tell in return.
+// hurried(p) is whether p has something pressing, and would sooner be off.
+// news is { teller, key, vars, heard, also? }: what the teller has to tell, and what the listener knew of it, "new", "known"
+// or "against" (they had heard otherwise). view: it is the teller's view of the vote; claim: it is their own opinion.
+// also is what the other has to tell in return.
 import { line } from "./lines.js";
 import { T, hullStage } from "./text.js";
 
@@ -27,23 +30,32 @@ const clamp = (v) => Math.max(-1, Math.min(1, v));
 //            "small" (the weather, answered in kind), "hail" (a greeting, answered with one)
 //   weighs:  how much it is on p's mind when talking to q; nothing or 0 means not at all
 //   vars:    what the line needs to know
+//   reply:   what is said back about this subject in particular, rather than a general "true enough"
 export const SUBJECTS = [
-  { intent: "fear", kind: "trouble", weighs: (p, q, c) => c.fearOf(p) > 0.3 && 1 + c.fearOf(p) },
-  { intent: "hunger", kind: "trouble", weighs: (p) => p.hunger > 0.5 && 0.4 + p.hunger },
-  { intent: "anger", kind: "trouble", weighs: (p) => p.anger > 0.3 && 0.6 + p.anger },
-  { intent: "tired", kind: "trouble", weighs: (p) => p.energy < 0.35 && 0.3 + (1 - p.energy) * 0.7 },
+  { intent: "fear", reply: "reply.fear", kind: "trouble", weighs: (p, q, c) => c.fearOf(p) > 0.3 && 1 + c.fearOf(p) },
+  { intent: "hunger", reply: "reply.hunger", kind: "trouble", weighs: (p) => p.hunger > 0.5 && 0.4 + p.hunger },
+  { intent: "anger", reply: "reply.anger", kind: "trouble", weighs: (p) => p.anger > 0.3 && 0.6 + p.anger },
+  { intent: "tired", reply: "reply.tired", kind: "trouble", weighs: (p) => p.energy < 0.35 && 0.3 + (1 - p.energy) * 0.7 },
   { intent: "envy", kind: "claim", weighs: (p) => !!p.wants && 0.6, words: (p, q, c) => T((c.aloud || Math.random)() < 0.5 ? "say.envy" : "say.envy2") },
   { intent: "workView", kind: "claim", weighs: (p, q, c) => !!c.session?.(p) && 0.65, vars: (p, q, c) => ({ work: c.session(p).what }) },
   { intent: "governor", kind: "claim", weighs: (p, q, c) => !!c.session?.(p) && 0.35 },
-  { intent: "proud", kind: "claim", weighs: (p) => p.proud > 0.3 && 0.45 + p.proud },
-  { intent: "dear", kind: "trouble", weighs: (p, q, c) => !!c.dear && 0.25 + 0.4 * (p.hunger || 0), vars: (p, q, c) => ({ res: c.dear }) },
-  { intent: "edict", kind: "claim", weighs: (p, q, c) => !!c.edict?.(p) && 0.42 },
-  { intent: "hull", kind: "claim", weighs: (p) => p.role === "shipwright" && p.hullAt?.stage >= 0 && p.hullAt.stage <= 2 && 0.5, words: (p) => T("say.hull", { stage: hullStage(p.hullAt.kind, p.hullAt.stage) }) },
-  { intent: "work", kind: "claim", weighs: (p) => p.role !== "resident" && 0.36 }, // (those with a trade)
-  { intent: "weather", kind: "small", weighs: () => 0.32 },
+  { intent: "proud", reply: "reply.proud", kind: "claim", weighs: (p) => p.proud > 0.3 && 0.45 + p.proud },
+  { intent: "dear", reply: "reply.dear", kind: "trouble", weighs: (p, q, c) => !!c.dear && 0.25 + 0.4 * (p.hunger || 0), vars: (p, q, c) => ({ res: c.dear }) },
+  { intent: "edict", reply: "reply.edict", kind: "claim", weighs: (p, q, c) => !!c.edict?.(p) && 0.42 },
+  { intent: "hull", reply: "reply.work", kind: "claim", weighs: (p) => p.role === "shipwright" && p.hullAt?.stage >= 0 && p.hullAt.stage <= 2 && 0.5, words: (p) => T("say.hull", { stage: hullStage(p.hullAt.kind, p.hullAt.stage) }) },
+  { intent: "work", reply: "reply.work", kind: "claim", weighs: (p) => p.role !== "resident" && 0.36 }, // (those with a trade)
+  { intent: "weather", reply: "reply.weather", kind: "small", weighs: () => 0.32 },
   { intent: "greet", kind: "hail", weighs: (p, q) => !hostile(p, q) && 0.48 },
 ];
-const NEWS = { intent: "news", kind: "news", weighs: () => 0 }; // (told when there is some, whatever weighs on them)
+// (news is told when there is some, whatever weighs on them; what someone came to say of the vote, or of the one who
+// told them, is said in the same way but answered as a view)
+const NEWS = { intent: "news", kind: "news", weighs: () => 0 };
+const VOTE = { intent: "workView", kind: "claim", weighs: () => 0 };
+const OPINION = { intent: "news", kind: "claim", weighs: () => 0 };
+const rowOfNews = (n) => (n.view ? VOTE : n.claim ? OPINION : NEWS);
+const NEWS_REPLY = { new: "reply.newsNew", known: "reply.newsKnown", against: "reply.newsAgainst" };
+const FRIENDLY = new Set(["agree", "console"]); // (two in three of these name what was said)
+const rushed = (p, c) => !!c.hurried?.(p);
 const heaviest = (p, q, c) => Math.max(0, ...SUBJECTS.map((s) => +s.weighs(p, q, c) || 0));
 
 // What is most on their mind that has not come up yet; `only` narrows it to one sort of thing.
@@ -76,22 +88,31 @@ function answer(said, by, to, s) {
     hot = 1 - t.patience,
     glad = Math.max(0, by.mood || 0),
     sour = Math.max(0, -(by.mood || 0));
+  // nothing new is brought up so late that nobody could answer it, nor by someone with somewhere to be
+  const quiet = s.turns.length >= MOST - 2 || rushed(by, c);
   // the same trouble, or the same trade: said back in kind, once
-  const inKind = said.row && !s.echoed && (+said.row.weighs(by, to, c) || 0) > 0 && said.row;
-  const own = () => onTheirMind(s, by, to, "trouble");
+  const inKind = !quiet && said.row && !s.echoed && (+said.row.weighs(by, to, c) || 0) > 0 && said.row;
+  const own = () => (quiet ? null : onTheirMind(s, by, to, "trouble"));
+  // usually about the thing said, when it is taken well
+  const onIt = (what) => (said.row?.reply && FRIENDLY.has(what) && c.rng() < 2 / 3 ? said.row.reply : what);
+  // the one who brought it up has been answered: on it some more, if they have more to say, and only then on to another thing
+  if (said.subject.startsWith("reply.")) {
+    const more = !quiet && s.topic && (+s.topic.weighs(by, to, c) || 0) > 0;
+    return more ? choose([[s.topic, 1], ["part", 0.3]], c.rng) : (!quiet && onTheirMind(s, by, to)) || "part";
+  }
   switch (said.row?.kind || said.subject) {
     case "hail":
       return "greet";
     case "greet":
     case "agree": // and now that that is said, what is on their own mind; not so late that nobody could answer
-      return (s.turns.length < MOST - 2 && onTheirMind(s, by, to)) || "part";
+      return (!quiet && onTheirMind(s, by, to)) || "part";
     case "trouble": {
       // a fright told: the frightened share it, the steady talk them down
       if (said.subject === "fear") {
         if (inKind) return inKind;
-        if (t.patience >= 0.5 && c.fearOf(by) < 0.3) return "console";
+        if (t.patience >= 0.5 && c.fearOf(by) < 0.3) return onIt("console");
       }
-      return choose([[inKind, 1.4], ["agree", 0.6 + 1.4 * warm + 0.3 * glad], ["console", 0.15 + 0.6 * t.piety + 0.5 * warm + 0.2 * glad], ["mock", hot * (warm > 0.5 ? 0.08 : 0.25) * (1 + sour)], ["deflect", 0.2 + 0.3 * (1 - t.sociability)]], c.rng);
+      return onIt(choose([[inKind, 1.4], ["agree", 0.6 + 1.4 * warm + 0.3 * glad], ["console", 0.15 + 0.6 * t.piety + 0.5 * warm + 0.2 * glad], ["mock", hot * (warm > 0.5 ? 0.08 : 0.25) * (1 + sour)], ["deflect", 0.2 + 0.3 * (1 - t.sociability)]], c.rng));
     }
     case "claim": {
       // on the council's question they know where they stand
@@ -99,12 +120,18 @@ function answer(said, by, to, s) {
         theirs = mine && c.session?.(to);
       const same = theirs ? (mine.key === theirs.key ? 3 : 0.3) : 1,
         differ = theirs ? (mine.key === theirs.key ? 0.2 : 3) : 1;
-      return choose([[inKind, 0.5], [own(), 0.45], ["agree", (0.5 + 1.5 * warm + 0.3 * glad) * same], ["disagree", (0.15 + 0.5 * hot + 0.4 * cool + 0.2 * sour) * differ], ["doubt", 0.15 + 0.35 * t.curiosity + 0.3 * cool], ["mock", 0.04 + 0.25 * hot * t.pride], ["deflect", 0.15 + 0.25 * (1 - t.sociability)]], c.rng);
+      return onIt(choose([[inKind, 0.5], [own(), 0.45], ["agree", (0.5 + 1.5 * warm + 0.3 * glad) * same], ["disagree", (0.15 + 0.5 * hot + 0.4 * cool + 0.2 * sour) * differ], ["doubt", 0.15 + 0.35 * t.curiosity + 0.3 * cool], ["mock", 0.04 + 0.25 * hot * t.pride], ["deflect", 0.15 + 0.25 * (1 - t.sociability)]], c.rng));
     }
-    case "news": // a plain fact: nobody laughs at it, they believe it or they do not
-      return choose([[own(), 0.5], ["agree", 0.7 + 1.5 * warm], ["doubt", 0.2 + 0.3 * t.curiosity + 0.4 * cool], ["disagree", 0.04 + 0.3 * cool], ["deflect", 0.1]], c.rng);
+    case "news": {
+      // a plain fact: nobody laughs at it. They had not heard, or they knew, or they had heard otherwise
+      const heard = said.news?.heard || "new";
+      const reply = NEWS_REPLY[heard] || NEWS_REPLY.new;
+      if (heard === "against") return choose([[reply, 2.4 + warm], ["disagree", 0.3 + 0.5 * cool], ["doubt", 0.4], [own(), 0.2]], c.rng);
+      if (heard === "known") return choose([[reply, 2.4 + warm], ["agree", 0.6], [own(), 0.3]], c.rng);
+      return choose([[reply, 1.8 + warm], ["doubt", 0.15 + 0.3 * t.curiosity + 0.4 * cool], [own(), 0.3], ["deflect", 0.1]], c.rng);
+    }
     case "small":
-      return choose([[inKind, 0.9], [own(), 0.4], ["agree", 0.7 + warm], ["deflect", 0.15]], c.rng);
+      return onIt(choose([[inKind, 0.9], [own(), 0.4], ["agree", 0.7 + warm], ["deflect", 0.15]], c.rng));
     case "console":
       return choose([["agree", 1], ["part", 1]], c.rng);
     case "disagree":
@@ -130,30 +157,36 @@ function lastWord(said, by, s) {
   if (["disagree", "mock"].includes(said.subject)) return by.traits.patience < 0.4 ? "cutShort" : "part";
   return rng() < (by.voice === "talkative" ? 0.85 : by.voice === "blunt" ? 0.35 : 0.6) ? "part" : null;
 }
-// Whether it goes on, after this many turns: less likely each time, and talkers keep it going.
-function goesOn(n, p, q) {
+// Whether it goes on, after this many turns: less likely each time, and talkers keep it going, unless someone has to go.
+function goesOn(n, p, q, c) {
   const talkers = (p.voice === "talkative") + (q.voice === "talkative"),
     blunt = (p.voice === "blunt") + (q.voice === "blunt");
-  return 0.7 - 0.2 * (n - 2) + 0.18 * talkers - 0.12 * blunt;
+  return 0.7 - 0.2 * (n - 2) + 0.18 * talkers - 0.12 * blunt - 0.35 * (rushed(p, c) + rushed(q, c));
 }
 
 // Who says what, in what order: settled here, before a word of it is put into a sentence.
 function plan(p, q, c) {
   const turns = [];
-  const s = { c, turns, used: new Set(), echoed: false };
+  const s = { c, turns, used: new Set(), echoed: false, topic: null };
   const add = (who, what) => {
     const r = typeof what === "string" ? null : what;
     if (r) {
       s.used.add(r.intent);
       if (turns.at(-1)?.row === r) s.echoed = true;
+      s.topic = r;
     }
-    turns.push({ who, subject: r ? r.intent : what, row: r });
+    turns.push({ who, subject: r ? r.intent : what, row: r, about: s.topic });
   };
   const { news } = c;
   if (news) {
-    turns.push({ who: news.teller, subject: "news", row: NEWS, news });
+    const told = (who, n) => {
+      const r = rowOfNews(n);
+      s.topic = r;
+      turns.push({ who, subject: r.intent, row: r, about: r, news: n });
+    };
+    told(news.teller, news);
     const other = news.teller === p ? q : p;
-    if (news.also && news.also.teller === other && !hostile(p, q)) turns.push({ who: other, subject: "news", row: NEWS, news: news.also });
+    if (news.also && news.also.teller === other && !hostile(p, q)) told(other, news.also);
   } else {
     // whoever has most on their mind speaks first; someone with no wish to speak to the other leaves it to them
     let [a, b] = heaviest(q, p, c) > heaviest(p, q, c) + 0.2 ? [q, p] : [p, q];
@@ -170,8 +203,10 @@ function plan(p, q, c) {
     if (said.subject === "part" && turns.at(-2)?.subject === "part") break;
     let next;
     if (feels(by, to) < COLD) next = "cutShort";
+    // whoever has somewhere to be goes, with a goodbye; shortly only if there have been hard words
+    else if (n >= 2 && rushed(by, c)) next = said.subject === "part" || ["disagree", "mock"].includes(said.subject) ? lastWord(said, by, s) : "part";
     // (something just brought up is answered, whatever else: nobody is left talking to the air)
-    else if (said.subject === "part" || n === MOST - 1 || (n >= 2 && !said.row && c.rng() >= goesOn(n, p, q))) next = lastWord(said, by, s);
+    else if (said.subject === "part" || n === MOST - 1 || (n >= 2 && !said.row && c.rng() >= goesOn(n, p, q, c))) next = lastWord(said, by, s);
     else next = answer(said, by, to, s);
     if (!next) break;
     add(by, next);
@@ -181,16 +216,20 @@ function plan(p, q, c) {
 }
 
 const NOT_AN_ANSWER = new Set(["agree", "disagree", "doubt", "console", "mock", "forgive"]);
-// How much each kind of turn warms or cools the two of them.
-const TONE = { agree: 1, console: 2, forgive: 2, apology: 1, greet: 0.5, doubt: -0.25, disagree: -1, mock: -1.5, cutShort: -2 };
+// A greeting of this sort is not said if there is then nothing to tell.
+const PROMISES = /very person|so much to tell|looking for you all|at last, |quem eu queria|tanto para te contar|à tua procura|alguém com quem falar/i;
+// How much each kind of turn warms or cools the two of them. (An answer about the thing itself counts as agreeing,
+// unless the two of them heard it differently.)
+const TONE = { agree: 1, console: 2, forgive: 2, apology: 1, greet: 0.5, doubt: -0.25, disagree: -1, mock: -1.5, cutShort: -2, "reply.fear": 2, "reply.newsNew": 0.5, "reply.newsKnown": 0.5, "reply.newsAgainst": -0.25 };
+const toneOf = (subject) => TONE[subject] ?? (subject.startsWith("reply.") ? 1 : 0);
 function marks(turns, p, q) {
-  const went = turns.reduce((a, t) => a + (TONE[t.subject] || 0), 0);
+  const went = turns.reduce((a, t) => a + toneOf(t.subject), 0);
   const rel = went < 0 ? Math.max(-0.6, -0.15 + 0.15 * went) : went === 0 ? 0.1 : Math.min(0.4, 0.15 + 0.05 * went);
   const mood = went < 0 ? Math.max(-0.1, -0.03 + 0.02 * went) : Math.min(0.05, 0.01 + 0.01 * went);
   const why = went < 0 ? "words" : "talk";
   const effects = [{ on: p, with: q, rel, why, mood }, { on: q, with: p, rel, why, mood }];
   // one who was consoled remembers it
-  const eased = turns.find((t) => t.subject === "console");
+  const eased = turns.find((t) => t.subject === "console" || t.subject === "reply.fear");
   if (eased) effects.push({ on: eased.who === p ? q : p, with: eased.who, rel: 0.1, why: "comfort", mood: 0.05 });
   return effects;
 }
@@ -206,11 +245,13 @@ export function converse(p, q, c) {
     // a question wants an answer: not the last thing said, and not one that the next turn could only nod at
     const next = planned[i + 1]?.subject;
     const noQuestion = !next || NOT_AN_ANSWER.has(next);
-    const env = { year: c.year, h: c.h, month: c.month, lang: c.lang, r: c.aloud || Math.random, near: (w) => said.some((x) => x.includes(w) || w.includes(x)) || !!c.near?.(w) || (noQuestion && w.endsWith("?")) };
+    // and a greeting that promises news has to have something after it
+    const noPromise = t.subject === "greet" && !planned.slice(i + 1).some((x) => x.subject !== "greet" && x.subject !== "part");
+    const env = { year: c.year, h: c.h, month: c.month, lang: c.lang, r: c.aloud || Math.random, near: (w) => said.some((x) => x.includes(w) || w.includes(x)) || !!c.near?.(w) || (noQuestion && w.endsWith("?")) || (noPromise && PROMISES.test(w)) };
     let text;
     if (t.news) text = T("say." + t.news.key, t.news.vars || {});
     else if (t.row?.words) text = t.row.words(t.who, other, c);
-    else text = line(t.who, t.subject, t.row?.vars?.(t.who, other, c) || {}, env);
+    else text = line(t.who, t.subject, t.about?.vars?.(t.who, other, c) || {}, env);
     if (!text) continue;
     text = text[0].toUpperCase() + text.slice(1);
     said.push(text);
