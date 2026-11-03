@@ -32,7 +32,10 @@ const lean = (by, to) => scarsOf(by, (m) => m.who === to.id).reduce((a, m) => a 
 const hostile = (a, b) => feels(a, b) < COLD || feels(b, a) < COLD;
 const clamp = (v) => Math.max(-1, Math.min(1, v));
 // What p thinks of the work before the council (the view they hold of it, if any).
-const workTopic = (p, c) => { const k = c.session?.(p)?.kind; return k ? "work:" + k : null; };
+const workTopic = (p, c) => {
+  const kind = c.session?.(p)?.kind;
+  return kind ? "work:" + kind : null;
+};
 const workOf = (p, c) => viewOf(p, workTopic(p, c));
 
 // What people talk about, most pressing first. Each row is one subject: to add one is to add a row.
@@ -51,7 +54,11 @@ export const SUBJECTS = [
   { intent: "envy", kind: "claim", weighs: (p) => !!p.wants && 0.6, words: (p, q, c) => T((c.aloud || Math.random)() < 0.5 ? "say.envy" : "say.envy2") },
   { intent: "workView", kind: "claim", weighs: (p, q, c) => !!c.session?.(p) && 0.65 + 0.1 * Math.abs(workOf(p, c)), vars: (p, q, c) => ({ work: c.session(p).what }), topic: (p, c) => workTopic(p, c) },
   // (a firm view of the governor is brought up whether or not there is a session, but never ahead of a trouble)
-  { intent: "governor", kind: "claim", weighs: (p, q, c) => { const v = Math.abs(viewOf(p, "gov")); return Math.max(!!c.session?.(p) && 0.35 + 0.1 * v, v >= 0.3 && 0.2 + 0.3 * v); }, topic: () => "gov" },
+  { intent: "governor", kind: "claim", weighs: (p, q, c) => {
+      const v = Math.abs(viewOf(p, "gov"));
+      // (with no session it stays under the lightest trouble, a dear market's 0.25)
+      return Math.max(!!c.session?.(p) && 0.35 + 0.1 * v, v >= 0.3 && 0.1 + 0.14 * v);
+    }, topic: () => "gov" },
   { intent: "scarBad", kind: "trouble", weighs: (p, q) => { const m = tale(p, q, false); return !!m && 0.3 + 0.5 * Math.abs(m.now); }, vars: (p, q) => ({ who: tale(p, q, false)?.name }) },
   { intent: "scarGood", kind: "small", weighs: (p, q) => { const m = tale(p, q, true); return !!m && 0.25 + 0.4 * Math.abs(m.now); }, vars: (p, q) => ({ who: tale(p, q, true)?.name }) },
   { intent: "proud", reply: "reply.proud", kind: "claim", weighs: (p) => p.proud > 0.3 && 0.45 + p.proud },
@@ -259,7 +266,11 @@ function marks(turns, p, q, c) {
     if (Math.abs(v) < 0.1) continue;
     const to = t.who === p ? q : p;
     const friend = Math.min(1, Math.max(0, feels(to, t.who) / 2));
-    const by = Math.sign(v) * Math.min(1, 2 * Math.abs(v)) * (0.01 + 0.1 * friend) * (1.2 - to.traits.pride) * (0.75 + 0.5 * c.rng());
+    const step = Math.min(1, 2 * Math.abs(v)) * (0.01 + 0.1 * friend) * (1.2 - to.traits.pride) * (0.75 + 0.5 * c.rng());
+    // towards the speaker's view, and no further than it
+    const gap = v - viewOf(to, topic);
+    const by = Math.sign(gap) * Math.min(step, Math.abs(gap));
+    if (!by) continue;
     effects.push({ on: to, view: { topic, by } });
   }
   return effects;

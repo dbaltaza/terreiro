@@ -195,6 +195,7 @@ function exchange(a, b, tell = null) {
         continue;
       }
       const changed = learn(y, k, kv.v, x);
+      if (k === "decree" && city?.decree && kv.v >= city.decree.id) judge(y, city.decree); // (heard from a neighbour, it is judged too)
       y.know[k].t = kv.t; // news is as old as when it was seen, not when it was heard
       if ((changed || !hop.has(y)) && !hop.get(y)?.changed && newsLine(k, kv.v)) hop.set(y, { from: x.id, to: y.id, key: k, v: kv.v, changed });
       // set right: they had it from the very one who sent the teller to an empty stall
@@ -1029,7 +1030,7 @@ function workAt(p, s) {
       if (s.done || !E.ready(s)) return false;
       if (r() < dt * 0.8) bubble(p, ICON.HAMMER, 0.6), (city.dust = city.dust || []).push({ x: s.x + (r() - 0.5) * 1.5, y: s.y + (r() - 0.5) * 1.5, t: 0 });
       const changed = E.work(city, s, dt);
-      if (changed === "finished") hooks.onWork?.(s); // a public work: the city comes to see it
+      if (changed === "finished") (hooks.onWork?.(s), seenDone(p, s)); // a public work: the city comes to see it
       else if (changed) {
         const ev = changed === "renovated" ? (s.look.raised ? "ev.raised" : s.look.tiles ? "ev.tiled" : "ev.painted") : changed === "done" ? "ev.built" : "ev.caged";
         E.note(city, changed === "done" ? "built" : changed === "renovated" ? "built" : "caged", T(ev, { district: districtName(s.district) }), { at: [s.x, s.y] });
@@ -2455,7 +2456,23 @@ function goVote(p, choice) {
   }, { loose: true, near: 4 });
 }
 export function onSession(s) {
-  for (const p of people) (p.leaning = {}), (p.ballot = null);
+  for (const p of people) (p.leaning = {}), (p.ballot = null), formViews(p, s);
+}
+// A work finished before their eyes moves their view of that sort of work a little, by whether it serves them.
+function seenDone(p, s) {
+  const serves = like(p, s.job)[0];
+  swayView(p, "work:" + s.job, serves > 0.4 ? 0.05 : serves < 0.15 ? -0.05 : 0);
+}
+// Faced with the question, each forms a view of the works from their own scores, once per session: the kind they
+// lean to most gains a little, by how much it stands out, and the one they like least loses a little.
+function formViews(p, s) {
+  if (p.viewedSid === s.id || ["seller", "preacher", "crier", "marques"].includes(p.role)) return;
+  p.viewedSid = s.id;
+  const ops = opinion(p, s);
+  if (ops.length < 2) return;
+  const [top, next, last, before] = [ops[0], ops[1], ops.at(-1), ops.at(-2)];
+  swayView(p, "work:" + top.o.kind, Math.min(0.2, 0.4 * (top.score - next.score)));
+  swayView(p, "work:" + last.o.kind, -Math.min(0.15, 0.4 * (before.score - last.score)));
 }
 export function ballots(s) {
   const out = {};
