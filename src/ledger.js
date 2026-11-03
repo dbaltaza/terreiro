@@ -8,6 +8,7 @@ import { AREAS } from "./world.js";
 import { status } from "./governor.js";
 import { ageOf, newsLine, portrait, opinion } from "./agents.js";
 import { RUN } from "./run.js";
+import { aimLine } from "./psyche.js";
 import { whenSaid, rumour, showBelievers, believers, inFact } from "./thread.js";
 
 const $ = (s) => document.querySelector(s);
@@ -215,7 +216,9 @@ function whyFirst(p) {
     .map((a) => esc(a.label))
     .join(" · ");
   const key = firstBelief(p);
+  const aim = aimLine(p);
   return `<h3>${T("ui.why.title")}</h3>
+    ${aim ? `<p class="aim">${esc(aim)}</p>` : ""}
     <p class="because">${esc(o.why.length ? o.why.join(" · ") : o.label)}</p>
     ${whyChain(p)}
     ${p.mind.was ? `<p class="was">${T("ui.was", { was: esc(p.mind.was) })}</p>` : ""}

@@ -262,6 +262,7 @@ const S = {
       waveWall: "The river comes up to the new embankment, and no further.",
       arrive: "{n} families come in from the provinces to make a life in the new city.",
       emigrate: "Tired of hunger and queues, {n} take ship for Brazil.",
+      leftLisbon: "{who} has had enough of Lisbon, and takes ship.",
       worn: "The houses rebuilt after the earthquake are showing their years in {district}.",
       yard1: "The Ribeira das Naus grows: a keel is laid on the third slipway, and the Arsenal takes on more shipwrights.",
       yard2: "A sail and rigging loft goes up in the shipyard: new ships will be fitted out sooner.",
@@ -371,6 +372,7 @@ const S = {
     berth: { pedra: "the Cais da Pedra", quay: "the Ribeira quay", apolonia: "Santa Apolónia" },
     place: { square: "the Terreiro", quay: "the quay", baixa: "the Baixa", yard: "the shipyard" },
     ui: {
+      aim: { peace: "To make peace with {who}", score: "A score to settle with {who}", job: "Looking for work: has no trade", friend: "Looking for a friend: too long alone", work: "To see {work} built: backs it", house: "Wants the house done up, like next door", fear: "Keeping away: still frightened", leave: "Thinks of leaving: hungry and low" },
       ledger: "Ribeira ledger",
       goods: "Goods",
       stock: "stock",
@@ -522,6 +524,7 @@ const S = {
       lo: { diligence: "idle", sociability: "keeps to themselves", curiosity: "incurious", patience: "impatient", piety: "not devout", pride: "humble" },
     },
     goal: {
+      peace: "make it up with {who}", leave: "leave Lisbon",
       eatStall: "buy food at the {stall}", eatVarina: "buy fish from {who}", eatBasket: "eat a fish from the basket", eatAlms: "eat an alms loaf", eatConvent: "have the friars' soup",
       unload: "unload the {ship}", water: "carry water from the fountain", waitShip: "wait on the quay for a ship",
       build: "work on the site in {district} ({phase})", fetch: "fetch {res} for the site in {district}", waitGoods: "wait at the yard for {res}",
@@ -541,6 +544,7 @@ const S = {
       listenPreacher: "go and hear {who} preach", helpFriend: "help {who} to the friars", toFriars: "go to the friars to be seen to", steal: "snatch the {what} {who} is carrying",
     },
     mind: {
+      aim: { peace: "means to make it up with {who}", score: "has a score to settle with {who}", job: "looking for work", friend: "looking for a friend", work: "wants to see {work} built", house: "wants the house done up", fear: "keeping away from danger", leave: "has had enough of Lisbon" },
       hungry: "hungry ({n}%)", sawHas: "saw food at the {stall} {ago}", heardHas: "{who} said the {stall} has food", sawEmpty: "saw the {stall} empty {ago}", heardEmpty: "{who} said the {stall} is empty",
       noIdea: "doesn't know what the {stall} has", distrust: ", but they don't trust the word", trusted: ", a word they trust", butShip: ", but a ship has come in with it",
       crying: "{who} is crying fish nearby", basket: "has fish in the basket", alms: "has bread from the alms", convent: "the convent feeds its own",
@@ -813,6 +817,7 @@ const S = {
       waveWall: "O rio sobe até ao paredão novo, e não passa dali.",
       arrive: "Chegam da província {n} famílias para fazer vida na cidade nova.",
       emigrate: "Fartos de fome e de filas, {n} embarcam para o Brasil.",
+      leftLisbon: "{who} já não aguenta Lisboa, e embarca.",
       worn: "As casas reconstruídas depois do terramoto já mostram os anos em {district}.",
       yard1: "A Ribeira das Naus cresce: assenta-se uma quilha na terceira carreira e o Arsenal contrata mais carpinteiros navais.",
       yard2: "Levanta-se no estaleiro uma casa das velas e do massame: as naus novas vão aparelhar-se mais depressa.",
@@ -922,6 +927,7 @@ const S = {
     berth: { pedra: "Cais da Pedra", quay: "cais da Ribeira", apolonia: "cais de Santa Apolónia" },
     place: { square: "o Terreiro", quay: "o cais", baixa: "a Baixa", yard: "a Ribeira das Naus" },
     ui: {
+      aim: { peace: "Fazer as pazes com {who}", score: "Contas a ajustar com {who}", job: "À procura de trabalho: não tem ofício", friend: "À procura de um amigo: muito só", work: "Ver {work}: dá-lhe o seu apoio", house: "Quer a casa arranjada, como a do lado", fear: "A fugir ao perigo: ainda com medo", leave: "A pensar em partir: fome e desânimo" },
       ledger: "Livro da Ribeira",
       goods: "Mercadorias",
       stock: "stock",
@@ -1074,6 +1080,7 @@ const S = {
       lo: { diligence: "pouco brio", sociability: "pouco convívio", curiosity: "pouca curiosidade", patience: "pouca paciência", piety: "pouca devoção", pride: "pouco orgulho" },
     },
     goal: {
+      peace: "fazer as pazes com {who}", leave: "deixar Lisboa",
       eatStall: "comprar comida na {stall}", eatVarina: "comprar peixe a {who}", eatBasket: "comer um peixe do cesto", eatAlms: "comer um pão da esmola", eatConvent: "comer a sopa dos frades",
       unload: "descarregar a {ship}", water: "carregar água do chafariz", waitShip: "esperar um navio no cais",
       build: "trabalhar na obra em {district} ({phase})", fetch: "ir buscar {res} para a obra em {district}", waitGoods: "esperar por {res} no estaleiro",
@@ -1093,6 +1100,7 @@ const S = {
       listenPreacher: "ir ouvir {who} pregar", helpFriend: "levar {who} aos frades", toFriars: "ir aos frades ser tratado", steal: "deitar a mão ao {what} que {who} leva",
     },
     mind: {
+      aim: { peace: "quer fazer as pazes com {who}", score: "tem contas a ajustar com {who}", job: "à procura de trabalho", friend: "à procura de um amigo", work: "quer ver {work}", house: "quer a casa arranjada", fear: "quer fugir ao perigo", leave: "está farto de Lisboa" },
       hungry: "com fome ({n}%)", sawHas: "viu comida na {stall} {ago}", heardHas: "{who} disse que a {stall} tem comida", sawEmpty: "viu a {stall} vazia {ago}", heardEmpty: "{who} disse que a {stall} está vazia",
       noIdea: "não sabe o que há na {stall}", distrust: ", mas não confia nessa palavra", trusted: ", palavra de confiança", butShip: ", mas chegou um navio com isso",
       crying: "{who} anda a apregoar peixe perto", basket: "tem peixe no cesto", alms: "tem pão da esmola", convent: "o convento dá de comer aos seus",

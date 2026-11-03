@@ -41,7 +41,7 @@ export function writeSave({ clock, city, people, era }) {
       .map(([id, l]) => [id, { tiles: l.tiles, eave: l.eave, color: l.color, raised: l.raised, repainted: l.repainted }]),
     // when each house was last built or done up, and whether the years have worn it
     aged: buildings.filter((b) => b.builtT != null).map((b) => [b.id, Math.round(b.builtT), b.worn ? 1 : 0]),
-    city: { stock: city.stock, price: city.price, capped: city.capped, use: city.use, built: city.built, counts: city.counts, decrees: city.decrees, ordered: city.ordered, unrest: city.unrest, log: city.log.slice(0, 20), worksDone: city.worksDone, worksMade: city.worksMade, campaign: city.campaign, openedAt: city.openedAt, petitions: city.petitions, prestige: city.prestige, launches: city.launches, yard: city.yard, campaignQueue: city.campaignQueue, wornSaid: city.wornSaid, squareFate: city.squareFate, granary: city.granary, council: city.council, hurtCount: city.hurtCount, waves: city.waves, firesSeen: city.firesSeen, theftsAll: city.theftsAll, nextEvent: city.nextEvent, preacher: city.preacher, paved: city.paved, yardDone: city.yardDone },
+    city: { stock: city.stock, price: city.price, capped: city.capped, use: city.use, built: city.built, counts: city.counts, decrees: city.decrees, ordered: city.ordered, unrest: city.unrest, log: city.log.slice(0, 20), worksDone: city.worksDone, worksMade: city.worksMade, campaign: city.campaign, openedAt: city.openedAt, petitions: city.petitions, prestige: city.prestige, launches: city.launches, yard: city.yard, campaignQueue: city.campaignQueue, wornSaid: city.wornSaid, squareFate: city.squareFate, granary: city.granary, council: city.council, hurtCount: city.hurtCount, waves: city.waves, firesSeen: city.firesSeen, theftsAll: city.theftsAll, nextEvent: city.nextEvent, preacher: city.preacher, paved: city.paved, yardDone: city.yardDone, leftT: city.leftT, people0: city.people0 },
     // public works under way: [kind, district, x, y, phase, got, work]
     works: city.sites.filter((s) => s.job && !s.done).map((s) => [s.job, s.district, s.x, s.y, s.phase, s.got, Math.round(s.work * 10) / 10]),
     decree: city.decree && { ...city.decree, governor: city.decree.governor?.id },
@@ -83,6 +83,10 @@ export function writeSave({ clock, city, people, era }) {
         // what they think of the governor, of works and of trades: only those that are not nothing
         views: keptViews(p.views),
         judged: p.judged || 0,
+        // what they have set their mind on: kinds, ids, names and numbers; and how long they have been lonely, or wretched
+        aims: p.aims || [],
+        lonelyFor: Math.round(p.lonelyFor || 0),
+        wretchedFor: Math.round(p.wretchedFor || 0),
         voice: p.voice,
         fem: p.fem,
       })),

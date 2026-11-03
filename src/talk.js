@@ -14,7 +14,7 @@
 // also is what the other has to tell in return.
 import { line } from "./lines.js";
 import { T, hullStage } from "./text.js";
-import { scarsOf, viewOf, swayView } from "./psyche.js";
+import { scarsOf, viewOf, swayView, aimOf, aimWords, settleAims, AIM_KINDS } from "./psyche.js";
 
 const GAP = 1.9; // seconds between one balloon and the next
 const MOST = 5; // nobody goes on for longer than this
@@ -37,6 +37,13 @@ const workTopic = (p, c) => {
   return kind ? "work:" + kind : null;
 };
 const workOf = (p, c) => viewOf(p, workTopic(p, c));
+// What they have set their mind on, and how much it is on it. Someone it concerns is not told of it in the third
+// person: to them it is an apology, or nothing.
+const AIM_TALK = { peace: ["trouble", 0.55], score: ["claim", 0.6], job: ["trouble", 0.55], friend: ["trouble", 0.5], work: ["claim", 0.55], house: ["claim", 0.5], fear: ["trouble", 0.6], leave: ["trouble", 0.65] };
+const aimToTell = (p, q, kind) => {
+  const a = aimOf(p, kind);
+  return a && a.who !== q.id ? a : null;
+};
 
 // What people talk about, most pressing first. Each row is one subject: to add one is to add a row.
 //   intent:  what line() is asked for; or words(p, q, c) gives the sentence itself, and intent only names it
@@ -59,6 +66,7 @@ export const SUBJECTS = [
       // (with no session it stays under the lightest trouble, a dear market's 0.25)
       return Math.max(!!c.session?.(p) && 0.35 + 0.1 * v, v >= 0.3 && 0.1 + 0.14 * v);
     }, topic: () => "gov" },
+  ...AIM_KINDS.map((aim) => ({ intent: "aim." + aim, kind: AIM_TALK[aim][0], weighs: (p, q) => !!aimToTell(p, q, aim) && AIM_TALK[aim][1], vars: (p, q) => aimWords(aimToTell(p, q, aim) || {}) })),
   { intent: "scarBad", kind: "trouble", weighs: (p, q) => { const m = tale(p, q, false); return !!m && 0.3 + 0.5 * Math.abs(m.now); }, vars: (p, q) => ({ who: tale(p, q, false)?.name }) },
   { intent: "scarGood", kind: "small", weighs: (p, q) => { const m = tale(p, q, true); return !!m && 0.25 + 0.4 * Math.abs(m.now); }, vars: (p, q) => ({ who: tale(p, q, true)?.name }) },
   { intent: "proud", reply: "reply.proud", kind: "claim", weighs: (p) => p.proud > 0.3 && 0.45 + p.proud },
@@ -188,6 +196,8 @@ function goesOn(n, p, q, c) {
   return 0.7 - 0.2 * (n - 2) + 0.18 * talkers - 0.12 * blunt - 0.35 * (rushed(p, c) + rushed(q, c));
 }
 
+const forgiving = (p) => 0.4 + 0.5 * p.traits.patience + 0.2 * p.traits.piety - 0.3 * p.traits.pride;
+
 // Who says what, in what order: settled here, before a word of it is put into a sentence.
 function plan(p, q, c) {
   const turns = [];
@@ -202,7 +212,10 @@ function plan(p, q, c) {
     turns.push({ who, subject: r ? r.intent : what, row: r, about: s.topic });
   };
   const { news } = c;
-  if (news) {
+  // whoever has come to make it up says so before anything else
+  const sorry = aimOf(p, "peace", q.id) ? p : aimOf(q, "peace", p.id) ? q : null;
+  if (sorry) add(sorry, "apology");
+  else if (news) {
     const told = (who, n) => {
       const r = rowOfNews(n);
       s.topic = r;
@@ -226,7 +239,9 @@ function plan(p, q, c) {
     if (said.subject === "cutShort" || said.subject === "forgive") break;
     if (said.subject === "part" && turns.at(-2)?.subject === "part") break;
     let next;
-    if (feels(by, to) < COLD) next = "cutShort";
+    // an apology they came to make is heard out, and taken or not, whatever stands between them
+    if (said.subject === "apology" && aimOf(to, "peace", by.id)) next = c.rng() < forgiving(by) ? "forgive" : "cutShort";
+    else if (feels(by, to) < COLD) next = "cutShort";
     // whoever has somewhere to be goes, with a goodbye; shortly only if there have been hard words
     else if (n >= 2 && rushed(by, c)) next = said.subject === "part" || ["disagree", "mock"].includes(said.subject) ? lastWord(said, by, s) : "part";
     // (something just brought up is answered, whatever else: nobody is left talking to the air)
@@ -257,6 +272,16 @@ function marks(turns, p, q, c) {
   // one who was consoled remembers it
   const eased = turns.find((t) => t.subject === "console" || t.subject === "reply.fear");
   if (eased) effects.push({ on: eased.who === p ? q : p, with: eased.who, rel: 0.1, why: "comfort", mood: 0.05 });
+  // an apology: taken, it ends what they had set their minds on about each other and mends things; refused, they have
+  // tried, and it has failed. (One that only came up in talk, with no aim behind it, changes nothing more.)
+  const sorry = turns.find((t) => t.subject === "apology");
+  if (sorry) {
+    const to = sorry.who === p ? q : p;
+    const meant = !!(aimOf(sorry.who, "peace", to.id) || aimOf(to, "peace", sorry.who.id) || aimOf(to, "score", sorry.who.id));
+    if (meant && turns.some((t) => t.subject === "forgive")) {
+      for (const [a, b] of [[sorry.who, to], [to, sorry.who]]) effects.push({ on: a, aim: { kinds: ["peace", "score"], who: b.id, met: true, forgiven: true } }, { on: a, with: b, rel: 1, why: "talk" });
+    } else if (meant) effects.push({ on: sorry.who, aim: { kinds: ["peace"], who: to.id, met: false } });
+  }
   // a view said and taken in (agreed with) moves the listener's a little towards it: as far as they are friends, and
   // as far as they are not too proud to be told. Disagreeing moves no one (the cost of it is in the tone above).
   for (const [i, t] of turns.entries()) {
@@ -310,9 +335,12 @@ export function converse(p, q, c) {
 export function applyTalk({ effects }, c) {
   for (const e of effects) {
     if (e.view) swayView(e.on, e.view.topic, e.view.by);
+    if (e.aim) settleAims(e.on, e.aim);
+    // (whether they were friends is as it stood before these words)
+    const friend = e.with && feels(e.on, e.with) > 0.5;
     if (e.rel && e.with) c.relate(e.on, e.with, e.rel, e.why);
     if (e.mood) e.on.mood = clamp((e.on.mood || 0) + e.mood);
-    if (e.scar && c.feel) c.feel(e.on, { kind: e.scar, who: e.with?.id, name: e.with?.name }); // (a quarrel is remembered)
+    if (e.scar && c.feel) c.feel(e.on, { kind: e.scar, who: e.with?.id, name: e.with?.name, ...(friend && { friend }) }); // (a quarrel is remembered)
   }
 }
 

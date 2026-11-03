@@ -11,8 +11,8 @@ import { M, matAt } from "./world.js";
 import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walkState, reachable } from "./grid.js";
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
 import * as E from "./economy.js";
-import { voiceFor } from "./lines.js";
-import { feel, stepPsyche, bend, viewOf as view, swayView } from "./psyche.js";
+import { voiceFor, line } from "./lines.js";
+import { feel, stepPsyche, bend, viewOf as view, swayView, aimOf, endAim, AIM_KINDS } from "./psyche.js";
 import { converse, applyTalk, talkTime, pace } from "./talk.js";
 import { T, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
@@ -190,7 +190,7 @@ function exchange(a, b, tell = null) {
       if (yv && yv.t >= kv.t) continue;
       if (k === "decree" && (yv?.v || 0) >= kv.v) continue;
       // they do not take the word of someone they have quarrelled with
-      if ((y.rel.get(x.id)?.n || 0) <= -1.5 && yv) {
+      if (((y.rel.get(x.id)?.n || 0) <= -1.5 || aimOf(y, "score", x.id)) && yv) {
         if (!told.some(([a]) => a === y)) told.push([y, x, T("told.distrust", { who: x.name }), true]);
         continue;
       }
@@ -199,7 +199,7 @@ function exchange(a, b, tell = null) {
       y.know[k].t = kv.t; // news is as old as when it was seen, not when it was heard
       if ((changed || !hop.has(y)) && !hop.get(y)?.changed && newsLine(k, kv.v)) hop.set(y, { from: x.id, to: y.id, key: k, v: kv.v, changed });
       // set right: they had it from the very one who sent the teller to an empty stall
-      if (kv.contra && yv?.v && yv.fromId === kv.contra.id && y.id !== kv.contra.id) relate(y, people.find((q) => q.id === kv.contra.id) || { id: kv.contra.id, name: kv.contra.who }, -0.3, "misled");
+      if (kv.contra && yv?.v && yv.fromId === kv.contra.id && y.id !== kv.contra.id) relate(y, people.find((q) => q.id === kv.contra.id) || { id: kv.contra.id, name: kv.contra.who }, -0.3, "misled", { heard: true });
       if (changed) {
         const line = newsLine(k, kv.v);
         if (line) told.push([y, x, line, false, k, kv.v, yv && GAINSAID.test(k) ? "against" : "new"]);
@@ -208,7 +208,7 @@ function exchange(a, b, tell = null) {
         if (k === "rumour") (y.fear = Math.min(1, fearOf(y) + 0.3 * trust(y, x.id) * (0.4 + y.traits.piety))), (y.fearWhy = { k: "rumour", who: x.name, t: clock.t });
         if (k.startsWith("thief:")) {
           const th = people.find((q) => q.id === +k.slice(6));
-          if (th && th !== y) relate(y, th, -0.5, "theft");
+          if (th && th !== y) relate(y, th, -0.5, "theft", { heard: true });
         }
       }
     }
@@ -375,11 +375,12 @@ function remember(p, text) {
 }
 function relate(p, q, d, why, more = {}) {
   const o = p.rel.get(q.id) || { n: 0, name: q.name, why: "" };
+  const friend = o.n > 0.5; // (as it stood before this)
   o.n += d;
   o.why = why;
   p.rel.set(q.id, o);
   // what mattered is kept (a greeting is not); carrying water together is the fire's own memory, not the fire's loss
-  if (why !== "fire") feel(p, { kind: why, who: q.id, name: q.name, ...more });
+  if (why !== "fire") feel(p, { kind: why, who: q.id, name: q.name, ...(friend && { friend }), ...more });
 }
 
 // ---- plans: walking somewhere, then doing something there ----
@@ -1030,7 +1031,7 @@ function workAt(p, s) {
       if (s.done || !E.ready(s)) return false;
       if (r() < dt * 0.8) bubble(p, ICON.HAMMER, 0.6), (city.dust = city.dust || []).push({ x: s.x + (r() - 0.5) * 1.5, y: s.y + (r() - 0.5) * 1.5, t: 0 });
       const changed = E.work(city, s, dt);
-      if (changed === "finished") (hooks.onWork?.(s), seenDone(p, s)); // a public work: the city comes to see it
+      if (changed === "finished") (hooks.onWork?.(s), seenDone(p, s), workFinished(s)); // a public work: the city comes to see it
       else if (changed) {
         const ev = changed === "renovated" ? (s.look.raised ? "ev.raised" : s.look.tiles ? "ev.tiled" : "ev.painted") : changed === "done" ? "ev.built" : "ev.caged";
         E.note(city, changed === "done" ? "built" : changed === "renovated" ? "built" : "caged", T(ev, { district: districtName(s.district) }), { at: [s.x, s.y] });
@@ -1347,6 +1348,7 @@ function makePerson(kind, cell, o = {}) {
   p.scars = []; // what mattered to them (psyche.js)
   p.mood = 0;
   p.views = { gov: 0, works: {}, trades: {} }; // what they think of the governor, of works and of trades (psyche.js)
+  p.aims = []; // what they have set their mind on, for days (psyche.js)
   p.spoken = []; // the last lines they said, so they do not say them again
   // they dress as people did when they were twenty, and live their three score years and ten, more or less
   p.era = fashionOf(p.born + 20);
@@ -1410,7 +1412,11 @@ export function initPeople(c, h, count = 420, saved = null) {
   city.fights = [];
   homes = findHomes();
   for (const s of city.sites) if (s.state === "renovate" && !s.done && s.b) s.b.works = true;
-  if (saved?.length) return restorePeople(saved);
+  if (saved?.length) {
+    restorePeople(saved);
+    city.people0 ||= settled().length;
+    return;
+  }
   const cells = [...walk.keys()].filter((n) => walk[n]);
   const era = fashionOf(year());
   for (let k = 0; k < count; k++) {
@@ -1433,6 +1439,7 @@ export function initPeople(c, h, count = 420, saved = null) {
     const p = spawnAt(s.id === "fish" ? "varina" : s.id === "cloth" ? "gentleman" : pick(["lady", "capote"]), ...behind(s), { role: "seller", stall: s.id });
     if (p) p.home = pick(homes);
   }
+  city.people0 ||= settled().length;
 }
 
 // The same people as last time, where they were, with what they remembered.
@@ -1445,10 +1452,13 @@ function restorePeople(saved) {
     const p = makePerson(s.kind, c, { role: s.role === "preacher" && city.preacher?.id !== s.id ? "leaving" : s.role });
     Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, fem: s.fem ?? femOf(s.kind, s.name), traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, fearWhy: s.fearWhy || null, proud: s.proud || 0, proudWhy: s.proudWhy || null, hist: s.hist || [], rel: new Map(s.rel || []) });
     p.voice = s.voice || voiceFor(p.traits);
-    p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good }));
+    p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good, thought: true }));
     p.mood = s.mood || 0;
     p.judged = s.judged || 0;
     p.views = { gov: s.views?.gov || 0, works: { ...s.views?.works }, trades: { ...s.views?.trades } };
+    p.aims = (s.aims || []).filter((a) => AIM_KINDS.includes(a?.kind)).slice(0, 2);
+    p.lonelyFor = s.lonelyFor || 0;
+    p.wretchedFor = s.wretchedFor || 0;
     if (s.inside) (p.inside = true), taken.delete(p.cell);
     nextId = Math.max(nextId, p.id + 1);
   }
@@ -1566,6 +1576,7 @@ function traitsFor(p) {
 const WATCHED = /^(stall|ship|falua|yard|shut|works|fire|hurt|thief):|^(decree|preacher|rumour)$/;
 // How far they trust what someone told them: a friend's word, a stranger's, an enemy's.
 function trust(p, id) {
+  if (id && aimOf(p, "score", id)) return 0.3; // they have a score to settle with them
   const n = id ? p.rel.get(id)?.n || 0 : 0;
   return n >= 1 ? 0.85 : n <= -1 ? 0.3 : 0.65;
 }
@@ -1599,7 +1610,7 @@ function said(p, key, seen, heard, vars = {}) {
   // a friend's word is taken, an enemy's doubted: said with what made them so
   const t = trust(p, k.fromId),
     o = p.rel.get(k.fromId);
-  const because = o?.why ? ` (${T("rel." + o.why)})` : "";
+  const because = aimOf(p, "score", k.fromId) ? ` (${T("mind.aim.score", { who: k.from })})` : o?.why ? ` (${T("rel." + o.why)})` : "";
   return t < 0.5 ? line + T("mind.distrust", { who: k.from }) + because : t > 0.8 ? line + T("mind.trusted", { who: k.from }) + because : line;
 }
 // What frightened them, and what made them proud of their city: said beside the fear and the work they
@@ -1692,9 +1703,9 @@ function weigh(p) {
       const short = E.FOOD.some((g) => city.stock[g] < 20);
       const river = p.riverFear > clock.t; // since the wave, the quay frightens them
       add("work", (0.35 + 0.45 * t.diligence) * fit + (food && short ? 0.3 : 0) + (food && p.hunger > 0.6 ? 0.3 : 0) - (river ? 0.3 : 0), T("goal.unload", { ship: k.name }),
-        [said(p, "ship:" + b.id, "shipIn", "shipHeard", { ship: k.name, berth: T("berth." + b.id) }), food && short && T("mind.marketShort"), food && p.hunger > 0.6 && T("mind.bite"), river && T("mind.riverFear"), pr], (p) => unload(p, b), [], b);
+        [said(p, "ship:" + b.id, "shipIn", "shipHeard", { ship: k.name, berth: T("berth." + b.id) }), food && short && T("mind.marketShort"), food && p.hunger > 0.6 && T("mind.bite"), river && T("mind.riverFear"), pr], (p) => unload(p, b), [], b, { quay: true });
     } else if (p.kind === "galego" && FOUNTAINS.some(onShow)) add("work", (0.2 + 0.25 * t.diligence) * fit, T("goal.water"), [T("mind.noShip"), pr], (p) => carryWater(p));
-    else add("work", 0.12 + 0.1 * t.diligence, T("goal.waitShip"), [T("mind.noShip")], (p) => waitOnQuay(p));
+    else add("work", 0.12 + 0.1 * t.diligence, T("goal.waitShip"), [T("mind.noShip")], (p) => waitOnQuay(p), [], null, { quay: true });
   }
   if (p.role === "builder" && h <= 18.5) {
     const c = chooseSite(p),
@@ -1760,7 +1771,7 @@ function weigh(p) {
   if (city.decree?.posted && (knows(p, "decree") || 0) < city.decree.id && p.role !== "guard")
     add("curious", 0.15 + 0.45 * t.curiosity + (p.role === "merchant" ? 0.15 : 0), T("goal.readEdict"), [T("mind.edictNew")], (p) => readEdict(p));
   const w = p.watchT > clock.t ? null : worksToWatch(p);
-  if (w) add("curious", 0.08 + 0.45 * t.curiosity, w.job ? T("goal.watch", { work: T("work." + w.job) }) : T("goal.watchReno"), [w.job ? T("mind.worksNear", { work: T("work." + w.job) }) : T("mind.scaffold")], (p) => watchWorks(p, w));
+  if (w) add("curious", 0.08 + 0.45 * t.curiosity, w.job ? T("goal.watch", { work: T("work." + w.job) }) : T("goal.watchReno"), [w.job ? T("mind.worksNear", { work: T("work." + w.job) }) : T("mind.scaffold")], (p) => watchWorks(p, w), [], null, w.job ? { work: w.job } : null);
   if (city.fest && clock.t < city.fest.until) add("curious", 0.4 + 0.35 * t.curiosity, T("goal.fest", { what: city.fest.what }), [T("mind.fest")], (p) => festival(p));
   // the theatre, if the city has one, in the late afternoon
   if (city.projects?.theatre && h >= 16 && h < 19.3 && !["guard", "seller", "preacher"].includes(p.role) && p.hunger < 0.7)
@@ -1851,7 +1862,7 @@ function weigh(p) {
   }
   // last, what they remember and how they feel: the worth of what is on the table, and nothing new on it
   // (`add` and `injured` are there for whoever adds an option of their own to bend)
-  return bend(p, opts, { add, injured, fearOf, hour: h, people });
+  return bend(p, opts, { add, injured, fearOf, hour: h, people, ...ofCity });
 }
 
 // Something that happens to them (their house shut for works, a grievance boiling over) takes over
@@ -2254,7 +2265,7 @@ function steal(p, q) {
     for (const w of around(p, 10)) {
       if (w === p || w === q || w.inside) continue;
       learn(w, "thief:" + p.id, p.name);
-      relate(w, p, -1, "theft");
+      relate(w, p, -1, "theft", { heard: true });
       if (r() < 0.4) bubble(w, ICON.ALERT, 1.5);
     }
     // and off he runs, as far from here as he can
@@ -2486,10 +2497,17 @@ export function voted(s, win) {
     else (p.anger = Math.min(1, p.anger + 0.05)), feel(p, { kind: "voteLost" }), remember(p, T("told.voteLost", { what: workName(win) }));
     p.ballot = { ...p.ballot, done: true };
   }
+  // those who had set their mind on the winner now want to see it built (the others find out when they think it over)
+  for (const p of people) for (const a of p.aims || []) if (a.kind === "work" && a.key === win.key) a.won = true;
 }
 export function vetoed(result) {
   for (const p of people)
     if (p.ballot?.sid === result.id && p.ballot.key === result.winner.key) (p.anger = Math.min(1, p.anger + 0.2)), remember(p, T("told.vetoed", { what: workName(result.winner) }));
+  for (const p of people) for (const a of [...(p.aims || [])]) if (a.kind === "work" && a.key === result.winner.key) endAim(p, a, false, ofCity);
+}
+// A public work is up: whoever had set their mind on seeing one of the kind has seen it.
+function workFinished(s) {
+  for (const p of people) for (const a of [...(p.aims || [])]) if (a.kind === "work" && a.work === s.job) endAim(p, a, true, ofCity);
 }
 
 // ---- the works around them ----
@@ -2630,6 +2648,7 @@ function envy(p, bid, look, n) {
 function askForWorks(p) {
   const w = p.wants;
   p.wants = null;
+  p.wanted = w; // (asked once, the want is not over: see thinkOverAims)
   const look = T("look." + w.look);
   go(p, BOARD.listen[0] + (r() - 0.5) * 4, BOARD.listen[1] - r() * 2, "petition", { district: districtName(w.district), look }, (p) =>
     stay(p, 3, null, null, { face: [BOARD.x, BOARD.y], icon: ICON.SCROLL, end: (p) => petition(p, w.district, "renovate", T("plea.renovate", { look })) }), { loose: true, near: 4 });
@@ -2684,6 +2703,48 @@ function askForWork(p) {
     }), { loose: true, near: 4 });
 }
 
+// Having had enough, someone gives up on Lisbon and takes ship: one a day in the whole city at most, never so many
+// that it falls below four in five of those it began with, and never someone with a part to play. They walk to the quay
+// and are gone. Their door stays among the homes for whoever comes next, and whoever had an aim about them finds them
+// gone when they next think it over. migrate() brings newcomers as there is room, as for anyone who has left.
+const NOT_SETTLED = new Set(["crier", "marques", "leaving", "preacher", "tourist"]);
+const NEVER_LEAVE = new Set([...NOT_SETTLED, "seller"]);
+const LEAVE_FROM = [77.5, -2]; // the Cais das Colunas
+function settled() {
+  return people.filter((p) => !NOT_SETTLED.has(p.role));
+}
+function canLeave(p) {
+  return !NEVER_LEAVE.has(p.role) && clock.t - (city.leftT ?? -Infinity) >= DAY && settled().length - 1 >= 0.8 * city.people0;
+}
+function leaveLisbon(p) {
+  if (!canLeave(p)) return stroll(p);
+  city.leftT = clock.t;
+  city.counts.left = (city.counts.left || 0) + 1;
+  const a = aimOf(p, "leave");
+  if (a) endAim(p, a, true, ofCity);
+  p.aims = [];
+  p.role = "leaving";
+  p.leaveTo = LEAVE_FROM;
+  interrupt(p);
+  drop(p);
+  remember(p, T("told.emigrate"));
+  E.note(city, "sailed", T("ev.leftLisbon", { who: p.name }), { who: [p.id], at: LEAVE_FROM });
+  p.thinkT = 0;
+}
+// Said aloud, when something they had set their mind on comes to something or nothing. Not over anyone else's words.
+function sayAim(p, intent) {
+  if (p.inside || p.act?.kind === "talk" || p.sayNext || crying(p, performance.now() / 1000)) return;
+  const text = line(p, intent, {}, { year: year(), h: hour(), month: month(), near: saidNear(p), r: aloud });
+  if (text) sayText(p, text);
+}
+const findPerson = (id) => people.find((q) => q.id === id);
+const homeDone = (p, since) => {
+  const mine = homeBid(p);
+  return mine != null && !!city.renovated?.some((h) => h.bid === mine && h.t >= since);
+};
+// What of the city a mind may ask of, for psyche.js, which does not import this file.
+const ofCity = { fearOf, find: findPerson, canHire, session, opinion, homeDone, say: sayAim, shaking: () => !!(city.quake && shaking()), siteOf: (kind) => busy.find((s) => s.job === kind && !s.done), canLeave, leaveLisbon, seekFriend, seekCompany, askForWork, askForWorks, watchWorks, pray };
+
 // ---- the step ----
 const near = new Map(); // people by tile, rebuilt each frame
 function around(p, rad) {
@@ -2722,7 +2783,7 @@ export function stepPeople(dt) {
   // how they feel is thought over every few seconds, for as many people a step as that takes
   for (let n = Math.ceil((people.length * dt) / 5), i = 0; i < n && people.length; i++) {
     const p = people[psy++ % people.length];
-    stepPsyche(p, Math.max(0, clock.t - (p.psyAt ?? clock.t)), { fearOf });
+    stepPsyche(p, Math.max(0, clock.t - (p.psyAt ?? clock.t)), ofCity);
     p.psyAt = clock.t;
   }
   for (const p of [...people]) {
@@ -2816,7 +2877,7 @@ function meet(p) {
     const news = Object.entries(p.know).some(([k, v]) => !q.know[k] || q.know[k].t < v.t - 5) || Object.entries(q.know).some(([k, v]) => !p.know[k] || p.know[k].t < v.t - 5);
     const friends = (p.rel.get(q.id)?.n || 0) > 0;
     if (!news && !friends && r() > 0.04 + 0.16 * p.traits.sociability) continue;
-    if ((p.rel.get(q.id)?.n || 0) < -1) continue; // they do not talk to someone they quarrelled with
+    if ((p.rel.get(q.id)?.n || 0) < -1 && !aimOf(p, "peace", q.id)) continue; // they do not talk to someone they quarrelled with, unless they mean to make it up
     return talk(p, q);
   }
 }
@@ -3178,4 +3239,4 @@ export function ageOf(p) {
 }
 export { why as setWhy, remember, exchange, learn, newsLine };
 // the workings of a mind, for the tests and for poking at from the console
-export const mind = { judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };
+export const mind = { thinkOver: (p, dt = 6) => stepPsyche(p, dt, ofCity), relate, survey: () => ((surveyT = 0), surveyWorks(0)), voted, vetoed, workFinished, canLeave, leaveLisbon, drop, remove, judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };
