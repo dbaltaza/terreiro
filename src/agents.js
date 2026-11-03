@@ -14,7 +14,7 @@ import * as E from "./economy.js";
 import { voiceFor, line } from "./lines.js";
 import { feel, stepPsyche, bend, makeHabits, keptHabits, shiftedHour, habitPlace, pauseRate, distraction, viewOf as view, swayView, aimOf, endAim, keptAim, standing, AIM_KINDS } from "./psyche.js";
 import { converse, applyTalk, talkTime, pace } from "./talk.js";
-import { T, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
+import { T, LANG, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
 import { shops, nearestShop, marketDoor, marketShop, isOpen, shut, initShops } from "./shops.js";
 import { buildings, buildingLots } from "./world.js";
@@ -24,6 +24,7 @@ import { quench, endPreacher } from "./events.js";
 import { seeded } from "./run.js";
 
 const r = rng(seeded(1758)); // this run's chance
+const rHabit = rng(seeded(1759)); // and for what habits a person is born with, so that these do not change who else is born, or how
 const pick = (a) => a[Math.floor(r() * a.length)];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -223,6 +224,8 @@ function exchange(a, b, tell = null) {
   }
   return told.length;
 }
+// "lime, timber and tiles", in the language running.
+const listOf = (names) => new Intl.ListFormat(LANG, { style: "long", type: "conjunction" }).format(names).replace(", and ", " and ");
 // News as it is said, most pressing first: a fire, a worse tremor coming, a thief, someone hurt, food.
 function sayNews(k, v, teller) {
   if (k.startsWith("fire:") && v) {
@@ -238,9 +241,9 @@ function sayNews(k, v, teller) {
     // the one who went on a false word says whose word it was
     const contra = !v && teller?.know[k]?.contra;
     if (contra) return { rank: 4, key: "contradict", vars: { stall: stallName(st.id), who: contra.who } };
-    return v ? { rank: 5, key: "hasFood", vars: { stall: stallName(st.id), res: st.goods.map(resName).join(", ") } } : { rank: 5, key: "noBread", vars: { stall: stallName(st.id) } };
+    return v ? { rank: 5, key: "hasFood", vars: { stall: stallName(st.id), res: listOf(st.goods.map(resName)) } } : { rank: 5, key: "noBread", vars: { stall: stallName(st.id) } };
   }
-  if (k.startsWith("ship:") && v) return { rank: 5, key: "ship", vars: { res: v.goods.map(resName).join(", ") } };
+  if (k.startsWith("ship:") && v) return { rank: 5, key: "ship", vars: { res: listOf(v.goods.map(resName)) } };
   if (k === "preacher") return { rank: 6, key: "preacher" };
   if (k === "decree") return { rank: 7, key: "decree" };
   if (k.startsWith("shut:")) {
@@ -1389,7 +1392,7 @@ function makePerson(kind, cell, o = {}) {
   if (p.traits.piety > 0.6) dear.push(CHURCH);
   if (p.kind === "fisherman" || p.role === "porter" || p.role === "varina") dear.push([120, 2]);
   if (p.traits.sociability > 0.6) dear.push([FOUNTAINS[0][0] + 1.2, FOUNTAINS[0][1] - 1.2]);
-  p.habits = makeHabits(r, p, STROLL, dear);
+  p.habits = makeHabits(rHabit, p, STROLL, dear);
   p.scars = []; // what mattered to them (psyche.js)
   p.mood = 0;
   p.views = { gov: 0, works: {}, trades: {} }; // what they think of the governor, of works and of trades (psyche.js)
