@@ -753,8 +753,7 @@ function stroll(p) {
 
 // ---- the trades ----
 // A day to remember: a crowd gathers in the square.
-function festival(p) {
-  const f = city.fest;
+function festival(p, f = city.fest) {
   if (!f || clock.t > f.until) return stroll(p);
   const a = r() * Math.PI * 2,
     d = 2 + r() * 6;
@@ -2672,7 +2671,7 @@ function worksToWatch(p) {
   let s = null,
     bd = 22;
   for (const q of busy) {
-    if (!q.job && q.state !== "renovate") continue;
+    if ((!q.job && q.state !== "renovate") || q.done) continue;
     const d = Math.hypot(q.x - p.x, q.y - p.y);
     if (d < bd) (bd = d), (s = q);
   }
@@ -2746,7 +2745,7 @@ const homeDone = (p, since) => {
   return mine != null && !!city.renovated?.some((h) => h.bid === mine && h.t >= since);
 };
 // What of the city a mind may ask of, for psyche.js, which does not import this file.
-const ofCity = { fearOf, find: findPerson, canHire, session, opinion, homeDone, say: sayAim, shareHolding: (kind) => people.filter((q) => aimOf(q, kind)).length / Math.max(1, people.length), shaking: () => !!(city.quake && shaking()), fest: () => city.fest && clock.t < city.fest.until, festival, siteOf: (kind) => busy.find((s) => s.job === kind && !s.done), canLeave, leaveLisbon, seekFriend, seekCompany, askForWork, askForWorks, watchWorks, pray };
+const ofCity = { fearOf, find: findPerson, canHire, session, opinion, homeDone, say: sayAim, shareHolding: (kind) => people.filter((q) => aimOf(q, kind)).length / Math.max(1, people.length), shaking: () => !!(city.quake && shaking()), fest: () => city.fest && clock.t < city.fest.until, festival, launch: (ship) => (hooks.hulls || []).find((h) => h.name === ship && launching(h)), seeLaunch: (p, h) => festival(p, { at: [h.x + 5, h.y + 8], icon: "HAT", what: T("work.launch", { ship: h.name }) }), siteOf: (kind) => busy.find((s) => s.job === kind && !s.done), canLeave, leaveLisbon, seekFriend, seekCompany, askForWork, askForWorks, watchWorks, pray };
 
 // ---- the step ----
 const near = new Map(); // people by tile, rebuilt each frame
@@ -2927,7 +2926,11 @@ function viewOf(p) {
   return o && { key: o.o.key, what: workName(o.o), kind: o.o.kind };
 }
 // What someone could ask a friend along to see just now: a launch or a feast, or a public work going up near them.
+const LAUNCH_OVER = DAY * 0.05; // (as long as life.js keeps the feast up after the slide)
+const launching = (h) => !!h.launchAt && clock.t < h.launchAt + LAUNCH_OVER;
 function whatIsOn(p) {
+  const h = (hooks.hulls || []).filter(launching).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+  if (h) return { kind: "launch", ship: h.name, place: [h.x + 5, h.y + 8], name: T("work.launch", { ship: h.name }) };
   const f = city.fest;
   if (f && clock.t < f.until) return { kind: "fest", place: f.at, name: f.what };
   const s = worksToWatch(p);

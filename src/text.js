@@ -524,7 +524,7 @@ const S = {
       lo: { diligence: "idle", sociability: "keeps to themselves", curiosity: "incurious", patience: "impatient", piety: "not devout", pride: "humble" },
     },
     goal: {
-      invited: "go and see {place}, as {who} asked",
+      invited: "go and see {place}, as {who} asked", invitedWith: "go and see {place} with {who}",
       peace: "make it up with {who}", leave: "leave Lisbon",
       eatStall: "buy food at the {stall}", eatVarina: "buy fish from {who}", eatBasket: "eat a fish from the basket", eatAlms: "eat an alms loaf", eatConvent: "have the friars' soup",
       unload: "unload the {ship}", water: "carry water from the fountain", waitShip: "wait on the quay for a ship",
@@ -545,7 +545,7 @@ const S = {
       listenPreacher: "go and hear {who} preach", helpFriend: "help {who} to the friars", toFriars: "go to the friars to be seen to", steal: "snatch the {what} {who} is carrying",
     },
     mind: {
-      invited: "{who} asked them along, to {place}",
+      invited: "{who} asked them along, to {place}", invitedWith: "going with {who} to see {place}",
       aim: { peace: "means to make it up with {who}", score: "has a score to settle with {who}", job: "looking for work", friend: "looking for a friend", work: "wants to see {work} built", house: "wants the house done up", fear: "keeping away from danger", leave: "has had enough of Lisbon" },
       hungry: "hungry ({n}%)", sawHas: "saw food at the {stall} {ago}", heardHas: "{who} said the {stall} has food", sawEmpty: "saw the {stall} empty {ago}", heardEmpty: "{who} said the {stall} is empty",
       noIdea: "doesn't know what the {stall} has", distrust: ", but they don't trust the word", trusted: ", a word they trust", butShip: ", but a ship has come in with it",
@@ -1082,7 +1082,7 @@ const S = {
       lo: { diligence: "pouco brio", sociability: "pouco convívio", curiosity: "pouca curiosidade", patience: "pouca paciência", piety: "pouca devoção", pride: "pouco orgulho" },
     },
     goal: {
-      invited: "ir ver {place}, a convite de {who}",
+      invited: "ir ver {place}, a convite de {who}", invitedWith: "ir ver {place} com {who}",
       peace: "fazer as pazes com {who}", leave: "deixar Lisboa",
       eatStall: "comprar comida na {stall}", eatVarina: "comprar peixe a {who}", eatBasket: "comer um peixe do cesto", eatAlms: "comer um pão da esmola", eatConvent: "comer a sopa dos frades",
       unload: "descarregar a {ship}", water: "carregar água do chafariz", waitShip: "esperar um navio no cais",
@@ -1103,7 +1103,7 @@ const S = {
       listenPreacher: "ir ouvir {who} pregar", helpFriend: "levar {who} aos frades", toFriars: "ir aos frades ser tratado", steal: "deitar a mão ao {what} que {who} leva",
     },
     mind: {
-      invited: "{who} convidou-o: {place}",
+      invited: "{who} convidou-o: {place}", invitedWith: "vai com {who} ver {place}",
       aim: { peace: "quer fazer as pazes com {who}", score: "tem contas a ajustar com {who}", job: "à procura de trabalho", friend: "à procura de um amigo", work: "quer ver {work}", house: "quer a casa arranjada", fear: "quer fugir ao perigo", leave: "está farto de Lisboa" },
       hungry: "com fome ({n}%)", sawHas: "viu comida na {stall} {ago}", heardHas: "{who} disse que a {stall} tem comida", sawEmpty: "viu a {stall} vazia {ago}", heardEmpty: "{who} disse que a {stall} está vazia",
       noIdea: "não sabe o que há na {stall}", distrust: ", mas não confia nessa palavra", trusted: ", palavra de confiança", butShip: ", mas chegou um navio com isso",

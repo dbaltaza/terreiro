@@ -308,6 +308,7 @@ function askedTo(p, opts, ctx, hurt) {
   if (!a) return null;
   if (clock.t >= a.until) return void (p.invited = null);
   if (hurt || ctx.shaking?.() || opts.some((o) => URGENT.has(o.key) && (o.key !== "fear" || o.u >= 0.5))) return null;
+  if (a.kind === "launch") return ctx.launch?.(a.ship) ? a : void (p.invited = null);
   if (a.kind === "fest") return ctx.fest?.() ? a : void (p.invited = null);
   const site = ctx.siteOf?.(a.job);
   return site ? a : void (p.invited = null);
@@ -317,9 +318,10 @@ function offerInvite(p, a, ctx, under) {
   const t = p.traits || {};
   const go = (p) => {
     p.invited = null;
+    if (a.kind === "launch") return ctx.seeLaunch(p, ctx.launch(a.ship));
     return a.kind === "fest" ? ctx.festival(p) : ctx.watchWorks(p, ctx.siteOf(a.job));
   };
-  ctx.add("curious", under(0.55 + 0.25 * (t.sociability || 0) + 0.1 * (t.curiosity || 0)), T("goal.invited", { place: a.name, who: a.by }), [T("mind.invited", { place: a.name, who: a.by })], go, [], null, { who: a.who });
+  ctx.add("curious", under(0.55 + 0.25 * (t.sociability || 0) + 0.1 * (t.curiosity || 0)), T(a.host ? "goal.invitedWith" : "goal.invited", { place: a.name, who: a.by }), [T(a.host ? "mind.invitedWith" : "mind.invited", { place: a.name, who: a.by })], go, [], null, { who: a.who });
 }
 // What an aim makes of what is already on the table: how many times its worth.
 function aimBears(a, o) {

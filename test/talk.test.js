@@ -767,7 +767,7 @@ test("what has just been said nearby is kept in a short ring", () => {
 });
 
 // ---- what they remember, in what they say ----
-import { feel } from "../src/psyche.js";
+import { feel, bend } from "../src/psyche.js";
 
 test("a strong memory of someone comes up, with that person's real name", () => {
   clock.t = 0;
@@ -858,7 +858,7 @@ test("with a launch or a work in sight of the talk, a friend may ask the other a
   for (const x of asked) {
     const i = x.turns.findIndex(say("invite"));
     assert.equal(x.turns[i].who, x.a, "the one with something on asks");
-    assert.ok(x.turns[i].text.includes("São João") || x.turns[i].text.length > 0);
+    assert.ok(x.turns[i].text.includes("São João"), "it names the place: " + x.turns[i].text);
     assert.ok(x.turns.length <= 5);
   }
   // nothing on, nothing asked; strangers and the hostile are not asked
@@ -889,9 +889,14 @@ test("asked, they go together if nothing presses, or say why not", () => {
     applyTalk(x, { relate() {}, feel() {} });
     assert.equal(x.a.invited.who, x.b.id);
     assert.equal(x.b.invited.who, x.a.id);
+    // each is told whom they go with, and the guest whose asking it was
+    assert.equal(x.a.invited.host, true);
+    assert.equal(x.a.invited.by, x.b.name, "the host goes with the guest");
+    assert.ok(!x.b.invited.host);
+    assert.equal(x.b.invited.by, x.a.name, "the guest was asked by the host");
   }
   // and whoever has something pressing does not stop to ask
-  assert.ok(!rounds(300, { hurried: (x) => x.invitable !== 0 }).some((x) => x.turns.some(say("invite"))));
+  assert.ok(!rounds(300, { hurried: () => true }).some((x) => x.turns.some(say("invite"))));
   // pressed, the one asked says no, and nobody sets out
   const pressed = rounds(600, { pressed: true }).filter((x) => x.turns.some(say("invite")));
   assert.ok(pressed.length > 20);
@@ -909,18 +914,24 @@ test("an invitation is weighed like anything else, under real work, and lapses",
     city.fest = { at: [p.x + 10, p.y], icon: "HAT", until: clock.t + 360 * 0.1, what: "the launching of the São João" };
   };
   calm();
-  const plain = mind.weigh(p).find((o) => o.key === "curious" && o.why.length && o.about?.who === 4242);
-  assert.ok(!plain);
+  const before = mind.weigh(p).length;
   p.invited = { kind: "fest", place: city.fest.at, name: city.fest.what, until: clock.t + 15, who: 4242, by: "Ana" };
   const o = mind.weigh(p).find((x) => x.key === "curious" && x.about?.who === 4242);
   assert.ok(o, "on the table");
   assert.ok(o.why.some((w) => w.includes("Ana")), "with its reason: " + o.why);
-  // urgent things come first: a fire they know of
-  const real = mind.weigh(p).filter((x) => x.key === "curious" && x.about?.who === 4242);
-  assert.equal(real.length, 1);
+  assert.equal(mind.weigh(p).length, before + 1, "one more option, and no other change to the table");
+  // the host's reason names the guest
+  p.invited = { ...p.invited, host: true };
+  assert.ok(mind.weigh(p).find((x) => x.about?.who === 4242).why.some((w) => w.includes("with Ana")), "the host goes with them");
+  p.invited = { ...p.invited, host: false };
   // under real work: it does not rise above the trade
-  const work = mind.weigh(p).find((x) => x.key === "work");
-  if (work && work.u >= 0.3) assert.ok(o.u < work.u);
+  const eager = { ...p, traits: { ...p.traits, sociability: 1, curiosity: 1 } };
+  const table = (trade) => {
+    const opts = trade ? [{ key: "work", u: trade, why: [], about: null }] : [];
+    return bend(eager, opts, { add: (key, u, label, why, run, keys, at, about) => opts.push({ key, u, label, why, run, about }), siteOf: () => null, fest: () => true }).find((x) => x.about?.who === 4242);
+  };
+  assert.ok(table(0).u > 0.8, "unhindered it is worth more than this work");
+  assert.ok(table(0.8).u < 0.8, "but not above real work: " + table(0.8).u);
   // hurt, they do not go
   p.injured = clock.t + 100;
   assert.ok(!mind.weigh(p).some((x) => x.about?.who === 4242));
@@ -1000,4 +1011,37 @@ test("nobody mutters in an emergency", () => {
   Object.assign(cry, { x: 300, y: 300 });
   mind.stepPeople(0.01);
   city.quake = null;
+});
+
+test("a launch is something to ask a friend along to see, while it lasts", () => {
+  const hull = { x: 40, y: 50, stage: 3, kind: "carrack", name: "São Jorge", launchAt: 100 };
+  initPeople(city, { hulls: [hull] }, 160);
+  clock.t = 90;
+  const on = mind.talkWith(people[0], null).invitable(people[0]);
+  assert.equal(on.kind, "launch");
+  assert.deepEqual(on.place, [45, 58]);
+  assert.ok(on.name.includes("São Jorge"));
+  // two friends talking make the invitation, and it is in their words
+  let said = 0;
+  for (let i = 0; i < 300; i++) {
+    const a = person({ traits: { sociability: 0.9 } }),
+      b = person({ traits: { curiosity: 0.8, sociability: 0.8 } });
+    friendsOf(a, b);
+    Object.assign(a, { x: 40, y: 50 });
+    const c = { ...mind.talkWith(a, null), rng: rng(i), hurried: () => false, fest: undefined };
+    const { turns, effects } = converse(a, b, c);
+    if (turns.some(say("invite"))) {
+      said++;
+      assert.ok(turns.find(say("invite")).text.includes("São Jorge"));
+      if (turns.some(say("inviteYes"))) assert.ok(effects.some((e) => e.invite?.kind === "launch" && e.invite.ship === "São Jorge"));
+    }
+  }
+  assert.ok(said > 20, "now and then: " + said);
+  // it lapses with the launch: once the ship is on the water, or the feast over, there is nothing to ask
+  hull.launchAt = 100;
+  clock.t = 100 + 360 * 0.05 + 1;
+  assert.equal(mind.talkWith(people[0], null).invitable(people[0]), null);
+  clock.t = 90;
+  hull.launchAt = null;
+  assert.equal(mind.talkWith(people[0], null).invitable(people[0]), null);
 });

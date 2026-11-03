@@ -276,8 +276,8 @@ function invite(turns, p, q, c) {
   turns.push({ who: host, subject: "invite", row: null, about: null, vars: { place: on.name } });
   const yes = !rushed(guest, c) && c.rng() < Math.min(0.95, 0.55 + 0.3 * guest.traits.curiosity + 0.2 * guest.traits.sociability);
   const until = clock.t + ASKED_FOR * (1 + c.rng());
-  const going = { kind: on.kind, job: on.job, place: on.place, name: on.name, until };
-  turns.push({ who: guest, subject: yes ? "inviteYes" : "inviteNo", row: null, about: null, going: yes && [{ ...going, who: host.id, by: host.name }, { ...going, who: guest.id, by: guest.name }] });
+  const going = { kind: on.kind, job: on.job, ship: on.ship, place: on.place, name: on.name, until };
+  turns.push({ who: guest, subject: yes ? "inviteYes" : "inviteNo", row: null, about: null, going: yes && [{ ...going, who: host.id, by: host.name }, { ...going, who: guest.id, by: guest.name, host: true }] });
 }
 
 const NOT_AN_ANSWER = new Set(["agree", "disagree", "doubt", "console", "mock", "forgive"]);
