@@ -128,7 +128,8 @@ test("each language has between 800 and 1300 fragments", () => {
     const n = new Set(everyFragment(DATA[l]).filter(([, f]) => isCore(f)).map(([, f]) => f.t)).size;
     assert.ok(n >= 800 && n <= 1300, `${l}: ${n}`);
   }
-});test("in every age, each intent has enough to say, for anyone and for each voice", () => {
+});
+test("in every age, each intent has enough to say, for anyone and for each voice", () => {
   const inYear = (f, y) => (f.from == null || y >= f.from) && (f.to == null || y <= f.to);
   for (const l of LANGS)
     for (const [intent, list] of Object.entries(DATA[l]))
@@ -138,7 +139,8 @@ test("each language has between 800 and 1300 fragments", () => {
         assert.ok(here.filter((f) => f.voice == null && f.role == null && f.kind == null && f.mood == null).length >= need, `${l} ${intent} ${y}`);
         for (const v of VOICES) assert.ok(here.filter((f) => f.voice === v).length >= (COMMON.includes(intent) ? 4 : 1), `${l} ${intent} ${y} ${v}`);
       }
-});test("every voice has its own words for every intent, and each trade has talk", () => {
+});
+test("every voice has its own words for every intent, and each trade has talk", () => {
   const trades = { role: ["porter", "builder", "guard", "shipwright"], kind: ["friar", "sailor", "galego", "fisherman", "elder", "beggar", "nun", "maid", "gentleman", "lady"] };
   for (const l of LANGS) {
     for (const [intent, list] of Object.entries(DATA[l])) for (const v of VOICES) assert.ok(list.some((f) => isCore(f) && f.voice === v), `${l} ${intent} ${v}`);
@@ -197,7 +199,8 @@ test("{res} reads with every good the city has, one or many, and agrees with non
       }
     }
   }
-});test("what is said in answer to a subject has at least twelve lines, and the answer about prices can name the good", () => {
+});
+test("what is said in answer to a subject has at least twelve lines, and the answer about prices can name the good", () => {
   for (const l of LANGS) {
     for (const intent of Object.keys(INTENT_VARS).filter((k) => k.startsWith("reply."))) assert.ok(DATA[l][intent].filter(isCore).length >= 12, `${l} ${intent}`);
     const named = DATA[l]["reply.dear"].filter((f) => f.t.includes("{res}"));
@@ -224,7 +227,8 @@ test("nobody repeats a fragment within an intent", () => {
         seen.add(key);
       }
     }
-});test("nothing of the old days is said in the new", () => {
+});
+test("nothing of the old days is said in the new", () => {
   const OLD = {
     en: "Count|Marquis|King|Majesty|vintens?|fifty-five|crier|the Patriarchal|ruins|the earthquake|cage|adze|steamers?|barrel|donkey|ship's biscuit|Lisbon will be finer|friars gave|if the friars",
     pt: "Conde|Marquês|Rei|El-Rei|vint[eé]ns?|vintém|cinquenta e cinco|vossemecê|pregoeiro|réis|reis|Patriarcal|ruínas|terramotos?|gaiola|enxó|vapores|barril|naus|biscoito de bordo|Lisboa vai ficar|os frades deram|se os frades",
@@ -244,7 +248,8 @@ test("nobody of 1765 talks like someone of today", () => {
     pt: "tudo bem|a sério|até mais|sem ressentimentos|palhaço|é o que é|tens um minuto|os meus problemas|chatear|um beijinho",
   };
   for (const l of LANGS) for (const [intent, f] of everyFragment(DATA[l])) if (word(MODERN[l]).test(f.t)) assert.ok(f.from >= 1900, `${l} ${intent}: ${f.t}`);
-});test("anyone may say what is nobody's in particular: plain fragments are said by someone with a voice", () => {
+});
+test("anyone may say what is nobody's in particular: plain fragments are said by someone with a voice", () => {
   const r = rng(5);
   for (const l of LANGS) {
     const plainOnes = new Set(DATA[l].weather.filter((f) => isCore(f) && f.voice == null && f.role == null && f.kind == null && f.mood == null).map((f) => f.t));
