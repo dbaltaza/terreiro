@@ -443,12 +443,12 @@ function addFeatures(g) {
   // A tree or two in the courtyards of the finished blocks, at the far end, where they show over the roofs.
   if (c.parts.length === 1 && c.lots[0]?.style === "pombal" && c.lots.length >= 4 && c.lots.every((l) => l.style === "pombal")) {
     const [x0, y0, x1, y1] = [c.bbox[0] + 3.5, c.bbox[1] + 3.5, c.bbox[2] - 3.5, c.bbox[3] - 3.5];
-    if (x1 - x0 >= 1.6 && y1 - y0 >= 1.6 && lotAt((x0 + x1) / 2, (y0 + y1) / 2) < 0 && hash(c.bbox[0], c.bbox[1], 81) < 0.7) {
-      const many = x1 - x0 > 3 && hash(c.bbox[0], c.bbox[1], 82) < 0.5 ? 2 : 1;
+    if (x1 - x0 >= 1.6 && y1 - y0 >= 1.6 && lotAt((x0 + x1) / 2, (y0 + y1) / 2) < 0 && hash(c.bbox[0], c.bbox[1], 81) < 0.5) {
+      const many = x1 - x0 > 3 && hash(c.bbox[0], c.bbox[1], 82) < 0.25 ? 2 : 1;
       for (let t = 0; t < many; t++) {
         const x = x0 + 0.7 + t * 1.8,
           y = y1 - 0.7 - t * 0.5,
-          top = 23 + Math.round(hash(x, y, 83) * 2); // (a pine of 14 to 16 px of trunk, low in its courtyard)
+          top = 60 + Math.round(hash(x, y, 83) * 4); // (high enough that the crown clears the roofs; its trunk stays hidden behind the front walls)
         g.trees.push([x, y, top]);
         const [i0, j0] = cellOf(x - 0.8, y - 0.8),
           [i1, j1] = cellOf(x + 0.8, y + 0.8);
@@ -1450,7 +1450,7 @@ function renderPart(g, rect) {
         code = 8 + t;
       } else if (face !== "top" && z > l.eave + 0.2 && l.state === "done" && l.style !== "castle" && l.roof !== "flat" && !isDome(l)) {
         // where a taller house stands beside a lower one under the same run of roof: its blind gable end
-        col = shade(!solid(g, x, y, z + 1.5) ? CANT : gableEnd(l, x, y, z), LIGHT[face]); // (with a 1 px coping of stone along its top)
+        col = shade(!solid(g, x, y, z + 1.5) ? CANT_D : gableEnd(l, x, y, z), LIGHT[face]); // (with a 1 px coping of stone along its top)
         code = face === "S" ? 1 : 2;
       } else if (face !== "top" && (z <= l.eave + 0.2 || l.style === "castle")) {
         const wc = wall(l, k, face, x, y, z);

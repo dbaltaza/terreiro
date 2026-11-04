@@ -111,6 +111,8 @@ const done = (job, lot) => `(async()=>{const L=await import('/src/life.js');L.fi
 // name, x, y, zoom, hour, what to do once the city of 1862 is up
 const LATER = [
   ["later-city", 76, 30, 1, 12, null],
+  // (half the fronts tiled, to see the azulejos close: a street of the Baixa at zoom 3)
+  ["tiles", 76, 50, 3, 12, null, { ...LOOKS, tiles: 0.5 }],
   ["later-garden", 76, 22, 1, 12, done("fateGarden", { x0: 61, y0: 6, x1: 71, y1: 15 })],
   ["later-market", 86.5, 11, 2, 12, done("market", { x0: 82.5, y0: 6.8, x1: 90.5, y1: 15 })],
   ["later-palace", 58, 25, 2, 12, done("fatePalace", { x0: 55, y0: 20, x1: 55, y1: 20 })],
@@ -268,10 +270,10 @@ try {
   }
 
   // each later look from a fresh city of 1862, so that none shows what another set going
-  for (const [name, x, y, z, h, act] of LATER) {
+  for (const [name, x, y, z, h, act, looks] of LATER) {
     if (!want(name)) continue;
     await open();
-    await ev(force(LOOKS));
+    await ev(force(looks || LOOKS));
     await open(false);
     await ev("clock.paused=true;1");
     if (act) {

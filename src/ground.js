@@ -202,8 +202,8 @@ const tri = (a, n) => a[Math.min(a.length - 1, Math.floor(n * a.length))];
 // base as the ground's own dark and light. Broad smooth patches read as camouflage from a distance.
 function patches(x, y, k, base, dark, light) {
   const n = hash(Math.floor(x * 16), Math.floor(y * 16), k);
-  if (n < 0.05) return mix(base, dark, 0.5);
-  return light && n > 0.965 ? mix(base, light, 0.5) : base;
+  if (n < 0.07) return mix(base, dark, 0.6);
+  return light && n > 0.95 ? mix(base, light, 0.55) : base;
 }
 
 // How the two great squares are paved, which changes with the years (life.js sets the Praça's from
@@ -297,7 +297,7 @@ function praca(x, y) {
   // the Terreiro: trodden earth in broad soft patches, a pebble here and there, and the paths worn into it
   // by carts and feet, from the Rua Augusta down to the quay and across from the Alfândega to the Paço,
   // with the ruts of the cart wheels along them
-  let c = patches(x, y, 24, C.sand[0], C.sand[1], C.sand[2]);
+  let c = mix(patches(x, y, 24, C.sand[0], C.sand[1], C.sand[2]), hex("#d4ae78"), 0.22); // (a little of the warm earth in it: in shade it goes grey else)
   if (hash(Math.floor(x * 12), Math.floor(y * 12), 25) > 0.997) return shade(c, 0.82);
   const wob = (noise(x * 0.25, y * 0.25, 23) - 0.5) * 1.6;
   const ns = x - sx + wob,
@@ -396,8 +396,8 @@ function top(m, x, y) {
     case M.LOT: {
       // a yard or a courtyard: earth, and grass coming up in tufts, thicker where the noise says it is damper
       const n = hash(Math.floor(x * 16), Math.floor(y * 16), 6);
-      const damp = 0.05 + 0.55 * Math.max(0, noise(x * 0.3, y * 0.3, 7) - 0.35);
-      return n < damp ? mix(C.earth[1], C.grass[n < damp * 0.45 ? 1 : 0], 0.8) : C.earth[1];
+      const damp = 0.1 + 1.1 * Math.max(0, noise(x * 0.3, y * 0.3, 7) - 0.22);
+      return n < damp ? mix(C.earth[1], C.grass[n < damp * 0.5 ? 1 : n < damp * 0.8 ? 0 : 2], 0.85) : C.earth[1];
     }
     case M.SLIP:
     case M.PIER: {
@@ -423,7 +423,9 @@ function top(m, x, y) {
       // (a third of the specks it had, and the weeds in two greens)
       if (h > 0.988) return shade(hex("#c9bea4"), 0.92 + (h - 0.988) * 3);
       if (h < 0.009) return mix(c, C.grass[h < 0.0045 ? 0 : 2], 0.7);
-      return c;
+      // and grass coming up in soft drifts, where it is damper
+      const g = 0.03 + 0.7 * Math.max(0, noise(x * 0.22, y * 0.22, 12) - 0.45);
+      return hash(Math.floor(x * 16), Math.floor(y * 16), 30) < g ? mix(c, C.grass[hash(Math.floor(x * 8), Math.floor(y * 8), 31) < 0.5 ? 0 : 2], 0.8) : c;
     }
   }
   return C.sand[0];
