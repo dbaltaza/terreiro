@@ -704,7 +704,7 @@ d["reply.newsKnown"] = [
 ];
 d["reply.newsAgainst"] = [
   ...f({}, "that's not what I was told.", "I heard the very opposite.", "somebody's told you wrong.", "I had it otherwise, and from a good source.", "that was so, perhaps, but not now.", "that's not how I heard it.", "you're mistaken there.", "you've been listening to the wrong people."),
-  ...f(devout, "God forgive you, that's not so.", "by the holy Cross, you've got it backwards."),
+  ...f(devout, "may it be so, but I doubt it.", "I'll pray it's true, and keep my doubts.", "only the Lord can say."),
   ...f(talky, "funny, because the barber told me just the opposite.", "that's what the sacristan said, and he was wrong too."),
   ...f(moan, "nobody tells the likes of us the truth.", "that's what they want you to think."),
   ...f(blunt, "wrong.", "says who?", "who told you that?"),

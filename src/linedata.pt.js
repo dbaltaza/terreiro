@@ -701,7 +701,7 @@ d["reply.newsKnown"] = [
 ];
 d["reply.newsAgainst"] = [
   ...f({}, "não foi isso que me disseram.", "a mim disseram-me o contrário.", "contaram-te mal.", "eu soube doutra maneira, e de boa fonte.", "isso era, mas já não é.", "não foi isso que eu ouvi.", "não é o que eu tenho visto.", "andas a ouvir quem não deves."),
-  ...f(devout, "Deus te perdoe, não é assim.", "pela Santa Cruz, percebeste tudo ao contrário."),
+  ...f(devout, "oxalá seja assim, mas duvido.", "rezo para que seja verdade, e fico com as minhas dúvidas.", "só Deus pode dizer."),
   ...f(talky, "tem graça, porque o barbeiro disse-me exatamente o contrário.", "isso disse o sacristão, e também estava enganado."),
   ...f(moan, "isso são histórias da carochinha.", "de fora, tudo é fácil."),
   ...f(blunt, "errado.", "quem diz?", "quem te disse isso?"),
