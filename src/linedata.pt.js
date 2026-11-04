@@ -663,7 +663,7 @@ const give = (intents, part, byVoice, mood) => {
 const FEELING = ["hunger", "fear", "tired"];
 const OPINION = ["anger", "work", "weather", "edict", "governor", "workView", "proud", "dear"];
 const HEARSAY = ["fear", "anger", "edict", "governor", "workView"];
-const GRIEVANCE = ["hunger", "fear", "anger", "tired", "dear"];
+const GRIEVANCE = ["hunger", "anger", "tired", "dear"]; // (a fright is no grievance: "é sempre o mesmo" does not follow a brother dead)
 const VIEWS = ["edict", "governor", "workView"];
 give(FEELING, "open", { devout: ["por Nossa Senhora,", "valha-me Deus,"], talkative: ["sabes,", "ouve o que te digo,"], complaining: ["ai,", "ainda por cima,"], blunt: ["olha,", "francamente,", "pois,"] });
 give(OPINION, "open", { devout: ["por Nossa Senhora,", "Deus é testemunha,"], talkative: ["sabes,", "ouve o que te digo,", "como eu digo sempre,"], complaining: ["ai,", "a meu ver,", "cá para mim,"], blunt: ["olha,", "francamente,", "ora,", "pois,"] });
@@ -672,6 +672,7 @@ give(["anger"], "open", { devout: ["Deus me perdoe,"], complaining: ["ainda por 
 give(["agree", "disagree"], "open", { devout: ["por Nossa Senhora,"], complaining: ["ai,"], blunt: ["ora,"] });
 give(["doubt"], "open", { devout: ["sabe Deus,"], complaining: ["ai,"], blunt: ["ora,"] });
 give(GRIEVANCE, "close", { devout: ["Valha-me Deus.", "Deus nos acuda.", "Deus nos valha."], talkative: ["Tu sabes como é.", "Já o disse a todos."], complaining: ["E ninguém quer saber.", "É sempre o mesmo.", "E quem me ouve?"], blunt: ["E mais nada.", "Digam o que disserem."] });
+give(["fear"], "close", { devout: ["Valha-me Deus.", "Deus nos acuda.", "Deus nos valha."] });
 give(["weather"], "close", { devout: ["Seja o que Deus quiser.", "Está nas mãos de Deus."], talkative: ["Pergunta aos barqueiros.", "É o que dizem."], complaining: ["Enfim.", "A mim ninguém pergunta."], blunt: ["Está dito.", "E mais nada."] });
 give(["work"], "close", { devout: ["Seja o que Deus quiser.", "Deus vê tudo."], talkative: ["Tu sabes como é.", "Pergunta por aí."], complaining: ["E ninguém agradece.", "Mas pronto."], blunt: ["E mais nada.", "Está dito."] });
 give(["proud"], "close", { devout: ["Graças a Deus.", "Louvado seja Deus."], talkative: ["Pergunta por aí.", "Vai lá ver."], complaining: ["Enquanto dura.", "E ninguém agradece."], blunt: ["Lá isso é.", "Está dito."] });
@@ -699,7 +700,7 @@ d["reply.newsKnown"] = [
   ...f(blunt, "pois.", "sim.", "certo."),
 ];
 d["reply.newsAgainst"] = [
-  ...f({}, "não foi isso que me disseram.", "a mim disseram-me o contrário.", "contaram-te mal.", "eu soube doutra maneira, e de boa fonte.", "isso era, mas já não é.", "não foi isso que eu ouvi.", "não é assim que me lembro.", "andas a ouvir quem não deves."),
+  ...f({}, "não foi isso que me disseram.", "a mim disseram-me o contrário.", "contaram-te mal.", "eu soube doutra maneira, e de boa fonte.", "isso era, mas já não é.", "não foi isso que eu ouvi.", "não é o que eu tenho visto.", "andas a ouvir quem não deves."),
   ...f(devout, "Deus te perdoe, não é assim.", "pela Santa Cruz, percebeste tudo ao contrário."),
   ...f(talky, "tem graça, porque o barbeiro disse-me exatamente o contrário.", "isso disse o sacristão, e também estava enganado."),
   ...f(moan, "isso são histórias da carochinha.", "de fora, tudo é fácil."),

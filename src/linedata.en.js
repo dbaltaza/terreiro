@@ -666,7 +666,7 @@ const give = (intents, part, byVoice, mood) => {
 const FEELING = ["hunger", "fear", "tired"];
 const OPINION = ["anger", "work", "weather", "edict", "governor", "workView", "proud", "dear"];
 const HEARSAY = ["fear", "anger", "edict", "governor", "workView"];
-const GRIEVANCE = ["hunger", "fear", "anger", "tired", "dear"];
+const GRIEVANCE = ["hunger", "anger", "tired", "dear"]; // (a fright is no grievance: "always the same" does not follow a brother dead)
 const VIEWS = ["edict", "governor", "workView"];
 give(FEELING, "open", { devout: ["by Our Lady,", "Lord help me,"], talkative: ["you know,", "I'll say this,"], complaining: ["ah,", "what's more,", "on top of it all,"], blunt: ["look,", "in truth,", "well,"] });
 give(OPINION, "open", { devout: ["by Our Lady,", "as God sees me,"], talkative: ["you know,", "I'll say this,", "as I always say,"], complaining: ["ah,", "if you ask me,", "for my part,"], blunt: ["look,", "in truth,", "well,", "mind you,"] });
@@ -675,6 +675,7 @@ give(["anger"], "open", { devout: ["God forgive me,"], complaining: ["on top of 
 give(["agree", "disagree"], "open", { devout: ["by Our Lady,"], complaining: ["ah,"], blunt: ["well,"] });
 give(["doubt"], "open", { devout: ["Lord knows,"], complaining: ["ah,"], blunt: ["well,"] });
 give(GRIEVANCE, "close", { devout: ["God help us.", "Lord have mercy.", "Our Lady keep us."], talkative: ["You know how it is.", "I've told them all."], complaining: ["And nobody cares.", "Always the same.", "Who listens?"], blunt: ["That's all.", "Say what you like."] });
+give(["fear"], "close", { devout: ["God help us.", "Lord have mercy.", "Our Lady keep us."] });
 give(["weather"], "close", { devout: ["As God wills.", "It's in God's hands."], talkative: ["Ask the boatmen.", "As they say."], complaining: ["Not that it matters.", "Who asks me?"], blunt: ["There it is.", "That's all."] });
 give(["work"], "close", { devout: ["As God wills.", "God sees it all."], talkative: ["You know how it is.", "Ask anyone."], complaining: ["Not that anyone thanks you.", "Not that it matters."], blunt: ["That's all.", "There it is."] });
 give(["proud"], "close", { devout: ["Thanks be to God.", "Praised be God."], talkative: ["Ask anyone.", "Go and see."], complaining: ["While it lasts.", "Not that anyone thanks you."], blunt: ["There it is.", "I'll say that."] });
@@ -702,7 +703,7 @@ d["reply.newsKnown"] = [
   ...f(blunt, "aye.", "right.", "true."),
 ];
 d["reply.newsAgainst"] = [
-  ...f({}, "that's not what I was told.", "I heard the very opposite.", "somebody's told you wrong.", "I had it otherwise, and from a good source.", "that was so, perhaps, but not now.", "that's not how I heard it.", "not as I remember it.", "you've been listening to the wrong people."),
+  ...f({}, "that's not what I was told.", "I heard the very opposite.", "somebody's told you wrong.", "I had it otherwise, and from a good source.", "that was so, perhaps, but not now.", "that's not how I heard it.", "you're mistaken there.", "you've been listening to the wrong people."),
   ...f(devout, "God forgive you, that's not so.", "by the holy Cross, you've got it backwards."),
   ...f(talky, "funny, because the barber told me just the opposite.", "that's what the sacristan said, and he was wrong too."),
   ...f(moan, "nobody tells the likes of us the truth.", "that's what they want you to think."),
