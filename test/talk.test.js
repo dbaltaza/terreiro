@@ -349,6 +349,12 @@ test("nobody says what was just said to them, with an opening or without; and a 
     const { turns } = converse(p, q, ctx(i, { aloud: r }));
     turns.forEach((t, k) => {
       for (const o of turns.slice(0, k)) assert.ok(!t.text.toLowerCase().includes(o.text.toLowerCase()), `${o.text} / ${t.text}`);
+      // (and not with an opening on one and a close on the other)
+      for (const o of turns.slice(0, k)) {
+        const words = (s) => new Set(s.toLowerCase().match(/\p{L}+/gu) || []);
+        const [a, b] = [words(o.text), words(t.text)];
+        if (Math.min(a.size, b.size) >= 4) assert.ok([...a].filter((w) => b.has(w)).length / Math.min(a.size, b.size) < 0.75, `${o.text} / ${t.text}`);
+      }
       if (turns[k + 1]?.subject === "part") assert.ok(!t.text.endsWith("?"), `${t.text} / ${turns[k + 1].text}`);
     });
   }

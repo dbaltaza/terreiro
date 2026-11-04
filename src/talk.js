@@ -283,10 +283,15 @@ function invite(turns, p, q, c) {
 
 const NOT_AN_ANSWER = new Set(["agree", "disagree", "doubt", "console", "mock", "forgive", "part", "cutShort"]);
 // One line said again inside another, with an opening or a close to it, is still the same thing said twice.
+const ALL_BUT = 0.75; // (of the shorter one's words, once it has a few)
 const sameWords = (a, b) => {
   const x = a.toLowerCase(),
     y = b.toLowerCase();
-  return x.includes(y) || y.includes(x);
+  if (x.includes(y) || y.includes(x)) return true;
+  const inX = new Set(x.match(/\p{L}+/gu) || []),
+    inY = new Set(y.match(/\p{L}+/gu) || []);
+  const fewer = Math.min(inX.size, inY.size);
+  return fewer >= 4 && [...inX].filter((w) => inY.has(w)).length / fewer >= ALL_BUT;
 };
 // A greeting of this sort is not said if there is then nothing to tell.
 const PROMISES = /very person|so much to tell|looking for you all|at last, |quem eu queria|tanto para te contar|à tua procura|alguém com quem falar/i;
