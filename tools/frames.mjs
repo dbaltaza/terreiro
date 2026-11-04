@@ -1,0 +1,268 @@
+// Photographs the city at fixed framings, so a change to how it looks can be judged against the same pictures.
+//   node tools/frames.mjs --out DIR [--only name,name] [--root DIR]
+// Each picture is 1920x993 at device scale 1, seed 7, the clock stopped at the hour of the framing, and taken once the
+// light has settled. Writes DIR/<name>.png, and DIR/cost.json: the frames per second at zoom 0.5 and 1 with the
+// processor slowed to a sixth, and how long the city took to load. --root serves another copy of the game (as one taken
+// from an older commit). --only takes names, and "cost" for the cost alone. The page is served without /api, so no key
+// is spent. Ports 4320 (the game) and 9420 (Chrome). Set FRAMES_TMP to say where the throwaway Chrome profile goes.
+import { createServer } from "node:http";
+import { readFile, writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+
+const arg = (name, fallback) => { const i = process.argv.indexOf("--" + name); return i > 0 ? process.argv[i + 1] : fallback; };
+const out = arg("out", null);
+if (!out) (console.error("usage: node tools/frames.mjs --out DIR [--only name,name] [--root DIR]"), process.exit(2));
+const outDir = resolve(out);
+const root = resolve(arg("root", resolve(dirname(fileURLToPath(import.meta.url)), "..")));
+const only = arg("only", null)?.split(",");
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const PORT = 4320, DEBUG_PORT = 9420;
+const W = 1920, H = 993;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// name, x, y, zoom, hour: the places looked at, and when
+const FRAMES = [
+  ["city-noon", 76, 28, 0.5, 12.5],
+  ["city-late", 76, 28, 0.5, 16.5],
+  ["city-sunset", 76, 28, 0.5, 19.1],
+  ["city-night", 76, 28, 0.5, 22],
+  ["city-far", 76, 28, 0.25, 12.5],
+  ["terreiro-late", 76, 40, 1, 17],
+  ["terreiro-sunset", 76, 30, 2, 19],
+  ["river-golden", 70, -14, 2, 18.5],
+  ["river-noon", 70, -14, 3, 12],
+  ["river-night", 70, -10, 2, 22],
+  ["quay", 104, -3, 3, 12],
+  ["baixa", 70, 55, 3, 12],
+  ["baixa-night", 70, 55, 2, 22],
+  ["tower", 58, 10, 3, 12],
+  ["church", 82, 62, 2, 12],
+  ["works", 112, 58, 3, 12],
+  ["yards", 24, 38, 3, 12],
+  ["edge-north", 76, 92, 1, 12],
+  ["edge-east", 150, 30, 1, 12],
+];
+
+// A person in the Baixa, walled in: set down in a street with a tall house just in front of them (nearer the viewer),
+// selected and followed at zoom 4. Placed by hand, since where anyone walks to depends on how long the page took to load.
+const FOLLOW = `(async()=>{
+  const W=await import('/src/world.js'),G=await import('/src/grid.js'),A=await import('/src/agents.js');
+  const tall=(x,y)=>W.buildings.some(b=>!b.gone&&b.state==='done'&&W.buildingLots(b).some(l=>l.eave>=52&&x>=l.x0&&x<l.x1&&y>=l.y0&&y<l.y1));
+  let best=null,bd=1e9;
+  for(let n=0;n<G.walk.length;n++){
+    if(!G.walk[n])continue;
+    const [x,y]=G.cellXY(n);
+    if(W.areaAt(x,y)?.id!=='baixa'||W.matAt(x,y)!==W.M.STREET)continue;
+    // the house is across the corner and beside, so it stands between the eye and the feet
+    if(!tall(x+1.5,y+1.5)||!tall(x+0.5,y+1.5)||!tall(x+1.5,y+0.5))continue;
+    const d=Math.hypot(x-70,y-57);
+    if(d<bd)bd=d,best=[x,y,n];
+  }
+  if(!best)return 'none';
+  const p=people.filter(q=>!q.inside).sort((a,b)=>a.id-b.id)[0];
+  G.taken.delete(p.cell);
+  p.x=best[0];p.y=best[1];p.cell=G.cellAt(p.x,p.y);G.taken.add(p.cell);p.moving=false;p.path=null;
+  view(p.x,p.y,4);
+  follow(p.id);
+  return JSON.stringify({id:p.id,x:p.x,y:p.y});
+})()`;
+
+// The save is rewritten as a city of a later year, as the audit did: works done, fronts tiled and worn, the square
+// paved; the page is then loaded again from it. This shows how those fronts and works are drawn, not how a city
+// gets there: nothing of how it was lived (its people are the first ones, only made older, and the 1765 ruins that
+// no lot of the save names are left as they were).
+const force = ({ year, tiles, raised, worn, works, paved }) => `(async()=>{
+  fast(16); // (the page is not to write its save as it is left, over this one)
+  const S=await import('/src/save.js'),L=await import('/src/life.js'),W=await import('/src/world.js'),E=await import('/src/economy.js'),I=await import('/src/iso.js');
+  S.writeSave({clock,city,people,era:L.era});
+  const d=JSON.parse(localStorage.getItem('terreiro.save.v6'));
+  const now=360*(12*(${year}-1765)-4)+90; d.clock.t=now;
+  d.sites=[];d.works=[];
+  d.states=W.buildings.filter(b=>b.state!=='done'&&!b.gone).map(b=>[b.id,'done',b.opened?1:0]);
+  d.looks=[];d.aged=[];
+  for(const b of W.buildings){
+    const l=W.buildingLots(b)[0]; if(!l) continue;
+    if(['pombal','eclectic'].includes(l.style)){
+      const look={};
+      if(I.hash(b.id,0,42)<${tiles}) look.tiles=E.TILE_KINDS[Math.floor(I.hash(b.id,0,44)*E.TILE_KINDS.length)];
+      if(I.hash(b.id,0,41)<${raised}) (look.eave=l.eave+12),(look.raised=true);
+      if(Object.keys(look).length) d.looks.push([b.id,look]);
+    }
+    if(['pombal','praca','old'].includes(l.style)&&!b.landmark){
+      const w=I.hash(b.id,7,7)<${worn};
+      d.aged.push([b.id,w?now-360*12*30:now-360*12*6,w?1:0]);
+    }
+  }
+  d.city.worksDone=${JSON.stringify(works)};
+  d.city.paved=${paved};d.city.squareFate='pombal';d.city.seawall=undefined;
+  for(const p of d.people){p.born=(p.born||0)+97;p.dies=(p.dies||0)+97;p.era=1860}
+  localStorage.setItem('terreiro.save.v6',JSON.stringify(d));
+  return 1;
+})()`;
+const WORKS = ["statue:terreiro:76,20", "arch:terreiro:76.5,35.5", "seawall:terreiro:86,1.8", "pave:terreiro:68,14", "lamps:terreiro:76,30", "lamps:baixa:76.5,62.2"];
+const LOOKS = { year: 1862, tiles: 0.054, raised: 0, worn: 0.55, works: WORKS, paved: 1840 };
+const done = (job, lot) => `(async()=>{const L=await import('/src/life.js');L.finishWork({job:'${job}',lot:${JSON.stringify(lot)}},true);return 1})()`;
+// name, x, y, zoom, hour, what to do once the city of 1862 is up
+const LATER = [
+  ["later-city", 76, 30, 1, 12, null],
+  ["later-garden", 64, 8, 3, 12, done("fateGarden", { x0: 61, y0: 6, x1: 61, y1: 6 })],
+  ["later-market", 94, 11, 2, 12, done("market", { x0: 82.5, y0: 6.8, x1: 90.5, y1: 15 })],
+  ["later-palace", 58, 25, 2, 12, done("fatePalace", { x0: 55, y0: 20, x1: 55, y1: 20 })],
+];
+
+const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8" };
+const server = createServer(async (q, s) => {
+  const p = decodeURIComponent(q.url.split("?")[0]);
+  if (p.startsWith("/api/")) return void s.writeHead(404).end();
+  const file = resolve(root, "." + (p === "/" ? "/index.html" : p));
+  if (file !== root && !file.startsWith(root + sep)) return void s.writeHead(403).end();
+  try { s.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" }).end(await readFile(file)); }
+  catch { s.writeHead(404).end(); }
+});
+
+let chrome = null, profile = null, ws = null;
+const cleanup = async () => {
+  try { ws?.close(); } catch {}
+  // (Chrome is waited for, or it writes into the profile as it is being removed)
+  if (chrome && chrome.exitCode === null) {
+    const gone = new Promise((r) => chrome.once("exit", r));
+    chrome.kill();
+    await Promise.race([gone, sleep(5000)]);
+    if (chrome.exitCode === null) chrome.kill("SIGKILL");
+  }
+  try { server.close(); } catch {}
+  if (profile) await rm(profile, { recursive: true, force: true }).catch(() => {});
+};
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => cleanup().finally(() => process.exit(130)));
+
+let id = 0;
+const waiting = new Map();
+const errors = [];
+const cdp = (method, params = {}) => new Promise((res, rej) => {
+  const i = ++id;
+  waiting.set(i, (m) => (m.error ? rej(new Error(method + ": " + m.error.message)) : res(m.result)));
+  ws.send(JSON.stringify({ id: i, method, params }));
+});
+const ev = async (expression) => {
+  const r = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error("page: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
+  return r.result.value;
+};
+// (a city is begun afresh each time, unless it is to be read from the save: the page writes its save as it is left)
+const open = async (fresh = true) => {
+  const t0 = Date.now();
+  await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?intro=0&seed=7${fresh ? "&reset=1" : ""}` });
+  await sleep(1000);
+  for (let i = 0; ; i++) {
+    if (i > 480) throw new Error("the city did not load in two minutes");
+    if (await ev("window.ready===true").catch(() => false)) break;
+    await sleep(250);
+  }
+  // only the canvas is photographed
+  await ev(`document.head.insertAdjacentHTML('beforeend','<style>body>*:not(canvas){visibility:hidden!important}</style>')`);
+  return Date.now() - t0;
+};
+const setHour = (h) => ev(`clock.t=Math.floor(clock.t/360)*360+(((${h}-6.5+24)%24)/24)*360;1`);
+// Waits for the shadow of every slot to be worked out for the hour, and then a little longer for the picture to be drawn.
+// (With no sun, at night, nothing is asked of the workers and the slots stay as they were: that is given up on after
+// three seconds without change.)
+const settle = async () => {
+  let was = -1, same = 0;
+  for (let i = 0; i < 240; i++) {
+    const l = await ev("window.light()");
+    if (l.stale === 0 && l.none === 0) break;
+    same = l.stale === was ? same + 1 : 0;
+    was = l.stale;
+    if (same >= 12) break;
+    if (i === 239) console.warn("  light not settled:", JSON.stringify(l));
+    await sleep(250);
+  }
+  await sleep(600);
+};
+const shoot = async (name) => {
+  const r = await cdp("Page.captureScreenshot", { format: "png" });
+  await writeFile(join(outDir, name + ".png"), Buffer.from(r.data, "base64"));
+  console.log("shot", name);
+};
+const frame = async (name, x, y, z, h) => {
+  await ev(`clock.paused=true;view(${x},${y},${z});1`);
+  await setHour(h);
+  await settle();
+  await shoot(name);
+};
+const fps = (secs) => ev(`new Promise(r=>{let n=0,t0=performance.now();const f=(t)=>{n++;if(t-t0>=${secs * 1000})r(Math.round(n/((t-t0)/1000)*10)/10);else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
+const want = (n) => !only || only.includes(n);
+
+try {
+  await mkdir(outDir, { recursive: true });
+  await new Promise((r, j) => (server.once("error", j), server.listen(PORT, "127.0.0.1", r)));
+  profile = await mkdtemp(join(process.env.FRAMES_TMP || tmpdir(), "frames-chrome-"));
+  chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${profile}`, `--window-size=${W},${H}`, "--no-first-run", "--disable-gpu-vsync", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "about:blank"], { stdio: "ignore" });
+  let tabs;
+  for (let i = 0; i < 100 && !tabs; i++) { try { tabs = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`)).json(); } catch { await sleep(200); } }
+  if (!tabs) throw new Error("Chrome did not start");
+  ws = new WebSocket(tabs.find((t) => t.type === "page").webSocketDebuggerUrl);
+  await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id && waiting.has(m.id)) (waiting.get(m.id)(m), waiting.delete(m.id));
+    if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  };
+  await cdp("Runtime.enable");
+  await cdp("Page.enable");
+  await cdp("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+
+  // the cost: the clock running at speed 1, the processor slowed to a sixth, five seconds each
+  if (!only || only.includes("cost")) {
+    const loadMs = await open();
+    await ev("clock.speed=1;clock.paused=false;1");
+    await setHour(12.5);
+    await cdp("Emulation.setCPUThrottlingRate", { rate: 6 });
+    const cost = { cpuSlowedTo: "1/6", seconds: 5, loadMs };
+    for (const [key, x, y, z] of [["fpsZoomHalf", 76, 28, 0.5], ["fpsZoomOne", 76, 40, 1]]) {
+      await ev(`view(${x},${y},${z});1`);
+      await sleep(1500);
+      cost[key] = await fps(5);
+    }
+    await cdp("Emulation.setCPUThrottlingRate", { rate: 1 });
+    await writeFile(join(outDir, "cost.json"), JSON.stringify(cost, null, 2) + "\n");
+    console.log("cost", JSON.stringify(cost));
+  }
+
+  if (FRAMES.some(([n]) => want(n)) || want("follow")) {
+    await open();
+    await ev("clock.paused=true;1");
+    for (const [name, x, y, z, h] of FRAMES) if (want(name)) await frame(name, x, y, z, h);
+    if (want("follow")) {
+      await ev("clock.paused=true;1");
+      await setHour(12);
+      console.log("follow", await ev(FOLLOW));
+      await settle();
+      await sleep(1500); // the camera eases to them
+      await shoot("follow");
+    }
+  }
+
+  // each later look from a fresh city of 1862, so that none shows what another set going
+  for (const [name, x, y, z, h, act] of LATER) {
+    if (!want(name)) continue;
+    await open();
+    await ev(force(LOOKS));
+    await open(false);
+    await ev("clock.paused=true;1");
+    if (act) await ev(act);
+    await sleep(1500);
+    await frame(name, x, y, z, h);
+  }
+  // (nothing is left in the save of a profile that is thrown away)
+  console.log("page errors:", errors.length, errors.slice(0, 5));
+  if (errors.length) process.exitCode = 1;
+} catch (e) {
+  console.error(e);
+  process.exitCode = 1;
+} finally {
+  await cleanup();
+}
