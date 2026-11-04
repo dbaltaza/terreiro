@@ -249,7 +249,14 @@ function draw(kind, k, look, view, mode, i) {
   const h0 = 2 + oy + b + hb;
   rect(ox + 3, h0 + 1, ox + 8, h0 + 6, skin);
   rect(ox + 4, h0, ox + 7, h0, skin);
-  rect(ox + 4, h0 + 7, ox + 7, h0 + 7, skin);
+  if (front) rect(ox + 4, h0 + 7, ox + 7, h0 + 7, skin);
+  else {
+    // from behind: a narrow neck between shoulders, a collar either side of it
+    rect(ox + 5, h0 + 7, ox + 6, h0 + 7, skin);
+    const c = look.coat.map((v) => Math.min(255, v * 1.18 + 14));
+    put(ox + 4, h0 + 7, c);
+    put(ox + 7, h0 + 7, c);
+  }
   if (front) {
     rect(ox + 3, h0, ox + 8, h0 + 1, hair);
     put(ox + 3, h0 + 2, hair);
@@ -257,7 +264,11 @@ function draw(kind, k, look, view, mode, i) {
     // eyes look a little to the right; the strip is mirrored for people walking left
     for (const ex of [ox + 5, ox + 8]) rect(ex, blink ? h0 + 5 : h0 + 4, ex, h0 + 5, hex("#2b2220"));
     put(ox + 3, h0 + 5, skin.map((v) => Math.min(255, v * 1.06 + 12)));
-  } else rect(ox + 3, h0, ox + 8, h0 + 6, hair);
+  } else {
+    rect(ox + 3, h0, ox + 8, h0 + 6, hair);
+    // light on the crown, so the back of the head has a shape
+    rect(ox + 4, h0 + 1, ox + 6, h0 + 1, hair.map((v) => Math.min(255, v * 1.35 + 22)));
+  }
   // a beard or a moustache on some of the men; grey hair on the old
   if (look.beard && front) {
     if (look.beard === "full") rect(ox + 3, h0 + 6, ox + 8, h0 + 7, hair), put(ox + 3, h0 + 5, hair), put(ox + 8, h0 + 5, hair);

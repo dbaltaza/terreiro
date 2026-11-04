@@ -1,5 +1,6 @@
 // Everything that moves or stands on the ground: props, the markets, the harbour, gulls, smoke and glints.
 // The people themselves live in agents.js.
+import { ghost } from "./seen.js";
 import { toScreen, rng, noise, hex, hash } from "./iso.js";
 import { W, M, matAt, complexes, buildings, buildingLots, setBuilding, WATER_Z, findBuilding, waterAt, paint } from "./world.js";
 import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rewalk } from "./grid.js";
@@ -1883,7 +1884,8 @@ export function drawWater(ctx, v, t) {
     ctx.fillRect(Math.round(sx) - 2, Math.round(sy), 4, 1);
   }
   // the person being followed gets a ring at the feet
-  if (selected && !selected.inside) {
+  // (hidden behind a house it would lie on the roof: the ghost in main.js shows them there instead)
+  if (selected && !selected.inside && ghost.a < 0.5) {
     const [sx, sy] = toScreen(selected.x, selected.y);
     ctx.fillStyle = "#f2d16b";
     const X = Math.round(sx),

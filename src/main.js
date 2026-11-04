@@ -16,6 +16,7 @@ import { T } from "./text.js";
 import { governorFor } from "./eras.js";
 import { loadSave, clearSave, writeSave, restoreSites } from "./save.js";
 import { composeOverview, overviewPlace } from "./overview.js";
+import { feetHidden, heightLookup, ghost } from "./seen.js";
 import { adoptSolid } from "./solids.js";
 import { MERCADO_HALL, COLUMNS } from "./places.js";
 
@@ -702,8 +703,64 @@ function frame(now) {
   night();
   if (!far && darkness() > 0) glowing(), lampLight(darkness());
   if (!far) windowLights(v), drawLights(ctx, v, darkness()), nightLights(v, darkness());
+  if (!far) drawGhost(real);
+  else ghost.a = 0;
   drawMarks(ctx, v, anim.t, cam.zf, cutByScene);
   showZoom();
+}
+
+// The person followed, when their feet are behind a house: a pale silhouette with a blue edge above the roofs
+// (drawn after the sprites and the night, before the balloons), fading in and out over .15 s. The ring on the ground
+// gives way to it (life.js), so it does not lie on a roof.
+let seenHeights = null,
+  seenV = -1;
+const ghosts = new WeakMap();
+function ghostPicture(d) {
+  let byFrame = ghosts.get(d.canvas);
+  if (!byFrame) ghosts.set(d.canvas, (byFrame = new Map()));
+  let g = byFrame.get(d.src);
+  if (!g) {
+    // the blue edge: the figure's shape four times, a pixel off to each side; then the pale fill over it
+    const c = new OffscreenCanvas(d.w + 2, d.h + 2),
+      x = c.getContext("2d"),
+      mark = (colour) => {
+        const t = new OffscreenCanvas(d.w, d.h),
+          y = t.getContext("2d");
+        y.drawImage(d.canvas, d.src, 0, d.w, d.h, 0, 0, d.w, d.h);
+        y.globalCompositeOperation = "source-in";
+        y.fillStyle = colour;
+        y.fillRect(0, 0, d.w, d.h);
+        return t;
+      };
+    const edge = mark("#2a4f9a");
+    for (const [ox, oy] of [[0, 1], [2, 1], [1, 0], [1, 2]]) x.drawImage(edge, ox, oy);
+    x.drawImage(mark("#f4f0e4"), 1, 1);
+    byFrame.set(d.src, (g = c));
+  }
+  return g;
+}
+function drawGhost(real) {
+  const d = selected && !selected.inside ? drawn.find((o) => o.person === selected) : null;
+  let want = 0;
+  if (d) {
+    if (seenV !== spritesV) {
+      seenV = spritesV;
+      seenHeights = heightLookup(W.x0, W.y0, SHADE_R, [...heightOf.values()].filter((h) => complexes[h.id].shown), NX * SHADE_R, NY * SHADE_R);
+    }
+    want = feetHidden(selected.x, selected.y, seenHeights) ? 1 : 0;
+  }
+  ghost.a = want ? Math.min(1, ghost.a + real / 0.15) : Math.max(0, ghost.a - real / 0.15);
+  if (!d || ghost.a <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = 0.85 * ghost.a;
+  ctx.imageSmoothingEnabled = false;
+  const g = ghostPicture(d);
+  if (d.flip) {
+    ctx.translate(d.sx + d.w + 1, d.sy - 1);
+    ctx.scale(-1, 1);
+    ctx.drawImage(g, 0, 0);
+  } else ctx.drawImage(g, d.sx - 1, d.sy - 1);
+  ctx.restore();
 }
 
 // The whole city from afar: the overview picture, the people and boats as dots.
@@ -1044,7 +1101,7 @@ function shadeSmall(d) {
   if (!strength) return;
   const shade = shadeAtScreen(d.shadow[0], d.shadow[1]) * strength;
   if (shade < 0.08) return;
-  ctx.globalAlpha = shade;
+  ctx.globalAlpha = shade * 0.8; // (about four fifths of the ground's: people stay legible in it)
   blit({ ...d, canvas: darkCopy(d.canvas) });
   ctx.globalAlpha = 1;
 }
