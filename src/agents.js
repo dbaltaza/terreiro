@@ -14,7 +14,7 @@ import * as E from "./economy.js";
 import { voiceFor, line } from "./lines.js";
 import { feel, stepPsyche, bend, makeHabits, keptHabits, shiftedHour, habitPlace, pauseRate, distraction, viewOf as view, swayView, aimOf, endAim, keptAim, standing, AIM_KINDS } from "./psyche.js";
 import { converse, applyTalk, talkTime, pace } from "./talk.js";
-import { T, LANG, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
+import { T, LANG, waysOf, workName, res as resName, stallName, districtName, nameFor, femOf, gist, hullStage } from "./text.js";
 import { STALLS, venue, front, behind, stallFor, depot, BOARD, PACO, GUARD_POST, PATROL, CHURCH, FOUNTAINS, STROLL, BERTHS, FISH_LANDING, CAFES, RADIO, stand, landing, STATUE, COLUMNS } from "./places.js";
 import { shops, nearestShop, marketDoor, marketShop, isOpen, shut, initShops } from "./shops.js";
 import { buildings, buildingLots } from "./world.js";
@@ -297,7 +297,8 @@ function sayText(p, text, alarm = false, after = 0, to = null) {
 }
 function say(p, key, vars = {}, alarm = false, after = 0) {
   if (p.inside) return;
-  sayText(p, T("say." + key, vars), alarm, after);
+  const ways = waysOf(key); // (there may be more than one way of saying it, and the way changes nothing)
+  sayText(p, T("say." + ways[Math.floor(aloud() * ways.length)], vars), alarm, after);
   const ends = ENDS_TALK.has(key);
   if (!ends && !STOPS_WORDS.has(key)) return;
   p.say.emergency = true;

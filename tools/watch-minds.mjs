@@ -61,12 +61,15 @@ const WATCH = `(async () => {
   const built0 = city.built, quake0 = city.quake?.n || 0, clock0 = clock.t;
   const spoken = new Map(), alarmed = new Map(), last = new Map(), steps = new Map(), stops = new Map(), stopsOn = new Map(), lines = [];
   const seenFrom = {}, hungry = [], moods = [], anchor = new Map(), daily = [];
+  let hungry70 = 0, blamed = 0;
   const t0 = performance.now();
   const going = () => performance.now() - t0 < ${LONGEST_MS} && (${DAYS} > 0 ? clock.t - clock0 < ${DAYS * DAY} : performance.now() - t0 < ${WATCH_MS});
   while (going()) {
     let n = 0, fed = 0, mood = 0;
     for (const p of people) {
       mood += p.mood || 0;
+      // (hungry enough to go and eat, and put off by a stall that wronged them: bend() halves that option)
+      if (p.hunger > 0.7 && p.hunger <= 0.85) { hungry70++; if (p.scars?.some((s) => s.stall && !s.good)) blamed++; }
       const s = p.say;
       if (s && s.text && seenFrom[p.id] !== s.from) {
         seenFrom[p.id] = s.from;
@@ -120,7 +123,7 @@ const WATCH = `(async () => {
     secs, frames, built0, built: city.built, quakes: (city.quake?.n || 0) - quake0, people: people.length,
     spoken: [...spoken], alarmed: [...alarmed], routes, stopsByRole, gameSec: Math.round(clock.t - clock0),
     belowSeven: hungry.length ? hungry.reduce((a, b) => a + b, 0) / hungry.length : 0,
-    belowSevenEnd: hungry.at(-1) ?? 0, moodMean: moods.length ? moods.reduce((a, b) => a + b, 0) / moods.length : 0, lines, last: [...last], daily, buildersEnd: people.filter((p) => p.role === "builder").length,
+    belowSevenEnd: hungry.at(-1) ?? 0, moodMean: moods.length ? moods.reduce((a, b) => a + b, 0) / moods.length : 0, lines, last: [...last], blamedShare: hungry70 ? blamed / hungry70 : 0, daily, buildersEnd: people.filter((p) => p.role === "builder").length,
   });
 })()`;
 
@@ -198,7 +201,7 @@ async function watchSeed(seed) {
       routesByRole: raw.routes,
       stopsByRole: raw.stopsByRole,
       built: raw.built - raw.built0, builtTotal: raw.built,
-      buildersAtEnd: raw.buildersEnd, daily: raw.daily,
+      buildersAtEnd: raw.buildersEnd, daily: raw.daily, hungryAndBlaming: +raw.blamedShare.toFixed(3),
       shareBelowSeven: +raw.belowSeven.toFixed(3), shareBelowSevenAtEnd: +raw.belowSevenEnd.toFixed(3), moodMean: +raw.moodMean.toFixed(3),
       framesPerSecond: +(raw.frames / raw.secs).toFixed(1),
       stepPeopleMsPerRealSecond: +(stepMs / raw.secs).toFixed(1),
