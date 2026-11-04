@@ -90,7 +90,7 @@ export function initLedger(c, ppl, h) {
         </div>
       </div>
     </header>
-    <aside id="ledger" ${innerWidth < 760 ? "hidden" : ""}>
+    <aside id="ledger" hidden>
       <h1>${T("ui.ledger")}</h1>
       <nav id="tabs">${TABS.map((t) => `<button data-tab="${t}">${T("ui.tab." + t)}</button>`).join("")}</nav>
       <div id="pane"></div>
@@ -105,7 +105,7 @@ export function initLedger(c, ppl, h) {
     if (s === "0") clock.paused = !clock.paused;
     else (clock.speed = Number(s)), (clock.paused = false);
   });
-  $("#toggle").addEventListener("click", () => ($("#ledger").hidden = !$("#ledger").hidden));
+  $("#toggle").addEventListener("click", toggleLedger);
   $("#pick").addEventListener("click", () => hooks.pick?.());
   const menu = (open) => {
     $("#menu").hidden = !open;
@@ -173,7 +173,7 @@ export function initLedger(c, ppl, h) {
   });
   addEventListener("keydown", (e) => {
     if (e.target.closest?.("input,textarea")) return;
-    if (e.key === "l" || e.key === "L") $("#ledger").hidden = !$("#ledger").hidden;
+    if (e.key === "l" || e.key === "L") toggleLedger();
     if (e.key === " ") (clock.paused = !clock.paused), e.preventDefault();
     // who else believes what the person followed believes (the first belief their choice rests on)
     if (e.key === "b" || e.key === "B") rumour.key ? showBelievers(null) : showBelievers(shown, firstBelief(shown)), believersTile(), inspector(shown);
@@ -251,6 +251,14 @@ const agoText = (t) => {
 // (a placeholder filled in where it stands, so that the panel is not redrawn every second only because
 // "4s ago" has become "5s ago")
 const ago = (t) => `<span class="ago" data-t="${t}"></span>`;
+
+// The ledger starts closed, so that the first sight is the city; L or its button opens it, and what it
+// holds is drawn at once, not at the next tick.
+function toggleLedger() {
+  const el = $("#ledger");
+  el.hidden = !el.hidden;
+  if (!el.hidden) ledger();
+}
 
 export function updateLedger(selected) {
   const h = hour();

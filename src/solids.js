@@ -720,8 +720,9 @@ export function renderCafeTable(cx, cy, col = hex("#b0443a")) {
   });
 }
 
-// Trees, drawn once at the origin and placed anywhere. A stone pine: a tall bare trunk, leaning a little,
-// under a broad flat crown. A street tree: a short trunk under a round crown, green, or for the
+// Trees, drawn once at the origin and placed anywhere. A stone pine: a short bare trunk, leaning a little,
+// under a broad flat crown. An orange tree: a short trunk under a small round crown, with its oranges. A
+// cypress: a narrow dark spire. A street tree: a short trunk under a round crown, green, or for the
 // jacarandas violet when they flower in May and June.
 const BARK = hex("#6e4a33");
 const CROWNS = {
@@ -729,24 +730,33 @@ const CROWNS = {
   green: [hex("#4f6b33"), hex("#3f5a2c"), hex("#6f8a3e")],
   green2: [hex("#5b7a3a"), hex("#466330"), hex("#7c9a48")],
   violet: [hex("#8a6bb0"), hex("#6f5594"), hex("#a68ccb")],
+  orange: [hex("#4f7a3a"), hex("#3f6a30"), hex("#6a9548")],
+  cypress: [hex("#35523a"), hex("#274230"), hex("#4b6c46")],
+};
+const ORANGE = hex("#e08a2c");
+// (the crown's radius in tiles, the trunk's height and radius, the crown's centre and half-height in pixels)
+const SHAPES = {
+  pine: { R: 0.8, trunk: 14, tr: 0.07, cz: 21, vr: 5 }, // (a trunk of 16 px at most: it is a crown on a stub, not a lollipop)
+  orange: { R: 0.27, trunk: 6, tr: 0.05, cz: 12, vr: 6 }, // (a crown 12 px across)
+  cypress: { R: 0.2, trunk: 3, tr: 0.05, cz: 18, vr: 15 },
+  street: { R: 0.55, trunk: 10, tr: 0.06, cz: 19, vr: 9 },
 };
 export function renderTree(kind, variant = 0) {
-  const pine = kind === "pine";
-  const R = pine ? 0.8 : 0.55,
-    trunk = pine ? 20 : 10,
-    cz = pine ? 25 : 19,
-    vr = pine ? 5 : 9;
-  const lean = pine ? (variant - 1) * 0.12 : 0;
-  const leaves = CROWNS[kind === "pine" ? "pine" : kind];
+  const { R, trunk, tr, cz, vr } = SHAPES[kind] || SHAPES.street;
+  const lean = kind === "pine" ? (variant - 1) * 0.12 : 0;
+  const leaves = CROWNS[kind] || CROWNS.green;
   return renderSolid([-R - 0.1, -R - 0.1, R + 0.1, R + 0.1], cz + vr + 2, (x, y, z) => {
     const tx = lean * (z / cz);
-    if (z <= trunk + 2 && Math.hypot(x - tx, y) < (pine ? 0.07 : 0.06)) return [...shade(BARK, x - tx > 0 ? 0.8 : 1), 1];
+    if (z <= trunk + 2 && Math.hypot(x - tx, y) < tr) return [...shade(BARK, x - tx > 0 ? 0.8 : 1), 1];
     const k = (z - cz) / vr;
     if (Math.abs(k) > 1) return null;
     const a = Math.atan2(y, x - lean);
-    const edge = R * Math.sqrt(1 - k * k) * (0.82 + 0.18 * noise(a * 2 + variant * 3, z * 0.3, 70));
+    // a cypress narrows to its tip; the others are round
+    const body = kind === "cypress" ? Math.pow(Math.max(0, (1 - k) / 2), 0.7) : Math.sqrt(1 - k * k);
+    const edge = R * body * (0.82 + 0.18 * noise(a * 2 + variant * 3, z * 0.3, 70));
     if (Math.hypot(x - lean, y) > edge) return null;
     const n = hash(Math.floor((x + 2) * 9), Math.floor((y + 2) * 9) + Math.floor(z / 2.5) * 31, 71 + variant);
+    if (kind === "orange" && n > 0.93) return [...ORANGE, 2];
     const lit = k > 0.35 || x - lean < -0.15 ? 2 : n < 0.45 ? 0 : 1; // the top and the sunny side are lighter
     return [...leaves[lit === 2 ? (n < 0.6 ? 2 : 0) : lit], 2];
   });

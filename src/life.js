@@ -1451,7 +1451,7 @@ function layGarden([x0, y0, x1, y1], quietGround) {
 }
 let treeArt = null;
 function treeAt(x, y, v) {
-  treeArt ||= [renderTree("green", 0), renderTree("green2", 1), renderTree("green", 2)];
+  treeArt ||= [renderTree("orange", 0), renderTree("green2", 1), renderTree("cypress", 2)]; // (an avenue of oranges and cypresses among the rounder trees)
   const art = treeArt[v % 3];
   const [px, py] = toScreen(x, y);
   return { canvas: art.canvas, sx: Math.round(px + art.sx), sy: Math.round(py + art.sy), w: art.w, h: art.h, rect: [x - 0.25, y - 0.25, x + 0.25, y + 0.25], shadow: [Math.round(px), Math.round(py), Math.round(art.w * 0.45)] };
@@ -2045,21 +2045,24 @@ function drawBells(ctx, v, dt) {
   bellT -= dt;
   for (const b of belfries()) {
     if (!b.shown) continue;
-    const [sx, sy] = toScreen(b.x, b.y, buildingLots(b)[0].eave + 40).map(Math.round);
-    // the bell swinging in the belfry: tipped one way, the other, the clapper striking
-    const swing = Math.round(Math.sin(bellT * 7) * 1.6);
-    ctx.fillStyle = "#2a1e1f";
-    ctx.fillRect(sx - 4, sy - 6, 9, 1); // the headstock
-    ctx.fillRect(sx - 3 + swing, sy - 5, 7, 6);
-    ctx.fillStyle = "#c9a13c";
-    ctx.fillRect(sx - 2 + swing, sy - 5, 5, 1);
-    ctx.fillRect(sx - 2 + swing, sy - 4, 5, 4);
-    ctx.fillStyle = "#e8c46a";
-    ctx.fillRect(sx - 2 + swing, sy - 4, 1, 3);
-    ctx.fillStyle = "#8a6a2a";
-    ctx.fillRect(sx - 3 + swing * 2, sy, 7, 1);
-    ctx.fillStyle = "#2a1e1f";
-    ctx.fillRect(sx - swing, sy + 1, 1, 1); // the clapper
+    // (a bell in the open belfry of each tower, on the face the street sees. It once hung over the middle
+    // of the church, in the air above the nave, where it was a gold mark on the roof.)
+    for (const l of buildingLots(b)) {
+      if (l.style !== "church" || l.state !== "done" || l.eave < 70) continue;
+      const [sx, sy] = toScreen((l.x0 + l.x1) / 2, l.y0, l.eave - 17).map(Math.round);
+      // the bell swinging in the belfry: tipped one way, the other, the clapper striking
+      const swing = Math.round(Math.sin(bellT * 7) * 1.2);
+      ctx.fillStyle = "#2a1e1f";
+      ctx.fillRect(sx - 3, sy - 7, 6, 1); // the headstock
+      ctx.fillStyle = "#c9a13c";
+      ctx.fillRect(sx - 2 + swing, sy - 6, 4, 4);
+      ctx.fillStyle = "#e8c46a";
+      ctx.fillRect(sx - 2 + swing, sy - 5, 1, 3);
+      ctx.fillStyle = "#8a6a2a";
+      ctx.fillRect(sx - 3 + swing * 2, sy - 2, 6, 1);
+      ctx.fillStyle = "#2a1e1f";
+      ctx.fillRect(sx - swing, sy - 1, 1, 1); // the clapper
+    }
   }
 }
 

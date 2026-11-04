@@ -8,8 +8,8 @@ const SLAB = 40; // depth of the cut edge below the water
 const C = {
   gravel: [hex("#dcd2b6"), hex("#d3c8aa"), hex("#e3dac0")],
   sand: [hex("#cfb98f"), hex("#c6af84"), hex("#d7c39b")],
-  cobble: [hex("#9e9381"), hex("#8f8472"), hex("#aca18d")],
-  gap: hex("#6f665a"),
+  cobble: [hex("#9a8f7d"), hex("#928776"), hex("#a39884")], // (stones close in tone, and joints not far from them: at zoom 1 and less it is a street, not a woven mat)
+  gap: hex("#857a69"),
   quay: hex("#cdc4ad"),
   quayLine: hex("#a59c86"),
   earth: [hex("#8f7457"), hex("#836a4f"), hex("#9b8061")],
@@ -197,10 +197,13 @@ function shoreDist(x, y) {
 
 const tri = (a, n) => a[Math.min(a.length - 1, Math.floor(n * a.length))];
 
-// One rule for every ground: a flat base and up to two large patches, no speckle.
+// One rule for every ground: a flat base, and here and there a speck of a darker or paler tone, one or two
+// pixels big (a cell of a sixteenth of a tile is about that on the screen), each only half as far from the
+// base as the ground's own dark and light. Broad smooth patches read as camouflage from a distance.
 function patches(x, y, k, base, dark, light) {
-  const n = noise(x * 0.32, y * 0.32, k) * 0.75 + noise(x * 0.9, y * 0.9, k + 1) * 0.25;
-  return n < 0.3 ? dark : light && n > 0.72 ? light : base;
+  const n = hash(Math.floor(x * 16), Math.floor(y * 16), k);
+  if (n < 0.05) return mix(base, dark, 0.5);
+  return light && n > 0.965 ? mix(base, light, 0.5) : base;
 }
 
 // How the two great squares are paved, which changes with the years (life.js sets the Praça's from
@@ -370,7 +373,7 @@ function top(m, x, y) {
       if (within(ROSSIO_AREA, x, y)) return rossio(x, y) || C.sand[0];
       // the other squares: trodden earth, then from 1849 the white calçada
       if (paving.squares === "calcada") return stones(x, y, CALCADA.white);
-      return noise(x * 0.12, y * 0.12, 1) < 0.28 ? C.sand[1] : C.sand[0];
+      return patches(x, y, 1, C.sand[0], C.sand[1], C.sand[2]);
     case M.STREET: {
       // irregular cobbles: offset rows of stones about 1 m wide
       const row = Math.floor(y * 3),
@@ -390,8 +393,12 @@ function top(m, x, y) {
       return frac((y * 4) / 3) < 0.12 ? C.quayLine : C.quay;
     case M.YARD:
       return patches(x, y, 6, C.earth[0], C.earth[1], C.earth[2]);
-    case M.LOT:
-      return patches(x, y, 6, C.earth[1], C.grass[1]);
+    case M.LOT: {
+      // a yard or a courtyard: earth, and grass coming up in tufts, thicker where the noise says it is damper
+      const n = hash(Math.floor(x * 16), Math.floor(y * 16), 6);
+      const damp = 0.05 + 0.55 * Math.max(0, noise(x * 0.3, y * 0.3, 7) - 0.35);
+      return n < damp ? mix(C.earth[1], C.grass[n < damp * 0.45 ? 1 : 0], 0.8) : C.earth[1];
+    }
     case M.SLIP:
     case M.PIER: {
       const along = m === M.SLIP ? y : x;
@@ -412,9 +419,10 @@ function top(m, x, y) {
     case M.SITE: {
       // a plot cleared: bare earth, stones and bits of old wall left lying, weeds coming up
       const c = patches(x, y, 11, C.site[0], C.site[1], C.site[2]);
-      const h = hash(Math.floor(x * 6), Math.floor(y * 6), 29);
-      if (h > 0.965) return shade(hex("#c9bea4"), 0.92 + (h - 0.965) * 3);
-      if (h < 0.025) return mix(c, C.grass[0], 0.7);
+      const h = hash(Math.floor(x * 16), Math.floor(y * 16), 29);
+      // (a third of the specks it had, and the weeds in two greens)
+      if (h > 0.988) return shade(hex("#c9bea4"), 0.92 + (h - 0.988) * 3);
+      if (h < 0.009) return mix(c, C.grass[h < 0.0045 ? 0 : 2], 0.7);
       return c;
     }
   }
