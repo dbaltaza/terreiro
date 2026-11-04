@@ -1,8 +1,8 @@
-// The river's own light: what it mirrors and what it does with the sun. A boat lies upside down under herself, squashed
-// to half her height, her rows shaken by the ripples. The sun, when it is low, lays a path of gold along the river, and
+// The river's own light: what it mirrors and what it does with the sun. A boat lies upside down under herself, every
+// other row dropped so she is half as tall in it, her rows shaken by the ripples. The sun, when it is low, lays a path of gold along the river, and
 // at evening the whole of it takes the light. Drawn on the water under everything, before the tint of the hour.
 import { TW, TH } from "./iso.js";
-import { W, M, R, matAt, WATER_Z, version } from "./world.js";
+import { W, R, WATER_Z } from "./world.js";
 import { maskOfWater, offWater, canvasFor, cutToWater } from "./boatshadow.js";
 import { darkness } from "./time.js";
 
@@ -115,10 +115,11 @@ export const rowShift = (row, t, phase = 0) => Math.round(Math.sin((row & ~1) * 
 const ALPHA = 0.3; // how strongly the water mirrors her
 const FADE_TO = 0.55; // of that, what is left at the top of her masts: the further from her, the more broken the image
 const reflections = new WeakMap();
-// Her picture, turned over and laid on the water: a bitmap of the picture's width (a bitmap costs less to draw than a
-// canvas, and this one is drawn every frame), with `top`, the row of her picture where its first row lies. Each column turns about where that column meets the water: the lowest of her hull there,
-// or the line of her keel where only spars or sails stand over the water. So she sits in it from bow to stern, on a
-// slant as she lies. (Once for each picture and the way it is turned.)
+// Her picture, turned over and laid on the water, every other row of it dropped: a bitmap of the picture's width (a bitmap
+// costs less to draw than a canvas, and this one is drawn every frame), with `top`, the row of her picture where its first
+// row lies. Each column turns about where that column meets the water: the lowest of her hull there, or the line of her
+// keel where only spars or sails stand over the water. So she sits in it from bow to stern, on a slant as she lies. (Once
+// for each picture and the way it is turned.)
 export function reflectionOf(d) {
   let forPic = reflections.get(d.canvas);
   if (!forPic) reflections.set(d.canvas, (forPic = new Map()));
@@ -207,89 +208,4 @@ export function drawBoatReflection(ctx, d, t, view) {
     y = d.sy + c.top;
   if (x > view.x1 || x + c.width < view.x0 || y > view.y1 || y + c.height < view.y0) return;
   drawMirror(ctx, c, x, y, view.s < 1.5, t, (d.boat?.phase ?? 0) * 3, ALPHA * (1 - 0.4 * darkness()), t);
-}
-
-// ---- the two towers ----
-// A tower stands 4 tiles back from the quay's edge, and the eye sees the water at a slant: only the top of it, above about
-// 56 pixels, reaches the water at all. A point of it at height z lies mirrored 2z + 16 pixels straight below where it is
-// drawn: the true place, for squashed as the boats are the roof falls short of the water and makes a band along the
-// wall, which reads as a stain. It thins out away from the quay, so it has no hard far edge, and lies only on the water.
-// (One bitmap for each, made when the tower is drawn anew, and cut again when the quay changes. Not a tower in its cage:
-// timber and sky make no image worth the name.)
-const TOWER_ALPHA = 0.2,
-  TOWER_REACH = 56; // over how many pixels from the water's edge it has thinned out
-const towers = new Map();
-export function mirrorTower(id, parts, caged) {
-  towers.get(id)?.canvas?.close();
-  towers.delete(id);
-  if (caged) return;
-  const pics = parts.map((p) => {
-    const w = p.bmp.width,
-      h = p.bmp.height,
-      c = new OffscreenCanvas(w, h),
-      g = c.getContext("2d", { willReadFrequently: true });
-    g.drawImage(p.bmp, 0, 0);
-    return { sx: p.sx, sy: p.sy, w, h, px: g.getImageData(0, 0, w, h).data, zs: p.zs.slice() };
-  });
-  towers.set(id, { pics, canvas: null, matV: -1, x: 0, y: 0 });
-}
-const seesWater = (sx, sy) => {
-  const A = sx / TW,
-    B = (sy + WATER_Z) / TH;
-  return matAt((A + B) / 2, (A - B) / 2) === M.WATER;
-};
-function bakeTower(t) {
-  t.matV = version.mat;
-  const x0 = Math.min(...t.pics.map((p) => p.sx)),
-    x1 = Math.max(...t.pics.map((p) => p.sx + p.w)),
-    y0 = Math.min(...t.pics.map((p) => p.sy)),
-    y1 = Math.max(...t.pics.map((p) => p.sy + p.h));
-  // where the water begins in each column, below the tower
-  const starts = new Int32Array(x1 - x0).fill(-1);
-  for (let i = 0; i < starts.length; i++)
-    for (let y = y0; y < y1 + 200; y++)
-      if (seesWater(x0 + i + 0.5, y + 0.5)) {
-        starts[i] = y;
-        break;
-      }
-  const dots = [];
-  let top = Infinity,
-    bottom = -Infinity;
-  for (const p of t.pics)
-    for (let j = 0; j < p.h; j++)
-      for (let i = 0; i < p.w; i++) {
-        const n = j * p.w + i,
-          z = p.zs[n];
-        if (z < 0 || p.px[n * 4 + 3] < 128) continue;
-        const col = p.sx + i - x0,
-          start = starts[col];
-        if (start < 0) continue;
-        const under = p.sy + j + 2 * z + 16 - start; // how far into the water its true image lies
-        if (under < 0) continue;
-        const y = start + Math.round(under);
-        if (!seesWater(x0 + col + 0.5, y + 0.5)) continue;
-        dots.push(col, y, p.px[n * 4], p.px[n * 4 + 1], p.px[n * 4 + 2], 255 * Math.max(0, 1 - under / TOWER_REACH));
-        if (y < top) top = y;
-        if (y > bottom) bottom = y;
-      }
-  t.canvas?.close();
-  t.canvas = null;
-  if (top > bottom) return;
-  const c = new OffscreenCanvas(x1 - x0, bottom - top + 1),
-    g = c.getContext("2d"),
-    img = g.createImageData(c.width, c.height);
-  for (let k = 0; k < dots.length; k += 6) img.data.set(dots.slice(k + 2, k + 6), ((dots[k + 1] - top) * c.width + dots[k]) * 4);
-  g.putImageData(img, 0, 0);
-  Object.assign(t, { canvas: c.transferToImageBitmap(), x: x0, y: top });
-}
-export function drawTowerReflections(ctx, t, view, shown) {
-  for (const [id, o] of towers) {
-    if (!shown(id)) continue;
-    if (o.matV !== version.mat) bakeTower(o);
-    const c = o.canvas;
-    if (!c || o.x > view.x1 || o.x + c.width < view.x0 || o.y > view.y1 || o.y + c.height < view.y0) continue;
-    ctx.globalAlpha = TOWER_ALPHA * (1 - 0.4 * darkness());
-    if (view.s < 1.5) ctx.drawImage(c, o.x, o.y);
-    else layRows(ctx, c, o.x, o.y, t, 0);
-  }
 }
