@@ -1,0 +1,133 @@
+// The world past the edge of the map: a far city in haze, three landmarks in their right places, the river going on.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { backdropLayout, farShore, beyondRiver, aerial, farClearness, landDim, BACKDROP, FAR_WATER, HAZE } from "../src/backdrop.js";
+import { pixel, WATER_TONES, riverRunsOut, WATER_STEPS } from "../src/ground.js";
+import { W } from "../src/world.js";
+import { toScreen, hex } from "../src/iso.js";
+
+const layout = backdropLayout();
+const boxes = layout.tiers.flatMap((t) => t.boxes);
+const named = (n) => layout.landmarks.find((l) => l.name === n);
+
+test("the far city is in three tiers, each paler than the one before", () => {
+  assert.equal(layout.tiers.length, 3);
+  for (const t of layout.tiers) assert.ok(t.boxes.length > 40, `${t.boxes.length} boxes`);
+  const sat = (c) => Math.max(...c) - Math.min(...c);
+  const [a, b, c] = layout.tiers.map((t) => sat(hex(t.clay)));
+  assert.ok(a > b && b > c);
+});
+
+test("nothing of it falls inside the map", () => {
+  for (const b of boxes) assert.ok(b.x1 <= W.x0 || b.x0 >= W.x1 || b.y1 <= W.y0 || b.y0 >= W.y1, JSON.stringify(b));
+  for (const l of layout.landmarks) assert.ok(l.x < W.x0 || l.x > W.x1 || l.y > W.y1, l.name);
+});
+
+test("all of it stands on land: nothing in the river", () => {
+  for (const b of boxes) {
+    assert.ok(b.y0 > farShore(b.x0) && b.y0 > farShore(b.x1), JSON.stringify(b));
+    assert.ok(!beyondRiver((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
+  }
+});
+
+test("past the east edge it lies in front of the map, and no roof reaches back over the edge", () => {
+  for (const b of boxes) {
+    if (b.x0 < W.x1 || b.y0 >= W.y1) continue;
+    assert.ok(b.x0 >= W.x1 + (b.z + b.eave + b.cap) / 16, JSON.stringify(b));
+  }
+});
+
+test("the three landmarks are there, and rise above the houses round them", () => {
+  assert.deepEqual(layout.landmarks.map((l) => l.name).sort(), ["carmo", "castelo", "se"]);
+  for (const l of layout.landmarks) {
+    assert.ok(l.rise > l.z + 30, `${l.name} stands on its ground and above it`);
+    const near = boxes.filter((b) => Math.hypot((b.x0 + b.x1) / 2 - l.x, (b.y0 + b.y1) / 2 - l.y) < 30);
+    assert.ok(near.length > 0, `${l.name} has houses round it`);
+    for (const b of near) assert.ok(b.z + b.eave + b.cap < l.rise, `${l.name}: ${JSON.stringify(b)}`);
+  }
+  assert.ok(named("castelo").rise > named("carmo").rise && named("carmo").rise > named("se").rise, "the castle highest, on the higher hill");
+});
+
+test("each is where it is in Lisbon, seen from the Terreiro (76, 20)", () => {
+  const bearing = (l) => (Math.atan2(l.x - 76, l.y - 20) * 180) / Math.PI;
+  // (between the compass and the Baixa's own grid, which runs twenty degrees west of north: see the note in backdrop.js)
+  assert.ok(bearing(named("castelo")) > 20 && bearing(named("castelo")) < 45, `Castelo ${bearing(named("castelo"))}`);
+  assert.ok(bearing(named("se")) > 50 && bearing(named("se")) < 75, `Sé ${bearing(named("se"))}`);
+  assert.ok(bearing(named("carmo")) < -15 && bearing(named("carmo")) > -40, `Carmo ${bearing(named("carmo"))}`);
+  assert.ok(named("se").x > named("castelo").x && named("se").y < named("castelo").y, "the Sé below the castle and to the east of it");
+  // on the screen: the Carmo left of the castle, the Sé under it
+  const [cs, ct] = toScreen(named("castelo").x, named("castelo").y);
+  const [ms] = toScreen(named("carmo").x, named("carmo").y);
+  const [, st] = toScreen(named("se").x, named("se").y);
+  assert.ok(ms < cs && st > ct);
+});
+
+test("the layout is the same each time, for it is seeded", () => {
+  assert.deepEqual(backdropLayout(), layout);
+});
+
+test("the bitmap is small and holds it all", () => {
+  assert.ok(BACKDROP.w * BACKDROP.h * 4 <= 32 * 1024 * 1024, `${BACKDROP.w} x ${BACKDROP.h}`);
+  const x1 = BACKDROP.x0 + BACKDROP.w * BACKDROP.scale,
+    y1 = BACKDROP.y0 + BACKDROP.h * BACKDROP.scale;
+  for (const b of boxes) {
+    const [sx, sy] = toScreen(b.x0, b.y0, b.z);
+    assert.ok(sx > BACKDROP.x0 - 200 && sx < x1 && sy > BACKDROP.y0 && sy < y1, JSON.stringify(b));
+  }
+});
+
+test("the far shore meets the map's where the map's ends", () => {
+  assert.equal(farShore(W.x0), -4, "the beach, at the west");
+  assert.equal(farShore(W.x1), 0, "the quay, at the east");
+  assert.ok(beyondRiver(W.x0 - 30, -40) && beyondRiver(W.x1 + 30, -40) && beyondRiver(76, W.y0 - 10));
+  assert.ok(!beyondRiver(W.x0 - 30, 20) && !beyondRiver(W.x1 + 30, 40), "the land beyond the map is not river");
+  assert.ok(!beyondRiver(76, 0) && !beyondRiver(76, -20), "the map's own river is the map's");
+});
+
+test("the river beyond the map is the river's deepest tone, exactly", () => {
+  assert.deepEqual(hex(FAR_WATER), WATER_TONES.at(-1));
+  assert.equal(FAR_WATER, "#2f5f73");
+  assert.equal(HAZE, "#c7cfc9");
+});
+
+test("the river's bands run out towards the map's east and west ends, so nothing shows where it goes on", () => {
+  const deepest = WATER_STEPS.at(-1).at + WATER_STEPS.at(-1).across / 2;
+  assert.ok(riverRunsOut(W.x0) >= deepest && riverRunsOut(W.x1) >= deepest);
+  assert.equal(riverRunsOut((W.x0 + W.x1) / 2), 0, "and off the square they are as they were");
+  for (let x = W.x0; x < 60; x += 2) assert.ok(riverRunsOut(x) >= riverRunsOut(x + 2));
+});
+
+test("the map has no cut edge: below its south and east edges there is no ground", () => {
+  for (const [x, y] of [[76, W.y0], [W.x1, 40], [W.x1, -20]]) {
+    const [sx, sy] = toScreen(x, y);
+    for (const below of [12, 20, 35]) assert.equal(pixel(sx + 0.5, sy + below + 0.5), null, `${x},${y} + ${below}`);
+  }
+});
+
+test("the aerial haze: none below y 60, a fifth at most, gone by zoom 2", () => {
+  assert.equal(aerial.at(12), 0);
+  assert.equal(aerial.at(60), 0);
+  assert.ok(Math.abs(aerial.at(92) - 0.18) < 1e-9);
+  assert.ok(aerial.at(76) > 0 && aerial.at(76) < 0.18);
+  assert.equal(aerial.byZoom(0.5), 1);
+  assert.equal(aerial.byZoom(2), 0);
+  assert.equal(aerial.byZoom(3), 0);
+  assert.ok(aerial.byZoom(1.5) > 0 && aerial.byZoom(1.5) < 1);
+});
+
+test("by the hour: the far city goes further into the air when the sun is low, and the land darker at night", () => {
+  assert.equal(farClearness(0), 1, "by day, as it was made");
+  assert.ok(farClearness(1) < 1 && farClearness(1) > 0.5);
+  assert.equal(landDim(0, 0), 0);
+  assert.equal(landDim(0, 1), 1);
+  assert.ok(landDim(1, 0) > 0 && landDim(1, 0) < 1);
+});
+
+test("a few lights at night, and none close to the map", () => {
+  assert.ok(layout.lights.length > 20 && layout.lights.length < 200, `${layout.lights.length}`);
+  for (const [sx, sy] of layout.lights) {
+    const x = (sx / 16 + sy / 8) / 2,
+      y = (sx / 16 - sy / 8) / 2;
+    assert.ok(x < W.x0 || x > W.x1 || y > W.y1, `${x},${y}`);
+  }
+});

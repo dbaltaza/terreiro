@@ -1,9 +1,9 @@
-// Ground, quay walls, water surface and the cut edges of the map, rendered into screen chunks.
+// Ground, quay walls and water surface, rendered into screen chunks.
 import { TW, TH, hash, noise, shade, mix, hex, frac } from "./iso.js";
 import { W, M, R, NX, NY, matAt, groundH, WATER_Z, shoreY, waterAt } from "./world.js";
 
 export const CHUNK = 256;
-const SLAB = 40; // depth of the cut edge below the water
+const BELOW = 40; // how far below the map a ray may go: a step runs down under the water
 
 const C = {
   gravel: [hex("#dcd2b6"), hex("#d3c8aa"), hex("#e3dac0")],
@@ -21,12 +21,8 @@ const C = {
   site: [hex("#a48a68"), hex("#968060"), hex("#b29875")],
   contact: hex("#2b4a55"), // the line where a quay wall meets the water
   underWall: hex("#2a4f5c"), // and the dark it throws down it, here and there
-  soil: [hex("#6b5040"), hex("#57412f"), hex("#433226"), hex("#33271f")],
   wallStone: hex("#b3a88f"),
   algae: hex("#55684a"),
-  rim: hex("#6f9fa3"),
-  cutTop: hex("#2f5f73"),
-  cutBottom: hex("#1a3846"),
 };
 
 
@@ -514,12 +510,19 @@ export function belowWall(x, y) {
   }
   return 0;
 }
+// Towards the map's east and west ends the bands run out, over 56 tiles: at the end there is only the deepest tone, which
+// is the river beyond the map (backdrop.js). How much further from land that makes a point of the water seem, in tiles.
+const RUNS_OUT = 56;
+export function riverRunsOut(x) {
+  const k = Math.max(0, 1 - Math.min(x - W.x0, W.x1 - x) / RUNS_OUT);
+  return k * k * k * 34;
+}
 function water(x, y, sx, sy) {
   // the true distance for the rim, right against what stands in the water; past it the river's own, which wanders a little,
   // as a current does
   const near = shoreDist(shoreD, x, y),
     k = Math.min(1, Math.max(0, (near - 0.5) * 2)),
-    far = shoreDist(shoreFar, x, y) + (noise(x * 0.045, y * 0.13, 52) - 0.5) * 4 * Math.min(1, near / 4);
+    far = shoreDist(shoreFar, x, y) + (noise(x * 0.045, y * 0.13, 52) - 0.5) * 4 * Math.min(1, near / 4) + riverRunsOut(x);
   const c = waterTone(near + (far - near) * k * k * (3 - 2 * k), sx, sy);
   if (near > 1) return c;
   // under a quay wall: a dark line where it meets the water, and under it a broken band
@@ -530,18 +533,8 @@ function water(x, y, sx, sy) {
   return along > 0.4 && n <= 3 + along * 6 ? mix(c, C.underWall, 0.35) : c;
 }
 
-// Colour of a vertical face of the ground: quay walls, steps and the cut edges.
-function face(x, y, z, edge) {
-  if (edge) {
-    if (matAt(Math.min(x, W.x1 - 0.01), Math.max(y, W.y0 + 0.01)) === M.WATER && z > -SLAB) {
-      if (z > WATER_Z - 1) return C.rim;
-      const t = (WATER_Z - z) / (SLAB + WATER_Z);
-      return mix(C.cutTop, C.cutBottom, Math.min(1, Math.floor(t * 4) / 3));
-    }
-    const t = -z / SLAB;
-    if (z > -1.5) return shade(top(matAt(x, y), x, y), 0.7);
-    return C.soil[Math.max(0, Math.min(3, Math.floor(t * 3.2 + (noise((x + y) * 0.5, 0, 13) - 0.5) * 0.5)))];
-  }
+// Colour of a vertical face of the ground: quay walls and steps.
+function face(x, y, z) {
   // quay wall: cut stone courses with weed at the waterline
   const u = x + y;
   if (z < WATER_Z + 2) return C.algae;
@@ -552,21 +545,22 @@ function face(x, y, z, edge) {
 
 const inWorld = (x, y) => x >= W.x0 && x < W.x1 && y >= W.y0 && y < W.y1;
 
-function pixel(sx, sy) {
+// (The map has no cut edge: a ray that comes in through one of its sides finds nothing, and what is past the edge shows.)
+export function pixel(sx, sy) {
   const A = sx / TW;
   const Bmin = Math.max(2 * W.x0 - A, A - 2 * W.y1),
     Bmax = Math.min(2 * W.x1 - A, A - 2 * W.y0);
   if (Bmin > Bmax) return null;
   const zt = Math.min(0, TH * Bmax - sy),
-    zb = Math.max(-SLAB, TH * Bmin - sy);
+    zb = Math.max(-BELOW, TH * Bmin - sy);
   if (zt < zb) return null;
-  let prevIn = false; // a ray that enters below the top came in through a cut edge
+  let prevIn = false; // a ray that enters below the top came in through the map's side
   for (let z = Math.ceil(zt * 2) / 2; z >= zb - 0.5; z -= 0.5) {
     const B = (sy + z) / TH,
       x = (A + B) / 2,
       y = (A - B) / 2;
     if (!inWorld(x, y) || matAt(x, y) === -1) {
-      prevIn = false; // off the map, or cut away from it: the ground beyond shows its cut edge
+      prevIn = false; // off the map
       continue;
     }
     const h = groundH(x, y);
@@ -580,9 +574,9 @@ function pixel(sx, sy) {
       if (m === M.WATER) return water(x, y, sx, sy);
       return top(m, x, y);
     }
-    const edge = !prevIn;
-    const lit = edge ? (y < W.y0 + 0.05 ? 0.95 : 0.75) : matAt(x + 0.05, y) === M.WATER || matAt(x + 0.05, y) === -1 ? 0.78 : 0.95;
-    return shade(face(x, y, z, edge), lit);
+    if (!prevIn) return null;
+    const lit = matAt(x + 0.05, y) === M.WATER || matAt(x + 0.05, y) === -1 ? 0.78 : 0.95;
+    return shade(face(x, y, z), lit);
   }
   return null;
 }
@@ -592,7 +586,7 @@ export function screenBounds() {
     x0: TW * (W.x0 + W.y0),
     x1: TW * (W.x1 + W.y1),
     y0: TH * (W.x0 - W.y1) - 140,
-    y1: TH * (W.x1 - W.y0) + SLAB + 2,
+    y1: TH * (W.x1 - W.y0) + BELOW + 2,
   };
 }
 
@@ -615,7 +609,7 @@ export function renderGroundIn(x0, y0, x1, y1) {
   const sx0 = Math.min(...pts.map((p) => p[0])) - 8,
     sx1 = Math.max(...pts.map((p) => p[0])) + 8,
     sy0 = Math.min(...pts.map((p) => p[1])) - 16,
-    sy1 = Math.max(...pts.map((p) => p[1])) + SLAB + 16;
+    sy1 = Math.max(...pts.map((p) => p[1])) + BELOW + 16;
   const out = [];
   for (let cy = Math.floor(sy0 / CHUNK); cy * CHUNK < sy1; cy++) for (let cx = Math.floor(sx0 / CHUNK); cx * CHUNK < sx1; cx++) out.push(renderChunk(cx, cy) || { canvas: null, sx: cx * CHUNK, sy: cy * CHUNK });
   return out;

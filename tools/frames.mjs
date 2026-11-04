@@ -1,6 +1,6 @@
 // Photographs the city at fixed framings, so a change to how it looks can be judged against the same pictures.
-//   node tools/frames.mjs --out DIR [--only name,name] [--root DIR]
-// Each picture is 1920x993 at device scale 1, seed 7, the clock stopped at the hour of the framing, and taken once the
+//   node tools/frames.mjs --out DIR [--only name,name] [--root DIR] [--size WxH] [--scale N]
+// Each picture is 1920x993 at device scale 1 (or --size and --scale), seed 7, the clock stopped at the hour of the framing, and taken once the
 // light has settled. Writes DIR/<name>.png, and DIR/cost.json: the frames per second at zoom 0.5 and 1 with the
 // processor slowed to a sixth, and how long the city took to load. --root serves another copy of the game (as one taken
 // from an older commit). --only takes names, and "cost" for the cost alone. The page is served without /api, so no key
@@ -20,7 +20,8 @@ const root = resolve(arg("root", resolve(dirname(fileURLToPath(import.meta.url))
 const only = arg("only", null)?.split(",");
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PORT = 4320, DEBUG_PORT = 9420;
-const W = 1920, H = 993;
+const [W, H] = arg("size", "1920x993").split("x").map(Number);
+const SCALE = Number(arg("scale", 1));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // name, x, y, zoom, hour: the places looked at, and when
@@ -45,6 +46,13 @@ const FRAMES = [
   ["yards", 24, 38, 3, 12],
   ["edge-north", 76, 92, 1, 12],
   ["edge-east", 150, 30, 1, 12],
+  ["edge-close", 150, 40, 2, 12],
+  // the camera at its limits, from afar: whatever is past the map, with no gap in it
+  ["limit-north", 0, 400, 0.25, 12.5],
+  ["limit-east", 400, 92, 0.25, 12.5],
+  ["limit-south", 400, -400, 0.25, 12.5],
+  ["limit-west", -400, -36, 0.25, 12.5],
+  ["limit-south-half", 76, -400, 0.5, 19.1],
 ];
 
 // A person in the Baixa, walled in: set down in a street with a tall house just in front of them (nearer the viewer),
@@ -235,7 +243,7 @@ try {
   };
   await cdp("Runtime.enable");
   await cdp("Page.enable");
-  await cdp("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+  await cdp("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: SCALE, mobile: false });
 
   // the cost: the clock running at speed 1, the processor slowed to a sixth, five seconds each
   if (!only || only.includes("cost")) {

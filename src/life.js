@@ -11,7 +11,8 @@ import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, 
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year, sunAt, darkness } from "./time.js";
-import { drawRiverLight, drawRiverDark, glintWeight, glintsMost, goldenHour } from "./reflect.js";
+import { drawRiverLight, drawRiverDark, drawRiverBeyond, glintWeight, glintsMost, goldenHour } from "./reflect.js";
+import { beyondRiver, riverPaths } from "./backdrop.js";
 import { paving, pavingFor, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
 import { YARD_WORKS, YARD_ERAS, yardEra, hullKind, shipName, ENGINE_SHOP, FOUNDRY, GANTRY_X, fleetFor, riverEra, VESSELS, SMOKES, FITTED } from "./ribeira.js";
 import { seeded } from "./run.js";
@@ -1139,6 +1140,14 @@ function addAmbient() {
     glints.push({ x, y, p: hash(n, 3, 62) * 10, len: 2 + Math.floor(hash(n, 4, 62) * 2), k: 0.25 + hash(n, 5, 62) * 0.75 });
     more--;
   }
+  // and the river past the map, thinner: else the sun's path would stop at the map's south edge
+  for (let n = 0, more = 6000; more > 0 && n < 40000; n++) {
+    const x = -150 + hash(n, 1, 64) * 450,
+      y = -130 + hash(n, 2, 64) * 170;
+    if (!beyondRiver(x, y) || noise(x * 0.05, y * 0.35, 30) < 0.42) continue;
+    glints.push({ x, y, p: hash(n, 3, 64) * 10, len: 2 + Math.floor(hash(n, 4, 64) * 2), k: hash(n, 5, 64) });
+    more--;
+  }
   for (const g of glints) (g.at = toScreen(g.x, g.y, WATER_Z)), (g.gold = 3 + Math.floor(hash(g.x * 64, g.y * 64, 63) * 5));
   glints.sort((a, b) => a.k - b.k);
   for (let k = 0; k < 4000 && swells.length < 360; k++) {
@@ -1805,11 +1814,13 @@ function dustDrawables() {
 }
 
 // Drawn on the water, under every sprite.
+let riverBeyond = null;
 export function drawWater(ctx, v, t) {
   const h = hour(),
     sun = sunAt(h);
   drawRiverLight(ctx, h, sun, t);
   drawRiverDark(ctx, darkness(h), t);
+  drawRiverBeyond(ctx, (riverBeyond ||= riverPaths()), h, sun, darkness(h));
   // the swell: long low ridges drifting slowly downriver, a shade lighter than the water
   ctx.fillStyle = "rgba(120,170,176,0.35)";
   for (const g of swells) {
@@ -1832,7 +1843,7 @@ export function drawWater(ctx, v, t) {
     const ph = (t * 0.45 + g.p) % 3;
     if (ph > 1) continue;
     const w = g.k < 0.25 && !gold ? most : glintWeight(h, g.x, g.y, sun);
-    if (g.k * 4 >= w || matAt(g.x, g.y) === -1) continue;
+    if (g.k * 4 >= w) continue;
     const bright = ph > 0.3 && ph < 0.7;
     if (gold) {
       ctx.fillStyle = bright && w > 1.5 ? "#ffe7b0" : "#f7c27a";

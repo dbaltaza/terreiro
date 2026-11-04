@@ -5,6 +5,7 @@ import { TW, TH } from "./iso.js";
 import { W, R, WATER_Z } from "./world.js";
 import { maskOfWater, offWater, canvasFor, cutToWater } from "./boatshadow.js";
 import { darkness } from "./time.js";
+import { FAR_RIM, FAR_WATER } from "./backdrop.js";
 
 // ---- the sun on the water, by the hour ----
 export const PIVOT = [76, -18]; // the middle of the river off the square: the sun's path goes through here
@@ -48,20 +49,24 @@ function glowOf(sun, now) {
   g.globalCompositeOperation = "copy";
   g.drawImage(mask, 0, 0);
   g.globalCompositeOperation = "source-in";
-  // across the path, soft: the river's own light at the sides, the path's down the middle
+  g.fillStyle = glowAcross(g, sun, R, W.x0, W.y0);
+  g.fillRect(0, 0, mask.width, mask.height);
+  return glowLayer;
+}
+// The evening's light, across the sun's path, soft: the river's own light at the sides, the path's down the middle. On the
+// plane of the water, `unit` to the tile, with its corner at (ox, oy).
+function glowAcross(g, sun, unit, ox, oy) {
   const n = Math.hypot(sun.dx, sun.dy) || 1,
-    ax = (-sun.dy / n) * R * (PATH_HALF + PATH_SOFT),
-    ay = (sun.dx / n) * R * (PATH_HALF + PATH_SOFT),
-    cx = (PIVOT[0] - W.x0) * R,
-    cy = (PIVOT[1] - W.y0) * R,
+    ax = (-sun.dy / n) * unit * (PATH_HALF + PATH_SOFT),
+    ay = (sun.dx / n) * unit * (PATH_HALF + PATH_SOFT),
+    cx = (PIVOT[0] - ox) * unit,
+    cy = (PIVOT[1] - oy) * unit,
     grad = g.createLinearGradient(cx - ax, cy - ay, cx + ax, cy + ay),
     side = `rgba(${GLOW},${GLOW_ALL / GLOW_PATH})`;
   grad.addColorStop(0, side);
   grad.addColorStop(0.5, `rgb(${GLOW})`);
   grad.addColorStop(1, side);
-  g.fillStyle = grad;
-  g.fillRect(0, 0, mask.width, mask.height);
-  return glowLayer;
+  return grad;
 }
 // The way from the water's picture, a cell to a tile's fourth, to the screen.
 const waterPlane = (ctx) => ctx.transform(TW / R, TH / R, TW / R, -TH / R, TW * (W.x0 + W.y0), TH * (W.x0 - W.y0) - WATER_Z);
@@ -99,6 +104,31 @@ export function drawRiverDark(ctx, dark, now) {
   ctx.globalAlpha = dark;
   waterPlane(ctx);
   ctx.drawImage(nightLayer, 0, 0);
+  ctx.restore();
+}
+
+// The river beyond the map takes all of it, the same way and in the same order, so no line shows where it meets the map's.
+// `paths`: the river's shape (backdrop.js), in tiles, on the plane of the water.
+export function drawRiverBeyond(ctx, paths, h, sun, dark) {
+  ctx.save();
+  ctx.transform(TW, TH, TW, -TH, 0, -WATER_Z);
+  ctx.fillStyle = FAR_RIM;
+  ctx.fill(paths.rim);
+  ctx.fillStyle = FAR_WATER;
+  ctx.fill(paths.deep);
+  const k = waterGlow(h);
+  if (k) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = k * GLOW_PATH;
+    ctx.fillStyle = glowAcross(ctx, sun, 1, 0, 0);
+    ctx.fill(paths.rim);
+  }
+  if (dark) {
+    ctx.globalCompositeOperation = "multiply";
+    ctx.globalAlpha = dark;
+    ctx.fillStyle = NIGHT_WATER;
+    ctx.fill(paths.rim);
+  }
   ctx.restore();
 }
 
