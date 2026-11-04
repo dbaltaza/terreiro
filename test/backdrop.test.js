@@ -1,7 +1,7 @@
 // The world past the edge of the map: a far city in haze, three landmarks in their right places, the river going on.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { backdropLayout, farShore, beyondRiver, aerial, farClearness, landDim, BACKDROP, FAR_WATER, HAZE } from "../src/backdrop.js";
+import { backdropLayout, farShore, beyondRiver, aerial, farClearness, eveningLight, landDim, crest, BACKDROP, FAR_WATER, HAZE } from "../src/backdrop.js";
 import { pixel, WATER_TONES, riverRunsOut, WATER_STEPS } from "../src/ground.js";
 import { W } from "../src/world.js";
 import { toScreen, hex } from "../src/iso.js";
@@ -130,4 +130,63 @@ test("a few lights at night, and none close to the map", () => {
       y = (sx / 16 - sy / 8) / 2;
     assert.ok(x < W.x0 || x > W.x1 || y > W.y1, `${x},${y}`);
   }
+});
+
+const side = (b) => Math.min(b.x1 - b.x0, b.y1 - b.y0);
+const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
+
+test("the houses shrink with distance: the nearest well under the map's own, the furthest about a third of them", () => {
+  const sizes = layout.tiers.map((t) => median(t.boxes.map(side)));
+  assert.ok(sizes[0] > sizes[1] && sizes[1] > sizes[2], `${sizes}`);
+  assert.ok(sizes[0] <= 2.6, `the nearest, ${sizes[0]}`);
+  assert.ok(sizes[2] / sizes[0] < 0.55, `the furthest against the nearest, ${sizes}`);
+  const all = boxes.map(side);
+  assert.ok(Math.min(...all) / median(layout.tiers[0].boxes.map(side)) < 0.4, "and the smallest about a third");
+});
+
+test("no two blocks alike: sizes, heights and roofs vary, with long houses, trees and gardens among them", () => {
+  for (const t of layout.tiers) {
+    const eaves = t.boxes.map((b) => b.eave);
+    assert.ok(Math.max(...eaves) / Math.min(...eaves) > 1.8, "heights");
+    assert.ok(new Set(t.boxes.map((b) => b.roof)).size >= 3, "roofs");
+  }
+  const lengths = boxes.map((b) => Math.round(Math.max(b.x1 - b.x0, b.y1 - b.y0) * 4));
+  assert.ok(new Set(lengths).size > 8, "lengths");
+  assert.ok(boxes.some((b) => Math.max(b.x1 - b.x0, b.y1 - b.y0) > 1.7 * side(b)), "long houses");
+  assert.ok(layout.trees.length > 20 && layout.gardens.length > 3);
+  for (const g of layout.gardens) assert.ok(toScreen(g.x0, g.y1, g.z)[1] >= crest(toScreen(g.x0, g.y1)[0]), "a garden is on the land, not in the air");
+});
+
+test("the Castelo and the Carmo stand above the skyline, against the air", () => {
+  for (const n of ["castelo", "carmo"]) {
+    const l = named(n),
+      [sx, sy] = toScreen(l.x, l.y, l.rise),
+      [, foot] = toScreen(l.x, l.y, l.z);
+    assert.ok(sy < crest(sx) - 50, `${n}: top ${sy}, skyline ${crest(sx)}`);
+    assert.ok(foot < crest(sx) + 60, `${n}: foot ${foot} is about at the skyline ${crest(sx)}`);
+  }
+});
+
+test("the two on the skyline are in the framing of the whole square at zoom 1/2: the view from (76, 28)", () => {
+  for (const n of ["castelo", "carmo"]) {
+    const l = named(n),
+      [sx, sy] = toScreen(l.x, l.y, l.rise),
+      x = 960 + (sx - 1664) / 2,
+      y = 496 + (sy - 384) / 2;
+    assert.ok(x > 100 && x < 1840 && y > 0, `${n} at ${x}, ${y}`);
+  }
+});
+
+test("the far city comes right up to the east edge: no strip wider than a street, past the river's end", () => {
+  for (let y = 4; y < W.y1 - 6; y += 6) {
+    const near = boxes.filter((b) => b.y0 < y + 6 && b.y1 > y).map((b) => b.x0).filter((x) => x >= W.x1);
+    assert.ok(near.length && Math.min(...near) - W.x1 < 2.6, `at y ${y}: ${Math.min(...near)}`);
+  }
+});
+
+test("the evening's picture comes up as the sun goes down and is gone by night", () => {
+  assert.equal(eveningLight(12), 0);
+  assert.equal(eveningLight(19.1), 1);
+  assert.equal(eveningLight(22), 0);
+  assert.equal(eveningLight(7), 0, "not at dawn: the sun is on the other side");
 });

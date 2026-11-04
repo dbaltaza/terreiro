@@ -54,6 +54,20 @@ test("the dither goes 1.5 tiles across each threshold in open water, and the dee
   }
 });
 
+test("seen at half size the dither holds: each of the four lattices of every other pixel shows both tones across a threshold", () => {
+  const { at } = WATER_STEPS[1];
+  for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const seen = (d) => {
+      const tones = new Map();
+      for (let y = 0; y < 8; y += 2) for (let x = 0; x < 8; x += 2) tones.set(key(waterTone(d, x + ox, y + oy)), 1);
+      return tones.size;
+    };
+    assert.equal(seen(at), 2, `at the threshold, lattice ${ox},${oy}`);
+    assert.equal(seen(at - 0.3), 2, "a little before it");
+    assert.equal(seen(at + 0.3), 2, "and a little after");
+  }
+});
+
 test("the dither stands still on the pixel grid: the same every 4 pixels both ways, on either side of zero", () => {
   const d = WATER_STEPS[1].at;
   for (const [x, y] of [[0, 0], [1, 2], [-5, 3], [-17, -9], [1021, -404]]) {

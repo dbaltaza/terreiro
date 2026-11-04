@@ -3,7 +3,7 @@ import { complexes, buildings, W, M, NX, NY, matAt, mat, shown, R, opened, versi
 import { buildShore, CHUNK, paving, SHADE_R } from "./ground.js";
 import { drawBoatShadow } from "./boatshadow.js";
 import { drawBoatReflection, goldenHour } from "./reflect.js";
-import { BACKDROP, drawAerial, darkenLand, drawFarLights, farClearness, landDim } from "./backdrop.js";
+import { BACKDROP, drawAerial, darkenLand, drawFarLights, farClearness, eveningLight, landDim } from "./backdrop.js";
 import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
 import { venue } from "./places.js";
 import { possibleWorks, makeWork } from "./works.js";
@@ -75,20 +75,22 @@ if ([1, 2, 4, 8].includes(speed)) clock.speed = speed;
 const BACKGROUND = getComputedStyle(document.body).backgroundColor; // the air
 // The far city, one bitmap made in its own worker: there is nothing where it would be until it comes, only the air.
 let farCity = null;
-const SOFT_FROM = 1.5; // from this zoom it is drawn soft: its pixels would be blocks six across, beside a sharp city
 {
   const w = new Worker("src/backdrop-worker.js", { type: "module" });
   w.onerror = (e) => console.error("far city failed", e.message);
-  w.onmessage = (e) => (farCity = e.data);
+  w.onmessage = (e) => (e.data.evening ? (farCity.evening = e.data.evening) : (farCity = e.data));
 }
 // Under the ground. (The river beyond the map goes with the map's: drawWater.)
 function drawBeyond(h) {
   const low = goldenHour(h);
   if (farCity) {
+    const eve = farCity.evening ? eveningLight(h) : 0,
+      sw = BACKDROP.w * BACKDROP.scale,
+      sh = BACKDROP.h * BACKDROP.scale;
     ctx.globalAlpha = farClearness(low);
-    ctx.imageSmoothingEnabled = cam.zf >= SOFT_FROM;
-    ctx.drawImage(farCity.bmp, BACKDROP.x0, BACKDROP.y0, BACKDROP.w * BACKDROP.scale, BACKDROP.h * BACKDROP.scale);
-    ctx.imageSmoothingEnabled = false;
+    if (eve < 1) ctx.drawImage(farCity.bmp, BACKDROP.x0, BACKDROP.y0, sw, sh);
+    ctx.globalAlpha = eve;
+    if (eve) ctx.drawImage(farCity.evening, BACKDROP.x0, BACKDROP.y0, sw, sh);
     ctx.globalAlpha = 1;
   }
   darkenLand(ctx, landDim(low, darkness(h)));

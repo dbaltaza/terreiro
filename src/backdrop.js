@@ -3,11 +3,11 @@
 //
 // Where the three stand. The map's y runs up the Rua Augusta, which in Lisbon runs twenty degrees west of north, so a
 // bearing from the Terreiro has two readings: by the compass the castle is 20 degrees east of north, the Sé 52 and the
-// Carmo 37 west; by the map's grid 40, 72 and 17. Each is put between the two, and much nearer than it truly is (about
-// half the distance), or it would be out of every frame. The camera looks north-west: north-west is up the screen, north-
+// Carmo 37 west; by the map's grid 40, 72 and 17. Each is put within that span, and much nearer than it truly is, or it
+// would be out of every frame. The camera looks north-west: north-west is up the screen, north-
 // east to the right, south-east down. So the Carmo is up near the top corner, the castle to the right, and the Sé below
 // it. Past the east edge the far city lies nearer the eye than the map does.
-import { TW, TH, hash, noise, hex, mix, shade } from "./iso.js";
+import { TW, TH, hash, noise, rng, hex, mix, shade } from "./iso.js";
 import { W, WATER_Z } from "./world.js";
 
 export const HAZE = "#c7cfc9"; // the air: the canvas is cleared to it, and everything far goes towards it
@@ -58,47 +58,53 @@ export function riverPaths() {
 }
 
 // ---- the lie of the land ----
-const CASTELO = { name: "castelo", x: 112, y: 100, rise: 178 },
-  CARMO = { name: "carmo", x: 32, y: 110, rise: 132 },
-  SE = { name: "se", x: 165, y: 50, rise: 118 };
+const CASTELO = { name: "castelo", x: 108, y: 98, rise: 196 },
+  CARMO = { name: "carmo", x: 44, y: 98, rise: 118 },
+  SE = { name: "se", x: 165, y: 50, rise: 108 };
 // How far past the map's land a point lies, in tiles.
 const past = (x, y) => Math.hypot(Math.max(W.x0 - x, x - W.x1, 0), Math.max(y - W.y1, 0));
 // The hills, as heights in pixels: the two the city's history is on, and those between and behind them.
 const HILLS = [
-  { x: CASTELO.x, y: CASTELO.y, h: 92, r: 15 },
-  { x: CARMO.x, y: CARMO.y, h: 52, r: 12 },
+  { x: CASTELO.x, y: CASTELO.y, h: 84, r: 13 },
+  { x: CARMO.x, y: CARMO.y, h: 46, r: 10 },
   { x: SE.x, y: SE.y, h: 14, r: 12 },
-  { x: 82, y: 130, h: 32, r: 20 }, // the Rossio's far side
-  { x: 10, y: 135, h: 40, r: 22 }, // São Pedro de Alcântara
-  { x: 150, y: 135, h: 44, r: 24 }, // Graça
+  { x: 76, y: 116, h: 22, r: 14 }, // the Rossio's far side
+  { x: 8, y: 130, h: 40, r: 22 }, // São Pedro de Alcântara
+  { x: 150, y: 124, h: 52, r: 22 }, // Graça
   { x: 215, y: 70, h: 26, r: 22 }, // Santa Apolónia's hill
   { x: -52, y: 45, h: 36, r: 20 }, // Santa Catarina
 ];
-const RISE_BACK = 88, // how high the land gets to the north and the west, behind the map
+const RISE_BACK = 150, // how high the land gets to the north and the west, behind the map: fast at first, up to the skyline
+  RISE_BACK_OVER = 28,
   RISE_EAST = 34; // and to the east, in front of it: rising fast there it would stand in front of the map
 // The land's height at a point of it, in pixels: rising away from the map, level at the shore.
 export function landHeight(x, y) {
   const back = Math.hypot(Math.max(y - W.y1, 0), Math.max(W.x0 - x, 0)),
     east = Math.max(x - W.x1, 0);
-  let z = RISE_BACK * (1 - Math.exp(-back / 45)) + RISE_EAST * (1 - Math.exp(-east / 40));
+  let z = RISE_BACK * (1 - Math.exp(-back / RISE_BACK_OVER)) + RISE_EAST * (1 - Math.exp(-east / 40));
   const ramp = between(0, 12, past(x, y));
   for (const c of HILLS) z += c.h * Math.exp(-((x - c.x) ** 2 + (y - c.y) ** 2) / (2 * c.r * c.r)) * ramp;
   return z * between(0, 12, y - farShore(x));
 }
 // How much rock and scrub shows through, on the castle's hill and the Carmo's.
-const hillside = (x, y) => Math.max(Math.exp(-((x - CASTELO.x) ** 2 + (y - CASTELO.y) ** 2) / (2 * 11 * 11)), 0.75 * Math.exp(-((x - CARMO.x) ** 2 + (y - CARMO.y) ** 2) / (2 * 9 * 9)));
+const hillside = (x, y) => Math.max(Math.exp(-((x - CASTELO.x) ** 2 + (y - CASTELO.y) ** 2) / (2 * 10 * 10)), 0.75 * Math.exp(-((x - CARMO.x) ** 2 + (y - CARMO.y) ** 2) / (2 * 8 * 8)));
 
-// The skyline, as a height on the screen at a given screen x: flatter than the map's north edge, so that edge's line does
-// not go on in it. Far to the west the land is a strip between the river and it.
+// The skyline, as a height on the screen at a given screen x. It comes down past the Carmo and past the castle so that each
+// stands above it, against the air, and rises again behind the castle to Graça, which is higher than it. So it is no
+// copy of the map's north edge. Far to the west the land is a strip between the river and it.
 const CREST = [
   [-1200, -860],
   [300, -900],
-  [1300, -930],
-  [2300, -770],
-  [3200, -560],
-  [4300, -340],
-  [5300, -150],
-  [6600, 100],
+  [1400, -910],
+  [1900, -700],
+  [2272, -478],
+  [2700, -420],
+  [3010, -190],
+  [3296, -46],
+  [3700, -100],
+  [4300, -250],
+  [5300, -190],
+  [6600, 40],
 ];
 export function crest(sx) {
   if (sx < CREST[0][0]) return sx / 2 - 260;
@@ -106,17 +112,26 @@ export function crest(sx) {
   while (i < CREST.length - 1 && CREST[i][0] < sx) i++;
   const [a, b] = [CREST[i - 1], CREST[i]],
     k = between(a[0], b[0], sx);
-  return a[1] + (b[1] - a[1]) * k * k * (3 - 2 * k) + (noise(sx * 0.004, 2, 72) - 0.5) * 110 + (noise(sx * 0.017, 5, 72) - 0.5) * 34;
+  // (the wander dies away at the two landmarks, for the skyline to be where they want it)
+  const calm = Math.min(between(0, 240, Math.abs(sx - TW * (CARMO.x + CARMO.y))), between(0, 240, Math.abs(sx - TW * (CASTELO.x + CASTELO.y))));
+  return a[1] + (b[1] - a[1]) * k * k * (3 - 2 * k) + ((noise(sx * 0.004, 2, 72) - 0.5) * 110 + (noise(sx * 0.017, 5, 72) - 0.5) * 34) * calm;
 }
 
-// How far a thing has gone into the air: by its distance from the map, and always as it nears the skyline, which is the
-// furthest thing there is.
+// How far off a point of the land seems, from 0 at the map to 1 at the furthest: by its distance, and always as it nears
+// the skyline, which is the furthest thing there is. Houses shrink with it, and go into the air.
+const SMALL_AT = 74, // so many tiles from the map, or
+  CREST_NEAR = 300; // so many pixels below the skyline: there it begins
+const screenAt = (x, y) => [TW * (x + y), TH * (x - y) - landHeight(x, y)];
+function farness(x, y) {
+  const [sx, sy] = screenAt(x, y);
+  return Math.max(between(0, SMALL_AT, past(x, y)), 1 - between(0, CREST_NEAR, sy - crest(sx)));
+}
 const FADE_AT = 66,
   GONE_AT = 104;
-const CREST_FADE = 620, // over how many pixels below the skyline
-  CREST_MOST = 0.78,
-  NEAR_AIR = 0.24, // what the nearest of it has: a far thing is never as clear as the city
-  EAST_AIR = 0.32; // and more past the east edge, where it lies in front of the map and might be taken for part of it
+const CREST_FADE = 420, // over how many pixels below the skyline it goes into the air
+  CREST_MOST = 0.74,
+  NEAR_AIR = 0.32, // what the nearest of it has: a far thing is never as clear as the city
+  EAST_AIR = 0.38; // and more past the east edge, where it lies in front of the map and might be taken for part of it
 function airOver(x, y, sy) {
   const byDist = between(FADE_AT, GONE_AT, past(x, y));
   const byCrest = CREST_MOST * (1 - between(0, CREST_FADE, sy - crest(TW * (x + y))));
@@ -127,79 +142,176 @@ function airOver(x, y, sy) {
 
 // ---- the plain houses ----
 const TIERS = [
-  { clay: "#b8876f", wall: "#b5ab98", to: 34 },
-  { clay: "#b7a08e", wall: "#b9b4a6", to: 64 },
-  { clay: "#b9b5a8", wall: "#bfc0b5", to: GONE_AT },
+  { clay: "#b8876f", wall: "#b5ab98", to: 0.34 },
+  { clay: "#b7a08e", wall: "#b9b4a6", to: 0.67 },
+  { clay: "#b9b5a8", wall: "#bfc0b5", to: 2 },
 ];
-// Houses wall to wall in blocks, a narrow street between: about 96 x 48 on the screen each.
-const HOUSE = 3.3,
-  STREET_W = 1.3,
-  ACROSS = 4, // houses to a block, along x
-  DEEP = 3; // and along y
+// A house's side, in tiles, by how far off it seems: well under the map's own, and a third of that at the furthest.
+const HOUSE_NEAR = 2.5,
+  HOUSE_FAR = 0.85;
+const houseSide = (far) => HOUSE_NEAR + (HOUSE_FAR - HOUSE_NEAR) * far;
+// Some variety of roofs and walls, more of one or another by the quarter.
+const ROOFS = ["#a8715c", "#c49a80", "#a3907f", "#b98064"].map(hex),
+  WALLS = ["#c4b9a2", "#b9ab9b", "#c7ba9f"].map(hex);
 const REACH = { x0: -125, x1: 290, y0: -30, y1: 240 };
 export const BACKDROP = { x0: -2100, y0: -1200, scale: 3, w: Math.ceil((6500 + 2100) / 3), h: Math.ceil((2400 + 1200) / 3) };
 
 const LANDMARKS = [CASTELO, CARMO, SE];
-// (Each keeps its hilltop clear of houses.)
-const CLEAR = { castelo: 16, carmo: 11, se: 8 };
-const clearOf = (x, y) => LANDMARKS.every((l) => Math.hypot(x - l.x, y - l.y) > CLEAR[l.name]);
+// (The two on hills keep their hilltops clear of houses. The Sé stands among them, with only its own ground: a wider clearing
+// reads as a stain round it.)
+const CLEAR = { castelo: 13, carmo: 9.5 };
+const clearOf = (x, y) => Math.hypot(x - CASTELO.x, y - CASTELO.y) > CLEAR.castelo && Math.hypot(x - CARMO.x, y - CARMO.y) > CLEAR.carmo && (Math.abs(x - SE.x - 0.5) > 7 || Math.abs(y - SE.y) > 5.2);
+const FRONT = 2.9; // how deep the row of low houses along the map's edges is: the rest keeps behind it
 
-function placeHouses(tiers, lights) {
-  const px = ACROSS * HOUSE + STREET_W,
-    py = DEEP * HOUSE + STREET_W,
-    nx = Math.ceil((REACH.x1 - REACH.x0) / px),
-    ny = Math.ceil((REACH.y1 - REACH.y0) / py);
-  for (let J = 0; J < ny; J++)
-    for (let I = 0; I < nx; I++) {
-      const ox = REACH.x0 + I * px + (hash(I, J, 75) - 0.5) * 0.8,
-        oy = REACH.y0 + J * py + (hash(I, J, 76) - 0.5) * 0.8;
-      for (let b = 0; b < DEEP; b++)
-        for (let a = 0; a < ACROSS; a++) {
-          const i = I * ACROSS + a,
-            j = J * DEEP + b;
-          if (hash(i, j, 86) < 0.07) continue; // a yard
-          const x0 = ox + a * HOUSE,
-            y0 = oy + b * HOUSE,
-            x1 = x0 + HOUSE,
-            y1 = y0 + HOUSE,
-            cx = x0 + HOUSE / 2,
-            cy = y0 + HOUSE / 2,
-            dist = past(cx, cy);
-          if (x1 > W.x0 - 0.3 && x0 < W.x1 + 0.3 && y1 > W.y0 - 0.3 && y0 < W.y1 + 0.3) continue; // the map's own
-          if (dist > GONE_AT || y0 < farShore(x0) + 1.5 || y0 < farShore(x1) + 1.5 || !clearOf(cx, cy)) continue;
-          const z = landHeight(cx, cy),
-            eave = 16 + hash(i, j, 77) * 14,
-            cap = 9 + hash(i, j, 78) * 5;
-          // the line of its back on the screen is what goes against the skyline
-          if (TH * (x0 - y1) - z < crest(TW * (x0 + y1))) continue;
-          // in front of the map: no roof reaches back over its edge (the ground's first tiles are then a broad street)
-          if (y0 < W.y1 && x1 > W.x1 && x0 < W.x1 + (z + eave + cap) / 16) continue;
-          // no house stands over a landmark
-          if (LANDMARKS.some((l) => Math.hypot(cx - l.x, cy - l.y) < 30 && z + eave + cap >= l.rise)) continue;
-          const k = dist + (hash(i, j, 79) - 0.5) * 8,
-            tier = k < TIERS[0].to ? 0 : k < TIERS[1].to ? 1 : 2;
-          tiers[tier].boxes.push({ x0, y0, x1, y1, z, eave, cap, air: airOver(cx, cy, TH * (cx - cy) - z), tone: hash(i, j, 80) });
-          // a few windows lit at night: never close to the map, whose roofs might stand in front of them
-          if (dist > 14 && dist < 70 && hash(i, j, 81) < 0.09) lights.push([Math.round(TW * (x1 + y0 + HOUSE * 0.4)), Math.round(TH * (x1 - y0 - HOUSE * 0.4) - z - eave * 0.55)]);
-        }
+// Puts a house down, if it may stand there. `front`: of the row along the map's edge.
+function addHouse(out, r, x0, y0, x1, y1, eave, cap, front) {
+  const cx = (x0 + x1) / 2,
+    cy = (y0 + y1) / 2,
+    dist = past(cx, cy);
+  if (x1 > W.x0 - 0.2 && x0 < W.x1 + 0.2 && y1 > W.y0 - 0.2 && y0 < W.y1 + 0.2) return; // the map's own
+  if (!front && x1 > W.x0 - FRONT && x0 < W.x1 + FRONT + 0.6 && y0 < W.y1 + FRONT) return; // the row along its edge
+  if (dist > GONE_AT || y0 < farShore(x0) + 1.5 || y0 < farShore(x1) + 1.5 || !clearOf(cx, cy)) return;
+  const z = landHeight(cx, cy);
+  // the line of its back on the screen is what goes against the skyline
+  if (TH * (x0 - y1) - z < crest(TW * (x0 + y1))) return;
+  // in front of the map: no roof reaches back over its edge
+  if (y0 < W.y1 && x1 > W.x1 && x0 < W.x1 + (z + eave + cap) / 16) return;
+  // no house stands over a landmark
+  if (LANDMARKS.some((l) => Math.hypot(cx - l.x, cy - l.y) < 30 && z + eave + cap >= l.rise)) return;
+  const far = farness(cx, cy),
+    tier = far < TIERS[0].to ? 0 : far < TIERS[1].to ? 1 : 2,
+    q = noise(cx * 0.05, cy * 0.05, 93);
+  out.tiers[tier].boxes.push({ x0, y0, x1, y1, z, eave, cap, far, air: airOver(cx, cy, TH * (cx - cy) - z), tone: r(), roof: Math.min(3, Math.floor((q * 2.6 + r() * 1.4) % 4)), wall: Math.floor(r() * 3) });
+  // a few windows lit at night: never close to the map, whose roofs might stand in front of them
+  if (dist > 14 && dist < 70 && r() < 0.016) {
+    const t = (x1 - x0) * 0.4;
+    out.lights.push([Math.round(TW * (x1 + y0 + t)), Math.round(TH * (x1 - y0 - t) - z - eave * 0.55)]);
+  }
+}
+function addTree(out, r, x, y, far) {
+  const z = landHeight(x, y);
+  if (TH * (x - y) - z < crest(TW * (x + y)) || !clearOf(x, y)) return;
+  out.trees.push({ x, y, z, size: houseSide(far) * (0.28 + r() * 0.16), air: airOver(x, y, TH * (x - y) - z), tone: r() });
+}
+// A block of houses, wall to wall round a yard, or a garden, or an open square, or with a parish church at its corner.
+function fillBlock(out, r, x0, y0, x1, y1, far) {
+  const side = houseSide(far),
+    dx = x1 - x0,
+    dy = y1 - y0,
+    kind = r();
+  if (kind < 0.025) {
+    const cx = (x0 + x1) / 2,
+      cy = (y0 + y1) / 2,
+      z = landHeight(cx, cy),
+      sy = TH * (cx - cy) - z;
+    if (TH * (x0 - y1) - z < crest(TW * (x0 + y1)) || !clearOf(cx, cy)) return;
+    out.gardens.push({ x0, y0, x1, y1, z, air: Math.max(0.42, airOver(cx, cy, sy)) });
+    for (let n = Math.ceil((dx * dy) / (side * side * 1.6)); n > 0; n--) addTree(out, r, x0 + r() * dx, y0 + r() * dy, far);
+    return;
+  }
+  if (kind < 0.05) return; // an open square
+  const nx = Math.max(1, Math.round(dx / side)),
+    ny = Math.max(1, Math.round(dy / side)),
+    w = dx / nx,
+    d = dy / ny,
+    yard = nx >= 3 && ny >= 3 && r() < 0.65,
+    high = 0.7 + 0.8 * noise((x0 + x1) * 0.025, (y0 + y1) * 0.025, 92),
+    size = side / HOUSE_NEAR,
+    eaveOf = () => (15 + r() * 11) * size * high,
+    capOf = () => (8 + r() * 5) * size;
+  for (let b = 0; b < ny; b++)
+    for (let a = 0; a < nx; a++) {
+      const inner = a > 0 && a < nx - 1 && b > 0 && b < ny - 1;
+      if (yard && inner) {
+        if (r() < 0.16) addTree(out, r, x0 + (a + 0.5) * w, y0 + (b + 0.5) * d, far);
+        continue;
+      }
+      if (r() < 0.05) continue; // a gap in the row
+      const long = !inner && a < nx - 1 && r() < 0.22; // a long house, two wide
+      addHouse(out, r, x0 + a * w, y0 + b * d, x0 + (a + (long ? 2 : 1)) * w, y0 + (b + 1) * d, eaveOf(), capOf());
+      if (long) a++;
     }
-  for (const t of tiers) t.boxes.sort((a, b) => a.x0 - a.y1 - (b.x0 - b.y1));
+  // the parish church: its tower over the roofs
+  if (kind > 0.975) addHouse(out, r, x0 + 0.1, y0 + 0.1, x0 + 0.1 + side * 0.8, y0 + 0.1 + side * 0.8, 42 * size * high, 12 * size);
+}
+// Cut the land into quarters and they into blocks, each cut with a street along it, the wider the larger: never the same
+// twice, and the blocks small where the houses are.
+function cutUp(out, r, x0, y0, x1, y1) {
+  const cx = (x0 + x1) / 2,
+    cy = (y0 + y1) / 2,
+    dx = x1 - x0,
+    dy = y1 - y0;
+  if (x0 > W.x0 && x1 < W.x1 && y0 > W.y0 && y1 < W.y1) return; // all the map's
+  if (y1 < farShore(cx) - 20) return; // all river
+  const far = farness(cx, cy),
+    side = houseSide(far),
+    long = Math.max(dx, dy);
+  if (long <= side * (3.5 + r() * 2.5) || Math.min(dx, dy) < side * 1.2) {
+    if (past(cx, cy) < GONE_AT + 4) fillBlock(out, r, x0, y0, x1, y1, far);
+    return;
+  }
+  const at = 0.36 + r() * 0.28,
+    gap = (0.26 * side + 0.16) * (long > 40 ? 2.2 : long > 16 ? 1.3 : 1);
+  if (dx >= dy) {
+    const m = x0 + dx * at;
+    cutUp(out, r, x0, y0, m - gap / 2, y1);
+    cutUp(out, r, m + gap / 2, y0, x1, y1);
+  } else {
+    const m = y0 + dy * at;
+    cutUp(out, r, x0, y0, x1, m - gap / 2);
+    cutUp(out, r, x0, m + gap / 2, x1, y1);
+  }
+}
+// The low row along the map's north, east and west edges, so the far houses come right up to it. (`place` lays one of a
+// given stretch of the edge.)
+function frontage(out, r) {
+  const along = (from, to, place) => {
+    for (let u = from; u < to; ) {
+      const len = 1.8 + r() * 3,
+        eave = 9 + r() * 6,
+        cap = 5 + r() * 2.5;
+      if (r() > 0.1) place(u, Math.min(to, u + len), eave, cap);
+      u += len + 0.15 + (r() < 0.12 ? 0.8 : 0);
+    }
+  };
+  const DEEP = 2.2;
+  along(1.6, W.y1 + FRONT, (a, b, eave, cap) => {
+    const z = landHeight(W.x1 + 2, (a + b) / 2),
+      x0 = W.x1 + (z + eave + cap) / 16 + 0.25;
+    addHouse(out, r, x0, a, x0 + DEEP, b, eave, cap, true);
+  });
+  along(W.x0 - FRONT, W.x1 + FRONT, (a, b, eave, cap) => addHouse(out, r, a, W.y1 + 0.3, b, W.y1 + 0.3 + DEEP, eave + 4, cap, true));
+  along(-1, W.y1 + FRONT, (a, b, eave, cap) => addHouse(out, r, W.x0 - 0.3 - DEEP, a, W.x0 - 0.3, b, eave + 4, cap, true));
 }
 
-// What makes the far city: its tiers of plain houses, back to front, the three landmarks, and where a few lights are.
-// The same every time.
+// What makes the far city: its tiers of plain houses, back to front, its gardens and trees, the three landmarks, and where
+// a few lights are. The same every time.
 export function backdropLayout() {
-  const tiers = TIERS.map((t) => ({ clay: t.clay, wall: t.wall, boxes: [] })),
-    lights = [];
-  placeHouses(tiers, lights);
-  return {
-    tiers,
-    lights,
-    landmarks: LANDMARKS.map((l) => ({ ...l, z: landHeight(l.x, l.y) })),
-  };
+  const out = { tiers: TIERS.map((t) => ({ clay: t.clay, wall: t.wall, boxes: [] })), lights: [], trees: [], gardens: [] },
+    r = rng(1765);
+  cutUp(out, r, REACH.x0, REACH.y0, REACH.x1, REACH.y1);
+  frontage(out, r);
+  for (const t of out.tiers) t.boxes.sort((a, b) => a.x0 - a.y1 - (b.x0 - b.y1));
+  return { ...out, landmarks: LANDMARKS.map((l) => ({ ...l, z: landHeight(l.x, l.y) })) };
 }
 
 // ---- how it is drawn ----
+// In two lights. By day. And at evening, its own bitmap laid over the first as the sun goes down: what faces south and west
+// has the warm light on it, what is turned from the sun goes violet, and so does the air the further off it is.
+const WARM = [255, 170, 104],
+  COOL = [96, 84, 170],
+  EVENING_AIR = [168, 150, 240]; // (the hour's tint takes most of the blue out of it again: it has to be this blue to end up violet)
+let evening = false;
+const LIT = 0, // faces the sun
+  SHADED = 1, // turned from it
+  BACK = 2, // the far slopes
+  FLAT = 3; // a top, or the ground
+const FACE = [1, 0.84, 0.76, 0.92];
+function tone(c, air, face) {
+  if (!evening) return css(mix(shade(c, FACE[face]), AIR, air));
+  const lit = face === LIT ? mix(c, WARM, 0.55) : face === FLAT ? mix(c, WARM, 0.14) : mix(shade(c, FACE[face]), COOL, 0.55);
+  return css(mix(lit, EVENING_AIR, Math.min(1, air * 1.25)));
+}
 const P = (x, y, z = 0) => [TW * (x + y), TH * (x - y) - z];
 function poly(g, pts, colour) {
   g.fillStyle = colour;
@@ -230,19 +342,32 @@ function hipRoof(g, x0, y0, x1, y1, z, cap, c) {
   poly(g, [P(x1, y0, z), P(x1, y1, z), P(b[0], b[1], top), alongX ? P(b[0], b[1], top) : P(a[0], a[1], top)], c.east);
 }
 function house(g, b, tier) {
-  const air = (c) => css(mix(c, AIR, b.air));
-  const clay = shade(hex(tier.clay), 0.93 + b.tone * 0.14),
-    wall = shade(hex(tier.wall), 0.97 + b.tone * 0.05);
-  const foot = b.z - 6; // (the land falls away a little in front of it)
-  block(g, { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, z: foot, h: b.eave + 6 }, air(wall), air(shade(wall, 0.82)));
-  hipRoof(g, b.x0, b.y0, b.x1, b.y1, b.z + b.eave, b.cap, { south: air(clay), east: air(shade(clay, 0.86)), back: air(shade(clay, 0.76)) });
+  const clay = shade(mix(hex(tier.clay), ROOFS[b.roof], 0.55), 0.95 + b.tone * 0.1),
+    wall = shade(mix(hex(tier.wall), WALLS[b.wall], 0.5), 0.97 + b.tone * 0.05);
+  const down = 2 + 4 * (1 - b.far); // (the land falls away a little in front of it)
+  block(g, { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, z: b.z - down, h: b.eave + down }, tone(wall, b.air, LIT), tone(wall, b.air, SHADED));
+  hipRoof(g, b.x0, b.y0, b.x1, b.y1, b.z + b.eave, b.cap, { south: tone(clay, b.air, LIT), east: tone(clay, b.air, SHADED), back: tone(clay, b.air, BACK) });
 }
-
+const TREE = hex("#4d6236");
+function tree(g, t) {
+  const p = P(t.x, t.y, t.z),
+    w = t.size * 16,
+    c = shade(TREE, 0.85 + t.tone * 0.3);
+  g.fillStyle = tone(c, t.air, SHADED);
+  g.beginPath();
+  g.ellipse(p[0], p[1] - w * 0.7, w, w * 0.75, 0, 0, 6.283);
+  g.fill();
+  g.fillStyle = tone(c, t.air, LIT);
+  g.beginPath();
+  g.ellipse(p[0] - w * 0.15, p[1] - w * 0.95, w * 0.6, w * 0.4, 0, 0, 6.283);
+  g.fill();
+}
 // The ground under the far city: streets gone pale with distance, rock and scrub on the two hills. In coarse quads,
-// lit a little by which way they face.
+// lit a little by which way they face. Next to the map it keeps the colour of the map's own cobbles.
 const STREET = hex("#8d8473"), // in the shade of the houses, mostly
   ROCK = hex("#8f846e"),
   SCRUB = hex("#5f6b42"),
+  GARDEN = hex("#6f7a4c"),
   PINE = hex("#3f5a2c");
 function ground(g) {
   const step = 3;
@@ -267,26 +392,31 @@ function ground(g) {
       rock = hillside(cx, cy),
       base = mix(mix(STREET, SCRUB, Math.min(1, rock * 1.2) * (noise(cx * 0.3, cy * 0.3, 82) > 0.48 ? 0.8 : 0.2)), ROCK, rock * 0.3),
       lit = shade(base, 1 - Math.max(-0.1, Math.min(0.12, lift * 0.04)));
-    const zs = [landHeight(x, y), landHeight(x + step, y), landHeight(x + step, y + step), landHeight(x, y + step)];
-    poly(g, [P(x, y, zs[0]), P(x + step, y, zs[1]), P(x + step, y + step, zs[2]), P(x, y + step, zs[3])], css(mix(lit, AIR, airOver(cx, cy, TH * (cx - cy) - z))));
+    const zs = [landHeight(x, y), landHeight(x + step, y), landHeight(x + step, y + step), landHeight(x, y + step)],
+      air = airOver(cx, cy, TH * (cx - cy) - z) * (0.35 + 0.65 * between(0, 14, past(cx, cy)));
+    poly(g, [P(x, y, zs[0]), P(x + step, y, zs[1]), P(x + step, y + step, zs[2]), P(x, y + step, zs[3])], tone(lit, air, FLAT));
   }
   g.restore();
+}
+function garden(g, b) {
+  poly(g, [P(b.x0, b.y0, b.z), P(b.x1, b.y0, b.z), P(b.x1, b.y1, b.z), P(b.x0, b.y1, b.z)], tone(GARDEN, b.air, FLAT));
 }
 // The wall along the far shore: pale stone a little above the water, in the air's colour the further it runs.
 function shoreWall(g) {
   for (let x = REACH.x0 - 40; x < REACH.x1 + 40; x += 4) {
     if (x > W.x0 - 4 && x < W.x1) continue;
     const dist = Math.abs(x < W.x0 ? W.x0 - x : x - W.x1),
-      c = mix(hex("#b3a88f"), AIR, between(20, GONE_AT, dist)),
       y0 = farShore(x),
       y1 = farShore(x + 4);
-    poly(g, [P(x, y0, 0), P(x + 4, y1, 0), P(x + 4, y1, WATER_Z), P(x, y0, WATER_Z)], css(shade(c, 0.86)));
+    poly(g, [P(x, y0, 0), P(x + 4, y1, 0), P(x + 4, y1, WATER_Z), P(x, y0, WATER_Z)], tone(hex("#b3a88f"), between(20, GONE_AT, dist), SHADED));
   }
 }
 
-// Its masonry after castle() in buildings.js: pale rubble above dark rock.
-const MASONRY = hex("#b2a78d"),
-  STONE = hex("#ada591");
+// Its masonry after castle() in buildings.js: rubble above dark rock. Darker than the map's, for it goes against the air:
+// a landmark is a silhouette, with a side in shade.
+const MASONRY = hex("#94886f"),
+  STONE = hex("#92896f"),
+  DARK = hex("#4d4638");
 function merlons(g, x0, y0, x1, y1, z, colour) {
   // along the top of a wall running from one point to another
   const len = Math.hypot(x1 - x0, y1 - y0),
@@ -298,10 +428,9 @@ function merlons(g, x0, y0, x1, y1, z, colour) {
   }
 }
 function fort(g, x0, y0, x1, y1, z, h, air) {
-  const c = mix(MASONRY, AIR, air),
-    south = css(c),
-    east = css(shade(c, 0.7)),
-    top = css(shade(c, 0.86));
+  const south = tone(MASONRY, air, LIT),
+    east = tone(shade(MASONRY, 0.78), air, SHADED),
+    top = tone(MASONRY, air, FLAT);
   block(g, { x0, y0, x1, y1, z, h }, south, east, top);
   merlons(g, x0, y1, x1, y1, z + h, east); // the far sides first
   merlons(g, x0, y0, x0, y1, z + h, south);
@@ -309,7 +438,7 @@ function fort(g, x0, y0, x1, y1, z, h, air) {
   merlons(g, x1, y0, x1, y1, z + h, east);
 }
 // The rock a landmark stands on: no plinth, a broken foot running down into the hill.
-function rockUnder(g, x0, y0, x1, y1, z, drop, rock, top) {
+function rockUnder(g, x0, y0, x1, y1, z, drop, rock, air, top) {
   const south = [P(x0, y0, z), P(x1, y0, z)],
     east = [P(x1, y0, z), P(x1, y1, z)],
     steps = 14;
@@ -324,8 +453,8 @@ function rockUnder(g, x0, y0, x1, y1, z, drop, rock, top) {
     east.push(P(x1, u, z - d));
   }
   poly(g, [P(x0, y0, z), P(x1, y0, z), P(x1, y1, z), P(x0, y1, z)], top);
-  poly(g, south, css(rock));
-  poly(g, east, css(shade(rock, 0.74)));
+  poly(g, south, tone(rock, air, LIT));
+  poly(g, east, tone(shade(rock, 0.8), air, SHADED));
 }
 // Slits, one over another, on a tower's two faces that show.
 function slits(g, x0, y0, x1, y1, z, h, colour) {
@@ -337,46 +466,45 @@ function slits(g, x0, y0, x1, y1, z, h, colour) {
 }
 function castelo(g, l) {
   const { x, y, z } = l,
-    air = 0.16,
-    top = l.rise - z, // the keep's top
-    rock = mix(ROCK, AIR, air);
+    air = 0.1,
+    top = l.rise - z; // the keep's top
   // pines on the slopes, in clumps, from the back to the front, darker than anything round them
   const pines = [];
-  for (let n = 0; n < 150; n++) {
+  for (let n = 0; n < 170; n++) {
     const a = hash(n, 1, 87) * 6.283,
-      r = 8 + hash(n, 2, 87) * 5.5,
+      r = 7 + hash(n, 2, 87) * 5.5,
       tx = x + Math.cos(a) * r * 1.2,
       ty = y + Math.sin(a) * r;
-    if (noise(tx * 0.3, ty * 0.3, 89) > 0.42) pines.push([tx, ty, hash(n, 3, 87)]);
+    if (noise(tx * 0.3, ty * 0.3, 89) > 0.4 && TH * (tx - ty) - landHeight(tx, ty) > crest(TW * (tx + ty)) + 12) pines.push([tx, ty, hash(n, 3, 87)]);
   }
   pines.sort((a, b) => a[0] - a[1] - (b[0] - b[1]));
   for (const [tx, ty, v] of pines) {
     const p = P(tx, ty, landHeight(tx, ty));
-    const leaf = mix(shade(PINE, 0.8 + v * 0.25), AIR, air + 0.06);
-    g.fillStyle = css(leaf);
+    const leaf = shade(PINE, 0.8 + v * 0.25);
+    g.fillStyle = tone(leaf, air + 0.08, SHADED);
     g.beginPath();
     g.ellipse(p[0], p[1] - 8, 8 + v * 3, 6 + v * 2, 0, 0, 6.283);
     g.fill();
-    g.fillStyle = css(shade(leaf, 1.22)); // lit from above
+    g.fillStyle = tone(leaf, air + 0.08, LIT);
     g.beginPath();
     g.ellipse(p[0] - 1, p[1] - 10.5, 5 + v * 2, 3.2, 0, 0, 6.283);
     g.fill();
   }
   // the rock it stands on, showing below the walls
-  rockUnder(g, x - 9, y - 6.5, x + 9, y + 6.5, z, 40, rock, css(mix(mix(ROCK, SCRUB, 0.5), AIR, air)));
+  rockUnder(g, x - 8, y - 5.5, x + 8, y + 5.5, z, 40, ROCK, air, tone(mix(ROCK, SCRUB, 0.5), air, FLAT));
   const wall = top * 0.46,
     tower = top * 0.72,
-    X = 7.6,
-    Y = 5;
+    X = 6.4,
+    Y = 4.2;
   // far walls and towers, then the keep, then the near ones
   fort(g, x - X, y + Y - 0.8, x + X, y + Y, z, wall, air);
   fort(g, x - X, y - Y, x - X + 0.8, y + Y, z, wall, air);
   fort(g, x - X - 0.8, y + Y - 1.6, x - X + 1.4, y + Y + 0.6, z, tower, air);
   fort(g, x - 0.8, y + Y - 1.6, x + 1.4, y + Y + 0.6, z, tower, air);
   fort(g, x + X - 1.4, y + Y - 1.6, x + X + 0.8, y + Y + 0.6, z, tower, air);
-  fort(g, x - 3.6, y - 1.2, x - 0.2, y + 2.2, z, top, air - 0.04); // the keep, the tallest
-  slits(g, x - 3.6, y - 1.2, x - 0.2, y + 2.2, z, top, css(mix(hex("#4d4638"), AIR, air)));
-  fort(g, x + 1.4, y - 2.2, x + 3.6, y, z, tower * 0.9, air - 0.02);
+  fort(g, x - 3.2, y - 1.2, x - 0.2, y + 1.8, z, top, air - 0.04); // the keep, the tallest
+  slits(g, x - 3.2, y - 1.2, x - 0.2, y + 1.8, z, top, tone(DARK, air, FLAT));
+  fort(g, x + 1.4, y - 2, x + 3.4, y, z, tower * 0.9, air - 0.02);
   fort(g, x + X - 0.8, y - Y, x + X, y + Y, z, wall, air);
   fort(g, x - X, y - Y, x + X, y - Y + 0.8, z, wall, air);
   fort(g, x - X - 0.8, y - Y - 0.6, x - X + 1.4, y - Y + 1.6, z, tower, air);
@@ -395,11 +523,10 @@ function lancet(g, at, u0, u1, z0, z1, colour) {
 // end, towards the Baixa, whole.
 function carmo(g, l) {
   const { x, y, z } = l,
-    air = 0.16,
-    c = mix(STONE, AIR, air),
-    south = css(c),
-    east = css(shade(c, 0.8)),
-    inner = css(shade(c, 0.74)),
+    air = 0.1,
+    south = tone(STONE, air, LIT),
+    east = tone(shade(STONE, 0.8), air, SHADED),
+    inner = tone(shade(STONE, 0.84), air, SHADED),
     sky = HAZE,
     h = l.rise - z,
     x0 = x - 8,
@@ -407,8 +534,7 @@ function carmo(g, l) {
     y0 = y - 2.6,
     y1 = y + 2.6,
     bays = 4;
-  const rock = mix(mix(ROCK, SCRUB, 0.3), AIR, air);
-  rockUnder(g, x0 - 1, y0 - 1, x1 + 4, y1 + 1, z, 30, rock, css(mix(rock, STONE, 0.3)));
+  rockUnder(g, x0 - 1, y0 - 1, x1 + 4, y1 + 1, z, 30, mix(ROCK, SCRUB, 0.3), air, tone(mix(mix(ROCK, SCRUB, 0.3), STONE, 0.3), air, FLAT));
   // the inside of the north wall, and of the west front with its great rose
   poly(g, [P(x0, y1, z), P(x1, y1, z), P(x1, y1, z + h), P(x0, y1, z + h)], inner);
   for (let k = 0; k < bays; k++) {
@@ -419,7 +545,7 @@ function carmo(g, l) {
   poly(g, [P(x0, y0, z), P(x0, y1, z), P(x0, y1, z + h * 1.08), P(x0, y, z + h * 1.24), P(x0, y0, z + h * 1.08)], inner);
   lancet(g, (u, v) => P(x0, u, v), y - 1, y + 1, z + h * 0.52, z + h * 1.08, sky);
   // the floor of the nave, grown over
-  poly(g, [P(x0, y0, z + 1), P(x1, y0, z + 1), P(x1, y1, z + 1), P(x0, y1, z + 1)], css(mix(mix(SCRUB, ROCK, 0.5), AIR, air)));
+  poly(g, [P(x0, y0, z + 1), P(x1, y0, z + 1), P(x1, y1, z + 1), P(x0, y1, z + 1)], tone(mix(SCRUB, ROCK, 0.5), air, FLAT));
   // the arches, one to a bay, from the back to the front
   g.lineWidth = 5;
   g.lineCap = "butt";
@@ -471,36 +597,38 @@ function chancel(g, x0, y0, x1, y1, z, h, south, east, dark) {
 // The Sé: a fortress of a cathedral, two square towers with battlements at its west end, the nave running east from them.
 function se(g, l) {
   const { x, y, z } = l,
-    air = 0.2,
+    air = 0.12,
     h = l.rise - z,
     x0 = x - 5,
     x1 = x + 6,
     y0 = y - 2.2,
     y1 = y + 2.2,
-    c = mix(STONE, AIR, air),
-    clay = mix(hex("#a97660"), AIR, air);
-  const dark = css(mix(hex("#4d4638"), AIR, air));
+    clay = hex("#a97660");
+  const dark = tone(DARK, air, FLAT);
   fort(g, x0, y + 1, x0 + 2.8, y + 3.8, z, h, air);
   slits(g, x0, y + 1, x0 + 2.8, y + 3.8, z, h, dark);
-  block(g, { x0: x0 + 1.4, y0, x1, y1, z, h: h * 0.42 }, css(c), css(shade(c, 0.74)));
-  hipRoof(g, x0 + 1.4, y0, x1, y1, z + h * 0.42, 14, { south: css(clay), east: css(shade(clay, 0.86)), back: css(shade(clay, 0.76)) });
+  block(g, { x0: x0 + 1.4, y0, x1, y1, z, h: h * 0.42 }, tone(STONE, air, LIT), tone(shade(STONE, 0.8), air, SHADED));
+  hipRoof(g, x0 + 1.4, y0, x1, y1, z + h * 0.42, 14, { south: tone(clay, air, LIT), east: tone(clay, air, SHADED), back: tone(clay, air, BACK) });
   fort(g, x0, y - 3.8, x0 + 2.8, y - 1, z, h, air);
   slits(g, x0, y - 3.8, x0 + 2.8, y - 1, z, h, dark);
 }
 const DRAW = { castelo, carmo, se };
 
-// One canvas, of BACKDROP's size: transparent over the air and over the river.
-export function renderBackdrop(layout) {
+// One canvas, of BACKDROP's size: transparent over the air and over the river. `atEvening`: in the evening's light.
+export function renderBackdrop(layout, atEvening = false) {
+  evening = atEvening;
   const c = new OffscreenCanvas(BACKDROP.w, BACKDROP.h),
     g = c.getContext("2d");
   g.setTransform(1 / BACKDROP.scale, 0, 0, 1 / BACKDROP.scale, -BACKDROP.x0 / BACKDROP.scale, -BACKDROP.y0 / BACKDROP.scale);
   ground(g);
   shoreWall(g);
+  for (const b of layout.gardens) garden(g, b);
   // everything from the back to the front, the three landmarks with the rest
   const all = [];
   layout.tiers.forEach((t) => {
     for (const b of t.boxes) all.push({ depth: b.x0 - b.y1, draw: () => house(g, b, t) });
   });
+  for (const t of layout.trees) all.push({ depth: t.x - t.y, draw: () => tree(g, t) });
   for (const l of layout.landmarks) all.push({ depth: l.x - l.y, draw: () => DRAW[l.name](g, l) });
   all.sort((a, b) => a.depth - b.depth);
   for (const o of all) o.draw();
@@ -541,10 +669,12 @@ export function drawAerial(ctx, zoom) {
 // ---- by the hour ----
 const NIGHT_LAND = "rgb(150,150,158)", // down further than the tint takes them: else the air is the brightest thing on the screen at night
   LOW_SUN_AIR = 0.32, // how much further into the air the far city goes when the sun is low
-  LOW_SUN_DIM = 0.5, // and how much of that darkening it takes then: else it outshines the city, whose walls are turned from the sun
+  LOW_SUN_DIM = 0.35, // and how much of that darkening it takes then: else it outshines the city, whose walls are turned from the sun
   LIGHT = "#e9b866";
 // How much of the far city shows through the air at this hour, and how much darker the land and air are.
 export const farClearness = (low) => 1 - LOW_SUN_AIR * low;
+// How much of the evening's picture of it shows.
+export const eveningLight = (h) => Math.min(between(16.6, 18.2, h), 1 - between(19.8, 20.8, h));
 export const landDim = (low, dark) => Math.max(dark, LOW_SUN_DIM * low);
 // Over the far city and the air, under the hour's tint. (The river is not darkened by this: it has its own.)
 export function darkenLand(ctx, dim) {

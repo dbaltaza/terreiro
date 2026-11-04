@@ -47,6 +47,7 @@ const FRAMES = [
   ["edge-north", 76, 92, 1, 12],
   ["edge-east", 150, 30, 1, 12],
   ["edge-close", 150, 40, 2, 12],
+  ["edge-closer", 150, 40, 3, 12],
   // the camera at its limits, from afar: whatever is past the map, with no gap in it
   ["limit-north", 0, 400, 0.25, 12.5],
   ["limit-east", 400, 92, 0.25, 12.5],

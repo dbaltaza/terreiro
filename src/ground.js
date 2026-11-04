@@ -483,11 +483,14 @@ function top(m, x, y) {
 export const WATER_TONES = ["#6f9fa3", "#4a8292", "#417585", "#386878", "#2f5f73"].map(hex);
 export const WATER_STEPS = [
   { at: 0.35, across: 0.3 },
-  { at: 6, across: 1.5 },
+  { at: 4.5, across: 1.5 },
   { at: 14, across: 1.5 },
   { at: 24, across: 1.5 },
 ];
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+// (The matrix has its coarse order in the 2 x 2 blocks and its fine order within them, not the usual way about: from zoom 1/2
+// the screen takes every other pixel, and the usual matrix's every other pixel holds only its four lowest thresholds, so
+// the dither would close to a hard, smooth line. Each of these four lattices holds thresholds spread evenly.)
+const BAYER = [0, 2, 8, 10, 3, 1, 11, 9, 12, 14, 4, 6, 15, 13, 7, 5];
 export function waterTone(dist, x, y) {
   const b = (BAYER[(Math.floor(y) & 3) * 4 + (Math.floor(x) & 3)] + 0.5) / 16;
   let k = 0;

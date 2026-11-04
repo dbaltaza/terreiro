@@ -33,9 +33,9 @@ export const waterGlow = (h) => Math.min(between(16.8, 18.3, h), 1 - between(18.
 
 // (Redder than the sky's own colour, which the tint then has the green of the water turn to sage: it wants more red than
 // that to go gold.)
-const GLOW = [255, 136, 64];
-const GLOW_ALL = 0.22, // the river as a whole, at its most
-  GLOW_PATH = 0.44; // and along the sun's path
+const GLOW = [255, 112, 44];
+const GLOW_ALL = 0.18, // the river as a whole, at its most
+  GLOW_PATH = 0.62; // and along the sun's path
 let glowLayer = null,
   glowKey = "";
 function glowOf(sun, now) {

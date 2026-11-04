@@ -43,7 +43,7 @@ Values are starting points tuned by eye on screen; a change of value needs only 
 ### 4. River
 - Five tones of Tagus green-grey: `#6f9fa3`, `#4a8292`, `#417585`, `#386878`, `#2f5f73`, with a 4 x 4 ordered dither over 1.5 tiles at each threshold and smooth distance. The pale rim narrows from 1 tile to 0.35.
 - Under every quay wall a 1 px `#2b4a55` contact line and a broken 8 px `#2a4f5c` band at alpha .35.
-- Light reflections: boats flipped about the waterline, every other row dropped, alpha .30, rows shifted by 1 px by `sin(row*.7 + t*2)`, clipped to water. Rig shadows at half strength, so they stop reading as oil stains. Of buildings, only the two Torreões reach the water.
+- Light reflections: boats flipped about the waterline, every other row dropped, alpha .30, rows shifted by 1 px by `sin(row*.7 + t*2)`, clipped to water. Rig shadows at half strength, so they stop reading as oil stains. No building is mirrored: the two Torreões were tried, and their reflection read as a stain.
 - A sun path: glints reweighted by hour, 4 times as dense in an 18-tile band along the sun at 6:30-8:30 and 16:30-19:30, in `#ffe7b0` and `#f7c27a`, 3-7 px long. Sparse `#d6eef2` at noon. 0.3 times in `#7f9ccc` at night.
 - The river is the brightest thing at sunset (`lighter`, `rgba(255,176,110,.22)` near 18:30, water only) and darker than the land at night.
 
