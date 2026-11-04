@@ -104,12 +104,15 @@ const force = ({ year, tiles, raised, worn, works, paved }) => `(async()=>{
 })()`;
 const WORKS = ["statue:terreiro:76,20", "arch:terreiro:76.5,35.5", "seawall:terreiro:86,1.8", "pave:terreiro:68,14", "lamps:terreiro:76,30", "lamps:baixa:76.5,62.2"];
 const LOOKS = { year: 1862, tiles: 0.054, raised: 0, worn: 0.55, works: WORKS, paved: 1840 };
+// The work is finished live in the page, as the audit did: a forced save cannot bring a garden or a market hall. What is new
+// is drawn growing in for half a second of the animation clock, which stands still while the city is paused: one frame
+// is let by, to see it, and that clock is moved on past it. The bubbles over people's heads are cleared (the forcing leaves them all alarmed).
 const done = (job, lot) => `(async()=>{const L=await import('/src/life.js');L.finishWork({job:'${job}',lot:${JSON.stringify(lot)}},true);return 1})()`;
 // name, x, y, zoom, hour, what to do once the city of 1862 is up
 const LATER = [
   ["later-city", 76, 30, 1, 12, null],
-  ["later-garden", 64, 8, 3, 12, done("fateGarden", { x0: 61, y0: 6, x1: 61, y1: 6 })],
-  ["later-market", 94, 11, 2, 12, done("market", { x0: 82.5, y0: 6.8, x1: 90.5, y1: 15 })],
+  ["later-garden", 76, 22, 1, 12, done("fateGarden", { x0: 61, y0: 6, x1: 71, y1: 15 })],
+  ["later-market", 86.5, 11, 2, 12, done("market", { x0: 82.5, y0: 6.8, x1: 90.5, y1: 15 })],
   ["later-palace", 58, 25, 2, 12, done("fatePalace", { x0: 55, y0: 20, x1: 55, y1: 20 })],
 ];
 
@@ -127,7 +130,7 @@ let chrome = null, profile = null, ws = null;
 const cleanup = async () => {
   try { ws?.close(); } catch {}
   // (Chrome is waited for, or it writes into the profile as it is being removed)
-  if (chrome && chrome.exitCode === null) {
+  if (chrome && chrome.pid && chrome.exitCode === null) {
     const gone = new Promise((r) => chrome.once("exit", r));
     chrome.kill();
     await Promise.race([gone, sleep(5000)]);
@@ -138,7 +141,7 @@ const cleanup = async () => {
 };
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => cleanup().finally(() => process.exit(130)));
 
-let id = 0;
+let id = 0, hooked = false;
 const waiting = new Map();
 const errors = [];
 const cdp = (method, params = {}) => new Promise((res, rej) => {
@@ -154,6 +157,12 @@ const ev = async (expression) => {
 // (a city is begun afresh each time, unless it is to be read from the save: the page writes its save as it is left)
 const open = async (fresh = true) => {
   const t0 = Date.now();
+  if (!hooked) {
+    // The clock is stopped the moment the page says it is ready, before its first frame: nobody has walked a step, so
+    // where people stand does not depend on how long the load took or when this script looked.
+    await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `Object.defineProperty(window,"ready",{configurable:true,get(){return undefined},set(v){if(v===true&&window.clock)window.clock.paused=true;Object.defineProperty(window,"ready",{value:v,writable:true,configurable:true})}})` });
+    hooked = true;
+  }
   await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?intro=0&seed=7${fresh ? "&reset=1" : ""}` });
   await sleep(1000);
   for (let i = 0; ; i++) {
@@ -187,22 +196,30 @@ const shoot = async (name) => {
   await writeFile(join(outDir, name + ".png"), Buffer.from(r.data, "base64"));
   console.log("shot", name);
 };
-const frame = async (name, x, y, z, h) => {
-  await ev(`clock.paused=true;view(${x},${y},${z});1`);
+const frame = async (name, x, y, z, h, calm = false) => {
+  await ev(`clock.paused=true;view(${x},${y},${z});${calm ? "people.forEach(p=>{p.bubble=null});" : ""}1`);
   await setHour(h);
   await settle();
   await shoot(name);
 };
 const fps = (secs) => ev(`new Promise(r=>{let n=0,t0=performance.now();const f=(t)=>{n++;if(t-t0>=${secs * 1000})r(Math.round(n/((t-t0)/1000)*10)/10);else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
 const want = (n) => !only || only.includes(n);
+const names = [...FRAMES.map((f) => f[0]), "follow", "cost", ...LATER.map((f) => f[0])];
+const unknown = (only || []).filter((n) => !names.includes(n));
+if (unknown.length) (console.error(`unknown name: ${unknown.join(", ")}\nthe names are: ${names.join(", ")}`), process.exit(2));
 
 try {
   await mkdir(outDir, { recursive: true });
   await new Promise((r, j) => (server.once("error", j), server.listen(PORT, "127.0.0.1", r)));
+  // (something already on Chrome's port would be photographed in place of ours)
+  if (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`).then(() => true, () => false)) throw new Error(`port ${DEBUG_PORT} already answers: another Chrome is running there`);
   profile = await mkdtemp(join(process.env.FRAMES_TMP || tmpdir(), "frames-chrome-"));
+  let chromeError = null;
   chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${profile}`, `--window-size=${W},${H}`, "--no-first-run", "--disable-gpu-vsync", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "about:blank"], { stdio: "ignore" });
+  chrome.on("error", (e) => (chromeError = e)); // (as when there is no Chrome at that path)
   let tabs;
-  for (let i = 0; i < 100 && !tabs; i++) { try { tabs = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`)).json(); } catch { await sleep(200); } }
+  for (let i = 0; i < 100 && !tabs && !chromeError; i++) { try { tabs = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`)).json(); } catch { await sleep(200); } }
+  if (chromeError) throw new Error("Chrome did not start: " + chromeError.message);
   if (!tabs) throw new Error("Chrome did not start");
   ws = new WebSocket(tabs.find((t) => t.type === "page").webSocketDebuggerUrl);
   await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
@@ -222,10 +239,14 @@ try {
     await setHour(12.5);
     await cdp("Emulation.setCPUThrottlingRate", { rate: 6 });
     const cost = { cpuSlowedTo: "1/6", seconds: 5, loadMs };
+    cost.samplesPerZoom = 3;
     for (const [key, x, y, z] of [["fpsZoomHalf", 76, 28, 0.5], ["fpsZoomOne", 76, 40, 1]]) {
       await ev(`view(${x},${y},${z});1`);
       await sleep(1500);
-      cost[key] = await fps(5);
+      const got = [];
+      for (let k = 0; k < 3; k++) got.push(await fps(5));
+      cost[key] = [...got].sort((a, b) => a - b)[1]; // the median: a noisy machine spoils one sample, not the baseline
+      cost[key + "Samples"] = got;
     }
     await cdp("Emulation.setCPUThrottlingRate", { rate: 1 });
     await writeFile(join(outDir, "cost.json"), JSON.stringify(cost, null, 2) + "\n");
@@ -253,9 +274,13 @@ try {
     await ev(force(LOOKS));
     await open(false);
     await ev("clock.paused=true;1");
-    if (act) await ev(act);
+    if (act) {
+      await ev(act);
+      await sleep(800);
+      await ev(`import('/src/time.js').then((T)=>{T.anim.t+=5;return 1})`);
+    }
     await sleep(1500);
-    await frame(name, x, y, z, h);
+    await frame(name, x, y, z, h, true);
   }
   // (nothing is left in the save of a profile that is thrown away)
   console.log("page errors:", errors.length, errors.slice(0, 5));
