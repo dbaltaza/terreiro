@@ -28,6 +28,7 @@ const FRAMES = [
   ["city-noon", 76, 28, 0.5, 12.5],
   ["city-late", 76, 28, 0.5, 16.5],
   ["city-sunset", 76, 28, 0.5, 19.1],
+  ["dawn", 76, 28, 0.5, 7],
   ["city-night", 76, 28, 0.5, 22],
   ["city-far", 76, 28, 0.25, 12.5],
   ["terreiro-late", 76, 40, 1, 17],
@@ -168,6 +169,7 @@ const open = async (fresh = true) => {
   await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?intro=0&seed=7${fresh ? "&reset=1" : ""}` });
   await sleep(1000);
   for (let i = 0; ; i++) {
+    if (errors.length) throw new Error("the page threw: " + errors[0]);
     if (i > 480) throw new Error("the city did not load in two minutes");
     if (await ev("window.ready===true").catch(() => false)) break;
     await sleep(250);
@@ -199,6 +201,7 @@ const shoot = async (name) => {
   console.log("shot", name);
 };
 const frame = async (name, x, y, z, h, calm = false) => {
+  if (errors.length) throw new Error("the page threw: " + errors[0]);
   await ev(`clock.paused=true;view(${x},${y},${z});${calm ? "people.forEach(p=>{p.bubble=null});" : ""}1`);
   await setHour(h);
   await settle();
@@ -248,6 +251,16 @@ try {
       const got = [];
       for (let k = 0; k < 3; k++) got.push(await fps(5));
       cost[key] = [...got].sort((a, b) => a - b)[1]; // the median: a noisy machine spoils one sample, not the baseline
+      cost[key + "Samples"] = got;
+    }
+    // and at night (twenty-two hours: lit windows, lanterns, pools), the same way
+    await setHour(22);
+    for (const [key, x, y, z] of [["fpsNightHalf", 76, 28, 0.5], ["fpsNightOne", 76, 40, 1]]) {
+      await ev(`view(${x},${y},${z});1`);
+      await sleep(1500);
+      const got = [];
+      for (let k = 0; k < 3; k++) got.push(await fps(5));
+      cost[key] = [...got].sort((a, b) => a - b)[1];
       cost[key + "Samples"] = got;
     }
     await cdp("Emulation.setCPUThrottlingRate", { rate: 1 });

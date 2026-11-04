@@ -767,30 +767,37 @@ let drawn = [],
 let glowCanvas = null;
 // A street lamp's light, warm on the ground and the walls round it, but not through the house that
 // stands in front of it: cut away by whatever is drawn in front of the lamp, by its own pixels.
-let lampCanvas = null;
 function lampLight(dark) {
   const R = 18,
     W = 2 * R,
     H = 2 * R + 20;
-  lampCanvas ||= new OffscreenCanvas(W, H);
-  const g = lampCanvas.getContext("2d");
   for (const d of drawn) {
     if (!d.light) continue;
     const [cx, cy] = d.light,
       x0 = cx - R,
       y0 = cy - R;
-    g.globalCompositeOperation = "source-over";
-    g.clearRect(0, 0, W, H);
-    const grad = g.createRadialGradient(R, R, 1, R, R + 10, R);
-    grad.addColorStop(0, `rgba(255,200,120,${(0.5 * dark).toFixed(2)})`);
-    grad.addColorStop(1, "rgba(255,200,120,0)");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, W, H);
-    g.globalCompositeOperation = "destination-out";
-    for (const o of drawn) if (o.k > d.k && o.sx < x0 + W && o.sx + o.w > x0 && o.sy < y0 + H && o.sy + o.h > y0) blit(o, g, x0, y0);
+    // The light with what stands in front cut away is kept for each lamp, and made again only when the
+    // houses change or every third of a second (people and boats pass in front): cutting it afresh each
+    // frame, with the big sprites blitted over it, was the dearest thing at night.
+    if (!d.lit || d.litV !== spritesV || anim.t - d.litT > 0.35 || d.litT > anim.t) {
+      const c = (d.lit ||= new OffscreenCanvas(W, H)),
+        g = c.getContext("2d");
+      g.globalCompositeOperation = "source-over";
+      g.clearRect(0, 0, W, H);
+      const grad = g.createRadialGradient(R, R, 1, R, R + 10, R);
+      grad.addColorStop(0, "rgba(255,200,120,.5)");
+      grad.addColorStop(1, "rgba(255,200,120,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = "destination-out";
+      for (const o of drawn) if (o.k > d.k && o.sx < x0 + W && o.sx + o.w > x0 && o.sy < y0 + H && o.sy + o.h > y0) blit(o, g, x0, y0);
+      d.litV = spritesV;
+      d.litT = anim.t;
+    }
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    ctx.drawImage(lampCanvas, x0, y0);
+    ctx.globalAlpha = dark;
+    ctx.drawImage(d.lit, x0, y0);
     ctx.restore();
   }
 }
@@ -859,6 +866,8 @@ function alphaOf(s) {
   return (s.alpha = a);
 }
 
+// Whether any of these (what stands in front of a house) covers the point.
+const coveredBy = (near, px, py) => near.some((o) => px >= o.sx && px < o.sx + o.w && py >= o.sy && py < o.sy + o.h && (o.boat || o.person || o.lots || inBox(o, px, py)));
 // Lit windows at night. More of them, and whiter, as the years go by; each window has its own hours.
 function windowLights(v) {
   const d = darkness();
@@ -869,14 +878,18 @@ function windowLights(v) {
   const h = (clock.t / DAY) * 24;
   ctx.fillStyle = warm;
   const a = Math.min(1, (d - 0.25) * 2);
-  ctx.globalAlpha = a;
   hidBudget = 3;
+  // (the panes and their halos are gathered into two paths and filled once each: a fill for each pane was dear)
+  const halos = new Path2D(),
+    panes = new Path2D();
   // what stands in front of a house and is not a house (people, boats, carts, stalls) hides its windows too
   const before = drawn.filter((o) => o.cid === undefined);
   for (const s of sprites) {
     if (!s.windows || !complexes[s.cid].shown || s.sx > v.x1 || s.sx + s.w < v.x0 || s.sy > v.y1 || s.sy + s.h < v.y0) continue;
     const ws = s.windows,
       hid = hiddenWindows(s);
+    // (only what stands in front of this house and overlaps it is looked at for each pane)
+    const near = before.filter((o) => o.k > s.k && o.sx < s.sx + s.w && o.sx + o.w > s.sx && o.sy < s.sy + s.h && o.sy + o.h > s.sy);
     // (a house still rising out of the ground shows only the windows already risen)
     const risen = s.reveal !== undefined ? s.sy + Math.round(s.h * (1 - Math.min(1, (time - s.reveal) / 2))) : -Infinity;
     for (let k = 0; k < ws.length; k += 2) {
@@ -892,15 +905,16 @@ function windowLights(v) {
         y = ws[k + 1] + 1,
         x2 = ws[k] + pw - 1,
         y2 = ws[k + 1] + ph - 1;
-      // (what stands in front of any corner of the pane covers it)
-      const covered = (px, py) => before.some((o) => o.k > s.k && px >= o.sx && px < o.sx + o.w && py >= o.sy && py < o.sy + o.h && (o.boat || o.person || o.lots || inBox(o, px, py)));
-      if (covered(x, y) || covered(x2, y2) || covered(x2, y) || covered(x, y2)) continue;
-      ctx.globalAlpha = a * 0.22; // a 1 px halo, faint, on the wall round it
-      ctx.fillRect(ws[k] - 1, ws[k + 1] - 1, pw + 2, ph + 2);
-      ctx.globalAlpha = a;
-      ctx.fillRect(ws[k], ws[k + 1], pw, ph);
+      // (what stands in front of the pane's top-left or bottom-right corner covers it)
+      if (near.length && (coveredBy(near, x, y) || coveredBy(near, x2, y2))) continue;
+      halos.rect(ws[k] - 1, ws[k + 1] - 1, pw + 2, ph + 2); // a 1 px halo, faint, on the wall round it
+      panes.rect(ws[k], ws[k + 1], pw, ph);
     }
   }
+  ctx.globalAlpha = a * 0.22;
+  ctx.fill(halos);
+  ctx.globalAlpha = a;
+  ctx.fill(panes);
   ctx.globalAlpha = 1;
 }
 
@@ -908,20 +922,34 @@ function windowLights(v) {
 // soft pool of lantern light round whoever is out. (Pools are for those on the screen, from a zoom of
 // one up, and always for the one followed; the pool is one picture, drawn once for each.)
 let glowPool = null;
+// Whether someone's pool of light may be laid: not when a building stands in front of the person or of
+// the pool's near edge (it would light the wall or roof of that house), and not within a tile of water.
+function poolFits(d, walls) {
+  const [fx, fy] = d.shadow,
+    p = d.person;
+  for (const [dx, dy] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) if (matAt(p.x + dx, p.y + dy) === M.WATER) return false;
+  for (const o of walls) {
+    if (o.k < d.k) continue;
+    for (const [px, py] of [[fx, fy], [fx, fy - 10], [fx, fy + 6], [fx - 14, fy], [fx + 14, fy]])
+      if (px >= o.sx && px < o.sx + o.w && py >= o.sy && py < o.sy + o.h && inBox(o, px, py)) return false;
+  }
+  return true;
+}
 function nightLights(v, dark) {
   if (dark < 0.3) return;
   const a = Math.min(1, (dark - 0.3) * 2);
+  const walls = v.s >= 1 ? drawn.filter((o) => o.cid !== undefined) : [];
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
   for (const d of drawn) {
     if (d.boat && d.foot && d.boat.state !== "away") {
       const [fx, fy] = d.foot;
-      ctx.globalAlpha = a * (0.55 + 0.15 * Math.sin(anim.t * 3 + fx));
+      ctx.globalAlpha = a * (0.85 + 0.15 * Math.sin(anim.t * 3 + fx));
       ctx.fillStyle = "#f0b860";
       ctx.fillRect(fx, fy + 1, 1, 8);
-      ctx.globalAlpha *= 0.4;
+      ctx.globalAlpha *= 0.5;
       ctx.fillRect(fx - 1, fy + 3, 3, 4);
-    } else if (d.person && d.shadow && (v.s >= 1 || d.person === selected)) {
+    } else if (d.person && d.shadow && (v.s >= 1 || d.person === selected) && poolFits(d, walls)) {
       if (!glowPool) {
         glowPool = new OffscreenCanvas(56, 32);
         const g = glowPool.getContext("2d");
@@ -933,7 +961,8 @@ function nightLights(v, dark) {
         g.fillStyle = gr;
         g.fillRect(-28, -28, 56, 56);
       }
-      ctx.globalAlpha = a;
+      // (a little different for each person, and fainter in a crowd at the closer zooms)
+      ctx.globalAlpha = a * (0.55 + 0.35 * ((d.person.id ?? d.sx) % 5) / 4) * (v.s >= 2 ? 1 : 0.8);
       ctx.drawImage(glowPool, d.shadow[0] - 28, d.shadow[1] - 16);
     }
   }
