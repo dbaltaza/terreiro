@@ -400,8 +400,10 @@ test("each way in and out goes only where it makes sense", () => {
     }
   // every voice has more than one close wherever closes are given, so none is a tic
   for (const l of LANGS)
-    for (const intent of ["hunger", "fear", "anger", "tired", "dear", "weather", "work", "proud", "edict", "governor", "workView"])
+    for (const intent of ["hunger", "anger", "tired", "dear", "weather", "work", "proud", "edict", "governor", "workView"])
       for (const v of VOICES) assert.ok(DATA[l][intent].filter((f) => f.part === "close" && f.voice === v && f.mood == null).length >= 2, `${l} ${intent} ${v}`);
+  // (and a fright is no grievance: only a prayer closes it)
+  for (const l of LANGS) for (const f of DATA[l].fear) if (f.part === "close") assert.equal(f.voice, "devout", f.t);
 });
 test("someone who approves does not end on a groan, nor someone against on thanks", () => {
   const GRIM = { en: ["God help us.", "Lord have mercy.", "Always the same.", "And nobody cares."], pt: ["Valha-me Deus.", "Deus nos acuda.", "É sempre o mesmo.", "E ninguém quer saber."] };
