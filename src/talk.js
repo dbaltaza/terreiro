@@ -65,8 +65,9 @@ export const SUBJECTS = [
   // (a firm view of the governor is brought up whether or not there is a session, but never ahead of a trouble)
   { intent: "governor", kind: "claim", weighs: (p, q, c) => {
       const v = Math.abs(viewOf(p, "gov"));
-      // (with no session it stays under the lightest trouble, a dear market's 0.25; two edicts felt are enough to have a view)
-      return Math.max(!!c.session?.(p) && 0.35 + 0.1 * v, v >= 0.15 && 0.17 + 0.07 * v);
+      // (with no session it stays under the lightest trouble, a dear market's 0.25, and just high enough to beat the weather
+      // now and then, give or take; two edicts felt are enough to have a view)
+      return Math.max(!!c.session?.(p) && 0.35 + 0.1 * v, v >= 0.15 && 0.23 + 0.01 * v);
     }, topic: () => "gov" },
   ...AIM_KINDS.map((aim) => ({ intent: "aim." + aim, kind: AIM_TALK[aim][0], weighs: (p, q) => !!aimToTell(p, q, aim) && AIM_TALK[aim][1], vars: (p, q) => aimWords(aimToTell(p, q, aim) || {}) })),
   { intent: "scarBad", kind: "trouble", weighs: (p, q) => { const m = tale(p, q, false); return !!m && 0.3 + 0.5 * Math.abs(m.now); }, vars: (p, q) => ({ who: tale(p, q, false)?.name }) },
