@@ -19,13 +19,14 @@ const C = {
   wet: hex("#8d7c5c"),
   grass: [hex("#646b31"), hex("#505f2b"), hex("#727a39")],
   site: [hex("#a48a68"), hex("#968060"), hex("#b29875")],
-  water: [hex("#5b9ac0"), hex("#4583ae"), hex("#3c76a0"), hex("#356b94")],
+  contact: hex("#2b4a55"), // the line where a quay wall meets the water
+  underWall: hex("#2a4f5c"), // and the dark it throws down it, here and there
   soil: [hex("#6b5040"), hex("#57412f"), hex("#433226"), hex("#33271f")],
   wallStone: hex("#b3a88f"),
   algae: hex("#55684a"),
-  rim: hex("#9fd0e0"),
-  cutTop: hex("#3e7ba3"),
-  cutBottom: hex("#1f3f5c"),
+  rim: hex("#6f9fa3"),
+  cutTop: hex("#2f5f73"),
+  cutBottom: hex("#1a3846"),
 };
 
 
@@ -164,11 +165,11 @@ export function renderShadows(sun) {
 
 // Distance to land in tiles, for the colour of the water (chamfer distance, 4 cells per tile).
 const SD = 4;
-let shoreD;
+let shoreD, shoreFar;
 export function buildShore() {
   const nx = (W.x1 - W.x0) * SD,
     ny = (W.y1 - W.y0) * SD;
-  shoreD = new Float32Array(nx * ny);
+  const near = (shoreD = new Float32Array(nx * ny));
   for (let j = 0; j < ny; j++)
     for (let i = 0; i < nx; i++) shoreD[j * nx + i] = waterAt(W.x0 + (i + 0.5) / SD, W.y0 + (j + 0.5) / SD) ? 1e9 : 0; // shown or not: the river's bands run on under the cut
   const pass = (j0, j1, dj, i0, i1, di) => {
@@ -184,15 +185,64 @@ export function buildShore() {
         shoreD[n] = v;
       }
   };
-  pass(0, ny, 1, 0, nx, 1);
-  pass(ny - 1, -1, -1, nx - 1, -1, -1);
+  const chamfer = (field) => {
+    shoreD = field;
+    pass(0, ny, 1, 0, nx, 1);
+    pass(ny - 1, -1, -1, nx - 1, -1, -1);
+    return field;
+  };
+  // Out in the river a tone goes by the distance to the shore itself, not to what stands out from it on legs or runs down
+  // into deep water: else the tones go round a pier in a tongue, like the lines of a map.
+  const open = shoreD.slice();
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const m = matAt(W.x0 + (i + 0.5) / SD, W.y0 + (j + 0.5) / SD);
+      if (m === M.PIER || m === M.STEPS) open[j * nx + i] = 1e9;
+    }
+  shoreFar = blurred(chamfer(open), nx, ny, 8);
+  chamfer(near);
 }
-function shoreDist(x, y) {
-  const nx = (W.x1 - W.x0) * SD;
-  const i = Math.floor((x - W.x0) * SD),
-    j = Math.floor((y - W.y0) * SD);
-  if (i < 0 || j < 0 || i >= nx || j >= (W.y1 - W.y0) * SD) return 99;
-  return shoreD[j * nx + i] / SD;
+// A field with its creases taken out: where the distance to two parts of the shore meets it folds sharply, and that fold
+// would show as a corner in the tones. (A box blur, twice, each way: `r` cells either side.)
+function blurred(from, nx, ny, r) {
+  let a = from,
+    out;
+  for (let k = 0; k < 2; k++) {
+    out = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += a[j * nx + Math.max(0, Math.min(nx - 1, i))];
+      for (let i = 0; i < nx; i++) {
+        out[j * nx + i] = sum / (2 * r + 1);
+        sum += a[j * nx + Math.min(nx - 1, i + r + 1)] - a[j * nx + Math.max(0, i - r)];
+      }
+    }
+    a = out;
+    out = new Float32Array(nx * ny);
+    for (let i = 0; i < nx; i++) {
+      let sum = 0;
+      for (let j = -r; j <= r; j++) sum += a[Math.max(0, Math.min(ny - 1, j)) * nx + i];
+      for (let j = 0; j < ny; j++) {
+        out[j * nx + i] = sum / (2 * r + 1);
+        sum += a[Math.min(ny - 1, j + r + 1) * nx + i] - a[Math.max(0, j - r) * nx + i];
+      }
+    }
+    a = out;
+  }
+  return out;
+}
+// A field read smoothly between its cells, so a tone's edge has no teeth, in tiles (99 off the map).
+function shoreDist(field, x, y) {
+  const nx = (W.x1 - W.x0) * SD,
+    ny = (W.y1 - W.y0) * SD;
+  const fx = (x - W.x0) * SD - 0.5,
+    fy = (y - W.y0) * SD - 0.5,
+    i = Math.floor(fx),
+    j = Math.floor(fy);
+  if (i < 0 || j < 0 || i + 1 >= nx || j + 1 >= ny) return 99;
+  const u = fx - i,
+    v = fy - j;
+  return ((field[j * nx + i] * (1 - u) + field[j * nx + i + 1] * u) * (1 - v) + (field[(j + 1) * nx + i] * (1 - u) + field[(j + 1) * nx + i + 1] * u) * v) / SD;
 }
 
 const tri = (a, n) => a[Math.min(a.length - 1, Math.floor(n * a.length))];
@@ -431,10 +481,53 @@ function top(m, x, y) {
   return C.sand[0];
 }
 
-// Flat bands of water: a light rim at the shore, then darker with distance.
-function water(x, y) {
-  const d = shoreDist(x, y);
-  return C.water[d < 1 ? 0 : d < 6 ? 1 : d < 14 ? 2 : 3];
+// The Tagus: five tones of green-grey, a narrow pale rim at the shore and darker with distance, each running into the
+// next through a 4 x 4 ordered dither on the pixel grid. `at`: how far from land a tone gives way to the next, `across`:
+// over how many tiles. (The rim's is short: as wide as the others it is a halo round every pier.)
+export const WATER_TONES = ["#6f9fa3", "#4a8292", "#417585", "#386878", "#2f5f73"].map(hex);
+export const WATER_STEPS = [
+  { at: 0.35, across: 0.3 },
+  { at: 6, across: 1.5 },
+  { at: 14, across: 1.5 },
+  { at: 24, across: 1.5 },
+];
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+export function waterTone(dist, x, y) {
+  const b = (BAYER[(Math.floor(y) & 3) * 4 + (Math.floor(x) & 3)] + 0.5) / 16;
+  let k = 0;
+  for (const s of WATER_STEPS) {
+    if ((dist - s.at) / s.across + 0.5 <= b) break;
+    k++;
+  }
+  return WATER_TONES[k];
+}
+// How many pixels a point of the water lies below a quay wall, straight down the screen: 0 if it is further than that.
+// (A beach or the lowest step comes down to the water with no wall to speak of.)
+const WALL_REACH = 8;
+export function belowWall(x, y) {
+  for (let n = 1; n <= WALL_REACH; n++) {
+    const px = x - n / (2 * TH),
+      py = y + n / (2 * TH),
+      m = matAt(px, py);
+    if (m === M.WATER) continue;
+    return m !== -1 && groundH(px, py) >= WATER_Z + 3 ? n : 0;
+  }
+  return 0;
+}
+function water(x, y, sx, sy) {
+  // the true distance for the rim, right against what stands in the water; past it the river's own, which wanders a little,
+  // as a current does
+  const near = shoreDist(shoreD, x, y),
+    k = Math.min(1, Math.max(0, (near - 0.5) * 2)),
+    far = shoreDist(shoreFar, x, y) + (noise(x * 0.045, y * 0.13, 52) - 0.5) * 4 * Math.min(1, near / 4);
+  const c = waterTone(near + (far - near) * k * k * (3 - 2 * k), sx, sy);
+  if (near > 1) return c;
+  // under a quay wall: a dark line where it meets the water, and under it a broken band
+  const n = belowWall(x, y);
+  if (!n) return c;
+  if (n === 1) return C.contact;
+  const along = noise((x + y) * 0.8, 3, 53);
+  return along > 0.4 && n <= 3 + along * 6 ? mix(c, C.underWall, 0.35) : c;
 }
 
 // Colour of a vertical face of the ground: quay walls, steps and the cut edges.
@@ -484,7 +577,7 @@ function pixel(sx, sy) {
     // Hit. A surface if we came down onto it, a vertical face if we crossed into it sideways.
     if (z > h - 0.75 && (prevIn || z === 0)) {
       const m = matAt(x, y);
-      if (m === M.WATER) return water(x, y);
+      if (m === M.WATER) return water(x, y, sx, sy);
       return top(m, x, y);
     }
     const edge = !prevIn;

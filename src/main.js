@@ -2,6 +2,7 @@ import { toScreen, TW, TH } from "./iso.js";
 import { complexes, buildings, W, M, NX, NY, matAt, mat, shown, R, opened, version } from "./world.js";
 import { buildShore, CHUNK, paving, SHADE_R } from "./ground.js";
 import { drawBoatShadow } from "./boatshadow.js";
+import { drawBoatReflection, drawTowerReflections, mirrorTower } from "./reflect.js";
 import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
 import { venue } from "./places.js";
 import { possibleWorks, makeWork } from "./works.js";
@@ -121,6 +122,8 @@ function addParts({ ids, parts, heights: hs, chimneys }, reveal) {
   ids.forEach((id, k) => (complexes[id].chimneys = chimneys[k]));
   for (const s of sprites) if (ids.includes(s.cid)) noLongerReceives(s);
   sprites = sprites.filter((s) => !ids.includes(s.cid));
+  // (before their heights go to the workers)
+  for (const id of ids) if (buildings.some((b) => b.ci === id && /Torreão/.test(b.name))) mirrorTower(id, parts.filter((p) => p.id === id), complexes[id].lots.some((l) => l.state === "cage" || l.state === "plan"));
   for (const p of parts) {
     // the houses inside this piece, clipped to it: for ordering it against pieces of other blocks
     const lots = [];
@@ -452,6 +455,14 @@ function silhouette(c) {
     silhouettes.set(c, s);
   }
   return s;
+}
+// What the water mirrors, on it, under the shadows and everything that stands.
+function castReflections(list, v) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  drawTowerReflections(ctx, anim.t, v, (id) => complexes[id].shown);
+  for (const d of list) if (d.boat) drawBoatReflection(ctx, d, anim.t, v);
+  ctx.restore();
 }
 function castShadows(list, v) {
   const sun = sunAt(hour());
@@ -804,6 +815,7 @@ function drawNear(v) {
   const visible = [...sprites, ...drawables(anim.t)].filter((d) => d.sx < v.x1 && d.sx + d.w > v.x0 && d.sy < v.y1 && d.sy + d.h > v.y0 && onShow(d));
   standing = visible.filter((d) => d.zs);
   onScreen = new Set(visible);
+  castReflections(visible, v);
   castShadows(visible, v);
   // soft contact shadows under people and props, on the ground before anything stands on it
   ctx.fillStyle = `rgba(58,38,30,${0.28 - 0.1 * sunAt(hour()).strength})`;

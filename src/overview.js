@@ -7,7 +7,7 @@ import { screenBounds } from "./ground.js";
 
 export const SCALE = 4; // map pixels to one overview pixel
 const GROUND = {
-  [M.WATER]: hex("#4583ae"),
+  [M.WATER]: hex("#417585"),
   [M.QUAY]: hex("#cdc4ad"),
   [M.SQUARE]: hex("#ddd5c3"),
   [M.STREET]: hex("#9e9381"),

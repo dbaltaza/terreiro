@@ -10,7 +10,8 @@ const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the f
 import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
-import { hour, clock, DAY, anim, year } from "./time.js";
+import { hour, clock, DAY, anim, year, sunAt, darkness } from "./time.js";
+import { drawRiverLight, drawRiverDark, glintWeight, glintsMost, goldenHour } from "./reflect.js";
 import { paving, pavingFor, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
 import { YARD_WORKS, YARD_ERAS, yardEra, hullKind, shipName, ENGINE_SHOP, FOUNDRY, GANTRY_X, fleetFor, riverEra, VESSELS, SMOKES, FITTED } from "./ribeira.js";
 import { seeded } from "./run.js";
@@ -1127,6 +1128,19 @@ function addAmbient() {
       y = W.y0 + r() * -W.y0;
     if (waterAt(x, y) && noise(x * 0.05, y * 0.35, 30) > 0.6) glints.push({ x, y, p: r() * 10, len: 2 + Math.floor(r() * 2) });
   }
+  // and as many again three times over, for when the sun is low: not by the river's chance, which others go on to use.
+  // `k`: how late a glint comes out as the river's store of them is drawn on (see glintWeight), the first lot first of all.
+  // In that order, so a frame need only go as far as the hour lets it.
+  glints.forEach((g, n) => (g.k = hash(n, 3, 61) * 0.25));
+  for (let n = 0, more = glints.length * 3; more > 0 && n < 40000; n++) {
+    const x = W.x0 + hash(n, 1, 62) * (W.x1 - W.x0),
+      y = W.y0 + hash(n, 2, 62) * -W.y0;
+    if (!waterAt(x, y) || noise(x * 0.05, y * 0.35, 30) < 0.42) continue;
+    glints.push({ x, y, p: hash(n, 3, 62) * 10, len: 2 + Math.floor(hash(n, 4, 62) * 2), k: 0.25 + hash(n, 5, 62) * 0.75 });
+    more--;
+  }
+  for (const g of glints) (g.at = toScreen(g.x, g.y, WATER_Z)), (g.gold = 3 + Math.floor(hash(g.x * 64, g.y * 64, 63) * 5));
+  glints.sort((a, b) => a.k - b.k);
   for (let k = 0; k < 4000 && swells.length < 360; k++) {
     const x = W.x0 + Math.random() * (W.x1 - W.x0),
       y = W.y0 + Math.random() * -W.y0;
@@ -1792,8 +1806,12 @@ function dustDrawables() {
 
 // Drawn on the water, under every sprite.
 export function drawWater(ctx, v, t) {
+  const h = hour(),
+    sun = sunAt(h);
+  drawRiverLight(ctx, h, sun, t);
+  drawRiverDark(ctx, darkness(h), t);
   // the swell: long low ridges drifting slowly downriver, a shade lighter than the water
-  ctx.fillStyle = "rgba(126,184,212,0.45)";
+  ctx.fillStyle = "rgba(120,170,176,0.35)";
   for (const g of swells) {
     const x = g.x + ((t * 0.12 + g.p) % 6) - 3;
     const [sx, sy] = toScreen(x, g.y, WATER_Z);
@@ -1802,21 +1820,36 @@ export function drawWater(ctx, v, t) {
     if (fade < 0.25) continue;
     ctx.fillRect(Math.round(sx), Math.round(sy), Math.round(g.len * fade), 1);
   }
-  // glints: catching the sun where they are, and going out
+  // glints: catching the sun where they are, and going out; gold and longer on the sun's path when it is low, few and
+  // blue at night (see glintWeight)
+  const gold = goldenHour(h) > 0,
+    dark = darkness(h) > 0.5,
+    most = glintsMost(h);
   for (const g of glints) {
-    const [sx, sy] = toScreen(g.x, g.y, WATER_Z);
-    if (sx < v.x0 - 4 || sx > v.x1 || sy < v.y0 || sy > v.y1 || matAt(g.x, g.y) === -1) continue;
+    if (g.k * 4 >= most) break;
+    const [sx, sy] = g.at;
+    if (sx < v.x0 - 8 || sx > v.x1 || sy < v.y0 || sy > v.y1) continue;
     const ph = (t * 0.45 + g.p) % 3;
     if (ph > 1) continue;
+    const w = g.k < 0.25 && !gold ? most : glintWeight(h, g.x, g.y, sun);
+    if (g.k * 4 >= w || matAt(g.x, g.y) === -1) continue;
     const bright = ph > 0.3 && ph < 0.7;
-    ctx.fillStyle = bright ? "#d6eef2" : "#8cc3d8";
-    ctx.fillRect(Math.round(sx) - (bright ? 1 : 0), Math.round(sy), g.len + (bright ? 2 : 0), 1);
+    if (gold) {
+      ctx.fillStyle = bright && w > 1.5 ? "#ffe7b0" : "#f7c27a";
+      ctx.fillRect(Math.round(sx), Math.round(sy), w > 1.5 ? g.gold : g.len, 1);
+    } else if (dark) {
+      ctx.fillStyle = "#7f9ccc";
+      ctx.fillRect(Math.round(sx), Math.round(sy), g.len, 1);
+    } else {
+      ctx.fillStyle = bright ? "#d6eef2" : "#8fbac2";
+      ctx.fillRect(Math.round(sx) - (bright ? 1 : 0), Math.round(sy), g.len + (bright ? 2 : 0), 1);
+    }
   }
   // wakes: spreading out either side behind the boat, and fading
   for (const w of wakes) {
     const spread = w.age * 0.55;
     ctx.globalAlpha = Math.max(0, 1 - w.age / 2.4);
-    ctx.fillStyle = w.age < 0.8 ? "#e3f2f4" : "#b5dbe8";
+    ctx.fillStyle = w.age < 0.8 ? "#e3f2f4" : "#b4d3d6";
     for (const s of [-1, 1]) {
       const [sx, sy] = toScreen(w.x + w.px * spread * s, w.y + w.py * spread * s, WATER_Z + 3); // at the waterline
       ctx.fillRect(Math.round(sx), Math.round(sy), 2, 1);
@@ -1839,9 +1872,9 @@ export function drawWater(ctx, v, t) {
         ctx.fill();
       };
       // the flood over everything that stands at the water's edge, deeper and darker where it is deep
-      sheet([[W.x0, -4.6], [W.x1, -4.6], [W.x1, up], [W.x0, up]], "rgba(77,140,180,0.82)");
-      sheet([[112, -14.2], [114.6, -14.2], [114.6, -4.6], [112, -4.6]], "rgba(77,140,180,0.82)"); // over the pier
-      sheet([[W.x0, Math.max(-4.6, up - 1.2)], [W.x1, Math.max(-4.6, up - 1.2)], [W.x1, up], [W.x0, up]], "rgba(140,196,222,0.55)"); // shallower at the front
+      sheet([[W.x0, -4.6], [W.x1, -4.6], [W.x1, up], [W.x0, up]], "rgba(74,130,146,0.82)");
+      sheet([[112, -14.2], [114.6, -14.2], [114.6, -4.6], [112, -4.6]], "rgba(74,130,146,0.82)"); // over the pier
+      sheet([[W.x0, Math.max(-4.6, up - 1.2)], [W.x1, Math.max(-4.6, up - 1.2)], [W.x1, up], [W.x0, up]], "rgba(140,186,194,0.55)"); // shallower at the front
       // the water running over the stones: ripples going in as it rises, out as it falls
       ctx.fillStyle = "rgba(214,238,244,0.7)";
       for (let y = -4.2; y < up - 0.3; y += 0.7)
@@ -1964,7 +1997,7 @@ export function drawAir(ctx, v, t) {
         const [sx, sy] = toScreen(p.x, p.y);
         const X = Math.round(sx),
           Y = Math.round(sy);
-        ctx.fillStyle = "rgba(91,154,192,0.9)";
+        ctx.fillStyle = "rgba(92,146,158,0.9)";
         ctx.fillRect(X - 6, Y - 4, 13, 5);
         ctx.fillStyle = "#e3f2f4";
         ctx.fillRect(X - 6 + Math.round(Math.sin(t * 8 + p.id) * 1), Y - 5, 5, 1);
