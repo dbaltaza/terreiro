@@ -127,7 +127,7 @@ function addParts({ ids, parts, heights: hs, chimneys }, reveal) {
       const a = [Math.max(l.x0, p.rect[0]), Math.max(l.y0, p.rect[1]), Math.min(l.x1, p.rect[2]), Math.min(l.y1, p.rect[3])];
       if (a[0] < a[2] && a[1] < a[3] && l.state !== "plan") lots.push(a);
     }
-    const sprite = { canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect, cid: p.id, windows: p.windows, reveal, lots };
+    const sprite = { canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect, cid: p.id, windows: p.windows, paneSizes: p.paneSizes, reveal, lots };
     sprites.push(sprite);
     receives(sprite, p.zs, p.kinds, p.unders);
   }
@@ -701,7 +701,7 @@ function frame(now) {
   drawWorldMarks(ctx, v, anim.t);
   night();
   if (!far && darkness() > 0) glowing(), lampLight(darkness());
-  if (!far) windowLights(v), drawLights(ctx, v, darkness());
+  if (!far) windowLights(v), drawLights(ctx, v, darkness()), nightLights(v, darkness());
   drawMarks(ctx, v, anim.t, cam.zf, cutByScene);
   showZoom();
 }
@@ -864,11 +864,12 @@ function windowLights(v) {
   const d = darkness();
   if (d < 0.25) return;
   const y = year();
-  const share = y < 1850 ? 0.05 : y < 1910 ? 0.14 : y < 1960 ? 0.3 : y < 2000 ? 0.45 : 0.55;
-  const warm = y < 1910 ? "#f2c46a" : y < 1960 ? "#f6dc98" : "#fbeec4";
+  const share = y < 1850 ? 0.14 : y < 1910 ? 0.14 : y < 1960 ? 0.3 : y < 2000 ? 0.45 : 0.55;
+  const warm = y < 1910 ? "#ffcf7a" : y < 1960 ? "#f6dc98" : "#fbeec4";
   const h = (clock.t / DAY) * 24;
   ctx.fillStyle = warm;
-  ctx.globalAlpha = Math.min(1, (d - 0.25) * 2);
+  const a = Math.min(1, (d - 0.25) * 2);
+  ctx.globalAlpha = a;
   hidBudget = 3;
   // what stands in front of a house and is not a house (people, boats, carts, stalls) hides its windows too
   const before = drawn.filter((o) => o.cid === undefined);
@@ -884,13 +885,59 @@ function windowLights(v) {
       if ((r % 1000) / 1000 > share) continue;
       if ((h + (r % 7)) % 24 > 23.5 + (r % 3)) continue;
       if (hid[k / 2] || ws[k + 1] < risen) continue;
+      // the whole pane, as wide and tall as that floor's panes are
+      const pw = s.paneSizes?.[k] ?? 2,
+        ph = s.paneSizes?.[k + 1] ?? 3;
       const x = ws[k] + 1,
-        y = ws[k + 1] + 1;
-      if (before.some((o) => o.k > s.k && x >= o.sx && x < o.sx + o.w && y >= o.sy && y < o.sy + o.h && (o.boat || o.person || o.lots || inBox(o, x, y)))) continue;
-      ctx.fillRect(ws[k], ws[k + 1], 2, 3);
+        y = ws[k + 1] + 1,
+        x2 = ws[k] + pw - 1,
+        y2 = ws[k + 1] + ph - 1;
+      // (what stands in front of any corner of the pane covers it)
+      const covered = (px, py) => before.some((o) => o.k > s.k && px >= o.sx && px < o.sx + o.w && py >= o.sy && py < o.sy + o.h && (o.boat || o.person || o.lots || inBox(o, px, py)));
+      if (covered(x, y) || covered(x2, y2) || covered(x2, y) || covered(x, y2)) continue;
+      ctx.globalAlpha = a * 0.22; // a 1 px halo, faint, on the wall round it
+      ctx.fillRect(ws[k] - 1, ws[k + 1] - 1, pw + 2, ph + 2);
+      ctx.globalAlpha = a;
+      ctx.fillRect(ws[k], ws[k + 1], pw, ph);
     }
   }
   ctx.globalAlpha = 1;
+}
+
+// Warmth that is not the sun's, at night: a boat's stern light, a streak on the water under her, and a
+// soft pool of lantern light round whoever is out. (Pools are for those on the screen, from a zoom of
+// one up, and always for the one followed; the pool is one picture, drawn once for each.)
+let glowPool = null;
+function nightLights(v, dark) {
+  if (dark < 0.3) return;
+  const a = Math.min(1, (dark - 0.3) * 2);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  for (const d of drawn) {
+    if (d.boat && d.foot && d.boat.state !== "away") {
+      const [fx, fy] = d.foot;
+      ctx.globalAlpha = a * (0.55 + 0.15 * Math.sin(anim.t * 3 + fx));
+      ctx.fillStyle = "#f0b860";
+      ctx.fillRect(fx, fy + 1, 1, 8);
+      ctx.globalAlpha *= 0.4;
+      ctx.fillRect(fx - 1, fy + 3, 3, 4);
+    } else if (d.person && d.shadow && (v.s >= 1 || d.person === selected)) {
+      if (!glowPool) {
+        glowPool = new OffscreenCanvas(56, 32);
+        const g = glowPool.getContext("2d");
+        g.translate(28, 16);
+        g.scale(1, 0.57);
+        const gr = g.createRadialGradient(0, 0, 0, 0, 0, 28);
+        gr.addColorStop(0, "rgba(255,180,100,.28)");
+        gr.addColorStop(1, "rgba(255,180,100,0)");
+        g.fillStyle = gr;
+        g.fillRect(-28, -28, 56, 56);
+      }
+      ctx.globalAlpha = a;
+      ctx.drawImage(glowPool, d.shadow[0] - 28, d.shadow[1] - 16);
+    }
+  }
+  ctx.restore();
 }
 
 // Whether a prop's own picture covers a point (its pixels, not just its box).

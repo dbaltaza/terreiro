@@ -1527,13 +1527,21 @@ function renderPart(g, rect) {
   ctx.putImageData(img, 0, 0);
   crosses(ctx, c, rect, sx0, sy0);
   // the top-left pixel of each window pane, in map pixels, to light at night
-  const windows = [];
+  // (and how wide and tall each pane is, a pair for each, since the floors' panes differ in size)
+  const windows = [],
+    paneSizes = [];
   for (let j = 1; j < h; j++)
     for (let i = 1; i < w; i++) {
       const n = j * w + i;
-      if (pane[n] && !pane[n - 1] && !pane[n - w] && sid[n] > 0) windows.push(sx0 + i, sy0 + j);
+      if (!(pane[n] && !pane[n - 1] && !pane[n - w] && sid[n] > 0)) continue;
+      let pw = 1,
+        ph = 1;
+      while (pw < 6 && i + pw < w && pane[n + pw]) pw++;
+      while (ph < 8 && j + ph < h && pane[n + ph * w]) ph++;
+      windows.push(sx0 + i, sy0 + j);
+      paneSizes.push(pw, ph);
     }
-  return { canvas, sx: sx0, sy: sy0, rect, windows, zs, kinds, unders };
+  return { canvas, sx: sx0, sy: sy0, rect, windows, paneSizes, zs, kinds, unders };
 }
 
 // The iron cross on the top of each church tower (too fine for the height field: drawn over the sprite).

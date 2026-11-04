@@ -16,7 +16,7 @@ import { seeded } from "./run.js";
 import { threadFor, rumour, believers, inFact } from "./thread.js";
 import * as E from "./economy.js";
 import { T, res as resName, districtName, hullStage } from "./text.js";
-import { CAFES, STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
+import { LANTERNS, CAFES, STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
 import { makeWork, districtRect, WORKS, possibleWorks, STATUES, renewable } from "./works.js";
 
 export { path, cellAt, STATUE };
@@ -1676,8 +1676,32 @@ function fresh(d) {
   }
   return d;
 }
+// A votive lantern: an iron post, and a small glass lit from within. Made once.
+let lanternArt = null;
+function lanternSprite(x, y) {
+  if (!lanternArt) {
+    const c = new OffscreenCanvas(5, 15),
+      g = c.getContext("2d");
+    g.fillStyle = "#2c2622";
+    g.fillRect(2, 5, 1, 10); // the post
+    g.fillRect(1, 4, 3, 1); // the cap
+    g.fillRect(1, 8, 3, 1); // the foot of the glass
+    g.fillRect(1, 5, 1, 3);
+    g.fillRect(3, 5, 1, 3);
+    g.fillStyle = "#ffd890";
+    g.fillRect(2, 5, 1, 3); // the flame
+    lanternArt = c;
+  }
+  const [px, py] = toScreen(x, y);
+  const sx = Math.round(px) - 2,
+    sy = Math.round(py) - 14;
+  return { canvas: lanternArt, sx, sy, w: 5, h: 15, rect: [x - 0.15, y - 0.15, x + 0.15, y + 0.15], light: [Math.round(px), Math.round(py) - 7] };
+}
+// Before the public lamps: a lantern at each corner not already lit by one of the oil lamps.
+const lanterns = LANTERNS.map(([x, y]) => lanternSprite(x, y));
+const lanternsLit = () => (year() >= 1850 ? [] : lanterns.filter((l, k) => !lamps.some((m) => Math.hypot(m.x - LANTERNS[k][0], m.y - LANTERNS[k][1]) < 4)));
 export function drawables(t) {
-  const out = [...props, ...eraProps, ...shipyardProps].map(fresh);
+  const out = [...props, ...eraProps, ...shipyardProps, ...lanternsLit()].map(fresh);
   for (const h of hulls) if (h.d) out.push(h.slide !== undefined ? slidHull(h) : h.d);
   // a stall shows what it has: full baskets, a few, or none
   const level = (st) => st.levels[Math.min(2, Math.ceil(st.s.goods.reduce((n, g) => n + Math.max(0, city.stock[g] || 0), 0) / 6))];
