@@ -274,7 +274,7 @@ d.dear = [
   ...f(devout, "the price of {res}, God forgive whoever set it.", "I pray for the man who sells {res}, that he repents."),
   ...f(talky, "my neighbour paid a fortune for {res}, ask her.", "I said to the man: for {res}? Do I look like the Patriarch?"),
   ...f(moan, "up again, {res}, and my wage where it was.", "who asked them to raise the price of {res}? Not me."),
-  ...f(blunt, "too dear, {res}.", "I'll do without {res}."),
+  ...f(blunt, "{res}: too dear.", "I'll do without {res}."),
   ...f({ kind: "gentleman" }, "the price of {res} will go higher. Buy now."),
   ...f({ kind: "lady" }, "I've told the maid: no {res} this month."),
   ...f({ kind: "maid" }, "she sends me for {res}, and blames me for the price."),
@@ -668,8 +668,8 @@ const OPINION = ["anger", "work", "weather", "edict", "governor", "workView", "p
 const HEARSAY = ["fear", "anger", "edict", "governor", "workView"];
 const GRIEVANCE = ["hunger", "fear", "anger", "tired", "dear"];
 const VIEWS = ["edict", "governor", "workView"];
-give(FEELING, "open", { devout: ["by Our Lady,", "Lord help me,"], talkative: ["you know,", "I'll say this,"], complaining: ["ah,", "what's more,", "on top of it all,"], blunt: ["look,", "plainly,", "well,"] });
-give(OPINION, "open", { devout: ["by Our Lady,", "as God sees me,"], talkative: ["you know,", "I'll say this,", "as I always say,"], complaining: ["ah,", "if you ask me,", "for my part,"], blunt: ["look,", "plainly,", "well,", "mind you,"] });
+give(FEELING, "open", { devout: ["by Our Lady,", "Lord help me,"], talkative: ["you know,", "I'll say this,"], complaining: ["ah,", "what's more,", "on top of it all,"], blunt: ["look,", "in truth,", "well,"] });
+give(OPINION, "open", { devout: ["by Our Lady,", "as God sees me,"], talkative: ["you know,", "I'll say this,", "as I always say,"], complaining: ["ah,", "if you ask me,", "for my part,"], blunt: ["look,", "in truth,", "well,", "mind you,"] });
 give(HEARSAY, "open", { talkative: ["between ourselves,", "hear this,"] });
 give(["anger"], "open", { devout: ["God forgive me,"], complaining: ["on top of it all,"] });
 give(["agree", "disagree"], "open", { devout: ["by Our Lady,"], complaining: ["ah,"], blunt: ["well,"] });
@@ -706,7 +706,7 @@ d["reply.newsAgainst"] = [
   ...f(devout, "God forgive you, that's not so.", "by the holy Cross, you've got it backwards."),
   ...f(talky, "funny, because the barber told me just the opposite.", "that's what the sacristan said, and he was wrong too."),
   ...f(moan, "nobody tells the likes of us the truth.", "that's what they want you to think."),
-  ...f(blunt, "wrong.", "you're wrong.", "rubbish."),
+  ...f(blunt, "wrong.", "says who?", "who told you that?"),
 ];
 d["reply.hunger"] = [
   ...f({}, "nobody's eating well this week.", "it's thin at everyone's table.", "an empty belly hears no reason.", "there's soup at the church door, if you're not proud.", "you've gone thin, I can see it.", "I've half a loaf at home, if it comes to that.", "we're all counting crusts.", "nothing in the pot, and nothing in the purse."),
@@ -755,7 +755,7 @@ d["reply.dear"] = [
   ...f(devout, "God forgive those who set that price.", "I pray for the man who sells {res}, that he repents."),
   ...f(talky, "my neighbour said the very same, only worse.", "I said to the man: for {res}? Do I look like the Patriarch?"),
   ...f(moan, "and it'll be dearer by Sunday.", "up again, {res}, and my wage where it was."),
-  ...f(blunt, "too dear, {res}.", "I'll do without {res}."),
+  ...f(blunt, "{res}: too dear.", "I'll do without {res}."),
 ];
 d["reply.edict"] = [
   ...f({}, "what does it say, then?", "and what's it to us?", "I saw them putting it up.", "nobody I know has read it.", "it'll be forgotten in a month.", "they'll want money for it, you'll see.", "another one? They never stop.", "they've changed the rules again."),

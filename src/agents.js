@@ -2959,6 +2959,7 @@ function distract(p, chance) {
 }
 
 // Conversations: two people at leisure who meet stop to talk, and the news passes between them.
+const TALK_AGAIN = DAY / 6; // how long before the same two stop to talk again, with nothing new to tell
 function meet(p) {
   // a gentleman passing a lady raises his hat; everyone bows to the minister
   if (p.moving && !p.bubble && (p.kind === "gentleman" || p.kind === "marques"))
@@ -2983,6 +2984,7 @@ function meet(p) {
     const news = Object.entries(p.know).some(([k, v]) => !q.know[k] || q.know[k].t < v.t - 5) || Object.entries(q.know).some(([k, v]) => !p.know[k] || p.know[k].t < v.t - 5);
     const friends = (p.rel.get(q.id)?.n || 0) > 0;
     if (!news && !friends && r() > 0.04 + 0.16 * p.traits.sociability) continue;
+    if (!news && p.lastTalk?.with === q.id && clock.t - p.lastTalk.t < TALK_AGAIN) continue; // (they have only just said goodbye)
     if ((p.rel.get(q.id)?.n || 0) < -1 && !aimOf(p, "peace", q.id)) continue; // they do not talk to someone they quarrelled with, unless they mean to make it up
     return talk(p, q);
   }
@@ -3067,6 +3069,7 @@ function talk(p, q, opening = null) {
     a.act.with = b;
     a.talkCd = 14 + r() * 24 * (1.2 - a.traits.sociability); // the sociable stop to talk more often
     a.lonely = Math.max(0, a.lonely - 0.45);
+    a.lastTalk = { with: b.id, t: clock.t };
   }
   if (!result) {
     relate(p, q, 0.2, "talk");
@@ -3357,4 +3360,4 @@ export function ageOf(p) {
 }
 export { why as setWhy, remember, exchange, learn, newsLine };
 // the workings of a mind, for the tests and for poking at from the console
-export const mind = { stroll, distract, decide, chooseSite, siteLean, workAt, thinkAloud, thinkOver: (p, dt = 6) => stepPsyche(p, dt, ofCity), relate, survey: () => ((surveyT = 0), surveyWorks(0)), voted, vetoed, workFinished, canLeave, leaveLisbon, drop, remove, judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, stepPeople, select, talkWith, exchangeFor: exchange };
+export const mind = { stroll, distract, decide, chooseSite, siteLean, workAt, thinkAloud, thinkOver: (p, dt = 6) => stepPsyche(p, dt, ofCity), relate, survey: () => ((surveyT = 0), surveyWorks(0)), voted, vetoed, workFinished, canLeave, leaveLisbon, drop, remove, judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, meet, stepPeople, select, talkWith, exchangeFor: exchange };

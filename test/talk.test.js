@@ -436,6 +436,34 @@ const nearTalk = (n) => {
   throw new Error("nobody had anything to say");
 };
 
+test("two who have only just said goodbye do not stop to talk again, with nothing new to tell", () => {
+  const [p, q] = pair(3);
+  const standing = (x) => Object.assign(x, { act: null, task: null, whyKey: "stroll", talkCd: 0, carry: null, inside: false, sayNext: null });
+  const friends = () => (p.rel.set(q.id, { n: 1, name: q.name, why: "talk" }), q.rel.set(p.id, { n: 1, name: p.name, why: "talk" }));
+  q.know = p.know; // (nothing to tell each other)
+  friends();
+  mind.talk(p, q);
+  const said = p.lastTalk.t;
+  assert.equal(p.lastTalk.with, q.id);
+  assert.equal(q.lastTalk.with, p.id);
+  // (who is near whom is worked out as the city steps)
+  const readyToMeet = () => (mind.stepPeople(0), standing(p), standing(q), friends(), q.x = p.x + 1, q.y = p.y);
+  readyToMeet();
+  mind.stepPeople(0);
+  standing(p), standing(q);
+  mind.meet(p);
+  assert.equal(p.act, null, "they walk on");
+  // and later on, they may
+  const t = clock.t;
+  clock.t = said + 61;
+  readyToMeet();
+  mind.stepPeople(0);
+  standing(p), standing(q);
+  mind.meet(p);
+  assert.equal(p.act?.kind, "talk", "time has passed");
+  clock.t = t;
+});
+
 test("what is heard in the street does not change a vote, nor crowd out what happened to them", () => {
   const [p, q] = pair(47);
   const s = { id: 99, options: [{ key: "wall", kind: "seawall" }] };

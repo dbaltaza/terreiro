@@ -9,7 +9,7 @@ const REMEMBER = 12; // how many of their own lines a person keeps in mind
 const FLOURISH = 0.3; // how often an opening or a close is added to the core
 const WIDE = 0.45; // how often someone says what anybody might, and not what is most their own
 const LONGEST = 90; // a balloon holds this much; past it the close goes, then the opening
-const SHORT = 18; // nobody says "plainly," before a few words
+const SHORT = 18; // nobody says "in truth," before a few words
 const FOLLOWS_ON = /^(and|but|oh|ah|e|mas|ai)[\s,]/i; // nor before words that are already going on from something, or crying out
 
 // The way a person talks follows their nature: the pious are devout, the sociable go on, the impatient grumble.
@@ -85,7 +85,7 @@ export function line(p, intent, vars = {}, env = {}) {
   const open = piece("open"), close = piece("close");
   const whole = (f) => {
     const core = say(f.t, p, vars).trim();
-    const first = open && core.length >= SHORT && !FOLLOWS_ON.test(core) && !echoes(open, core) ? open : "";
+    const first = open && core.length >= SHORT && !FOLLOWS_ON.test(core) && !core.endsWith("?") && !echoes(open, core) ? open : "";
     const last = close && !/[?…]$/.test(core) && !echoes(close, core) && !echoes(close, first) ? close : ""; // nothing follows a question, or a voice trailing off
     const join = (...parts) => capital(parts.filter(Boolean).join(" "));
     return [join(first, core, last), join(first, core)].find((s) => s.length <= LONGEST) ?? join(core);

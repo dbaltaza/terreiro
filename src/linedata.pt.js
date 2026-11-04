@@ -703,7 +703,7 @@ d["reply.newsAgainst"] = [
   ...f(devout, "Deus te perdoe, não é assim.", "pela Santa Cruz, percebeste tudo ao contrário."),
   ...f(talky, "tem graça, porque o barbeiro disse-me exatamente o contrário.", "isso disse o sacristão, e também estava enganado."),
   ...f(moan, "isso são histórias da carochinha.", "de fora, tudo é fácil."),
-  ...f(blunt, "errado.", "enganas-te.", "ora, cantigas."),
+  ...f(blunt, "errado.", "quem diz?", "quem te disse isso?"),
 ];
 d["reply.hunger"] = [
   ...f({}, "anda tudo a comer pouco.", "em casa de todos é magro o caldo.", "em casa onde não há pão, todos ralham e ninguém tem razão.", "há sopa à porta da igreja, se não tiveres vergonha.", "olha que emagreceste.", "tenho meio pão em casa, se for preciso.", "andamos todos a contar as côdeas.", "nada na panela, nada na bolsa."),
