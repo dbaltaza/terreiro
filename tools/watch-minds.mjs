@@ -3,6 +3,8 @@
 //   node tools/watch-minds.mjs [--seeds 7,11,23] [--out dir] [--root dir] [--port 4197] [--secs 60] [--days n] [--speed 4] [--lang en|pt] [--raw file]
 // --days watches that many days of the clock in place of --secs. --speed above 8 is fast forward. --root serves another
 // copy of the game, as one taken from an older commit. Several may run in turn, not at once on the same --port.
+// Nothing here waits for ever: a call Chrome does not answer, a page that does not load (--load seconds) or a seed that
+// overruns ends that seed with a message saying which, and the run goes on to the next. The exit code is then 1.
 // Prints one JSON object per seed and writes <out>/raw-conversations.md and <out>/summary.json; --raw keeps every line said, as
 // JSON, for reading. The page is served without /api, so no key is spent. Nothing in the game is changed: time in
 // stepPeople comes from Chrome's own sampling profiler.
@@ -23,9 +25,18 @@ const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PORT = +arg("port", "4197"), DEBUG_PORT = PORT + 5140;
 const WATCH_MS = +arg("secs", "60") * 1000, DAYS = +arg("days", "0"), SPEED = +arg("speed", "4"), EVERY_MS = 150;
 const LONGEST_MS = 590000; // whatever else, it stops before a shell gives up on it
+const CALL_MS = 30000, LOAD_MS = +arg("load", "180") * 1000; // how long Chrome has to answer a call, and the page to load
+const WATCHED_MS = Math.min(LONGEST_MS, DAYS > 0 ? (DAYS * 360 * 1000 * 1.5) / SPEED : WATCH_MS) + 60000; // and the watching itself, with room
+const SEED_MS = LOAD_MS + WATCHED_MS + 120000;
 const DAY = 360;
 const DWELL_FOR = 8, DWELL_NEAR = 2, DWELL_CELL = 16; // eight seconds of the clock within two tiles count as a stop, to about sixteen tiles
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The promise, or an error saying what was not answered in time.
+function within(ms, what, promise) {
+  let timer;
+  const late = new Promise((_, no) => (timer = setTimeout(() => no(new Error(`${what}: no answer in ${Math.round(ms / 1000)} s`)), ms)));
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
 
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
 const server = createServer(async (q, s) => {
@@ -34,7 +45,8 @@ const server = createServer(async (q, s) => {
   try {
     const file = resolve(join(root, p === "/" ? "index.html" : p));
     if (!file.startsWith(root + sep) || file.includes(sep + ".git" + sep)) return void s.writeHead(404).end();
-    s.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" }).end(await readFile(file));
+    const body = await readFile(file); // (first: a file that is not there still gets its 404)
+    s.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" }).end(body);
   } catch { s.writeHead(404).end(); }
 });
 
@@ -47,7 +59,7 @@ const WATCH = `(async () => {
   clock.paused = false;
   if (${SPEED} > 8) fast(${SPEED}); else clock.speed = ${SPEED};
   const built0 = city.built, quake0 = city.quake?.n || 0, clock0 = clock.t;
-  const spoken = new Map(), alarmed = new Map(), last = new Map(), steps = new Map(), stops = new Map(), lines = [];
+  const spoken = new Map(), alarmed = new Map(), last = new Map(), steps = new Map(), stops = new Map(), stopsOn = new Map(), lines = [];
   const seenFrom = {}, hungry = [], moods = [], anchor = new Map(), daily = [];
   const t0 = performance.now();
   const going = () => performance.now() - t0 < ${LONGEST_MS} && (${DAYS} > 0 ? clock.t - clock0 < ${DAYS * DAY} : performance.now() - t0 < ${WATCH_MS});
@@ -70,7 +82,9 @@ const WATCH = `(async () => {
       if (p.inside || !here || Math.hypot(p.x - here.x, p.y - here.y) > ${DWELL_NEAR}) anchor.set(p.id, { x: p.x, y: p.y, t: clock.t, told: false });
       else if (!here.told && clock.t - here.t >= ${DWELL_FOR}) {
         here.told = true;
-        const a = stops.get(p.id) || new Set(); a.add(Math.round(here.x / ${DWELL_CELL}) + ":" + Math.round(here.y / ${DWELL_CELL})); stops.set(p.id, a);
+        const cell = Math.round(here.x / ${DWELL_CELL}) + ":" + Math.round(here.y / ${DWELL_CELL}), day = Math.floor((clock.t - clock0) / ${DAY});
+        const a = stops.get(p.id) || new Set(); a.add(cell); stops.set(p.id, a);
+        const days = stopsOn.get(p.id) || []; (days[day] ||= new Set()).add(cell); stopsOn.set(p.id, days);
       }
       n++; if (p.hunger < 0.7) fed++;
     }
@@ -86,15 +100,21 @@ const WATCH = `(async () => {
   for (const r of Object.values(routes)) r.distinct = r.ways.size, delete r.ways;
   // where they stopped: for each role, how many different sets of places, and how far any two of its people share theirs
   // (what they have in common over all they went to between them: 1 is the very same places, 0 none alike)
-  const stopsByRole = {};
-  for (const p of people) (stopsByRole[p.role] ||= []).push(stops.get(p.id) || new Set());
-  for (const [role, sets] of Object.entries(stopsByRole)) {
-    let pairs = 0, shared = 0;
-    for (let i = 0; i < sets.length; i++) for (let j = i + 1; j < sets.length; j++) {
-      const both = [...sets[i]].filter((c) => sets[j].has(c)).length, either = sets[i].size + sets[j].size - both;
-      pairs++; shared += either ? both / either : 1;
+  // and, over days, how far one person's day is like their own day before, and how far like someone else's that day: a person
+  // who has places of their own is more like themselves than like the others
+  const alike = (a, b) => { const both = [...a].filter((c) => b.has(c)).length, either = a.size + b.size - both; return either ? both / either : 1; };
+  const stopsByRole = {}, byRole = {};
+  for (const p of people) (byRole[p.role] ||= []).push(p);
+  for (const [role, ps] of Object.entries(byRole)) {
+    const sets = ps.map((p) => stops.get(p.id) || new Set());
+    let pairs = 0, shared = 0, own = 0, ownN = 0, others = 0, othersN = 0;
+    for (let i = 0; i < sets.length; i++) for (let j = i + 1; j < sets.length; j++) (pairs++, (shared += alike(sets[i], sets[j])));
+    const dayOf = ps.map((p) => stopsOn.get(p.id) || []);
+    for (let i = 0; i < ps.length; i++) for (let d = 1; d < dayOf[i].length; d++) {
+      if (dayOf[i][d] && dayOf[i][d - 1]) (ownN++, (own += alike(dayOf[i][d], dayOf[i][d - 1])));
+      for (let j = i + 1; j < ps.length; j++) if (dayOf[i][d] && dayOf[j][d]) (othersN++, (others += alike(dayOf[i][d], dayOf[j][d])));
     }
-    stopsByRole[role] = { people: sets.length, differentSets: new Set(sets.map((s) => [...s].sort().join(" "))).size, meanPlaces: +(sets.reduce((a, s) => a + s.size, 0) / sets.length).toFixed(1), meanOverlap: +(pairs ? shared / pairs : 1).toFixed(3) };
+    stopsByRole[role] = { people: ps.length, differentSets: new Set(sets.map((s) => [...s].sort().join(" "))).size, meanPlaces: +(sets.reduce((a, s) => a + s.size, 0) / sets.length).toFixed(1), meanOverlap: +(pairs ? shared / pairs : 1).toFixed(3), ownDays: +(ownN ? own / ownN : 0).toFixed(3), othersDays: +(othersN ? others / othersN : 0).toFixed(3) };
   }
   return JSON.stringify({
     secs, frames, built0, built: city.built, quakes: (city.quake?.n || 0) - quake0, people: people.length,
@@ -130,31 +150,42 @@ const clockOf = (h) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.
 
 async function watchSeed(seed) {
   const profile = await mkdtemp(join(tmpdir(), "watch-minds-"));
-  const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${profile}`, "--window-size=1500,950", "--no-first-run", "about:blank"], { stdio: "ignore" });
   let ws;
-  try {
+  // (a Chrome left over from another run would answer as if it were ours, on a page that is not)
+  if (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) throw new Error(`something is already listening on port ${DEBUG_PORT}: an old Chrome? Use another --port`);
+  const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${profile}`, "--window-size=1500,950", "--no-first-run", "about:blank"], { stdio: "ignore" });
+  const orphan = () => chrome.kill("SIGKILL"); // (and if this run dies, it does not stay behind for the next)
+  process.on("exit", orphan);
+  const run = async () => {
     let tabs;
-    for (let i = 0; i < 50 && !tabs; i++) { try { tabs = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`)).json(); } catch { await sleep(200); } }
+    for (let i = 0; i < 50 && !tabs; i++) { try { tabs = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`, { signal: AbortSignal.timeout(2000) })).json(); } catch { await sleep(200); } }
     if (!tabs) throw new Error("Chrome did not start");
     ws = new WebSocket(tabs.find((t) => t.type === "page").webSocketDebuggerUrl);
-    await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
+    await within(CALL_MS, "connecting to Chrome", new Promise((r, j) => ((ws.onopen = r), (ws.onerror = () => j(new Error("could not connect to Chrome"))))));
     let id = 0; const waiting = new Map(), errors = [];
+    // (if the connection goes, nothing that was asked will ever be answered)
+    ws.onclose = () => { for (const w of waiting.values()) w.no(new Error("Chrome closed the connection")); waiting.clear(); };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
-      if (m.id && waiting.has(m.id)) (waiting.get(m.id)(m), waiting.delete(m.id));
+      if (m.id && waiting.has(m.id)) (waiting.get(m.id).yes(m), waiting.delete(m.id));
       if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
       if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push("console: " + m.params.args.map((a) => a.value || a.description).join(" "));
     };
-    const cdp = (method, params = {}) => new Promise((r) => { const i = ++id; waiting.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
-    const ev = async (expression) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
+    const cdp = (method, params = {}, ms = CALL_MS) => within(ms, method, new Promise((yes, no) => { const i = ++id; waiting.set(i, { yes, no }); ws.send(JSON.stringify({ id: i, method, params })); }));
+    const ev = async (expression, ms) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, ms)).result?.result?.value;
     await cdp("Runtime.enable"); await cdp("Page.enable"); await cdp("Profiler.enable");
     await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?intro=0&seed=${seed}${lang ? "&lang=" + lang : ""}` });
-    for (let i = 0; i < 600 && !(await ev("window.ready === true")); i++) await sleep(250);
-    if (!(await ev("window.ready === true"))) throw new Error("the page never became ready");
+    // (a page hard at work may keep a call waiting: that is not yet a page that will not load)
+    const ready = () => ev("window.ready === true").catch(() => false);
+    const until = Date.now() + LOAD_MS;
+    while (!(await ready())) {
+      if (Date.now() > until) throw new Error(`the page was not ready after ${LOAD_MS / 1000} s`);
+      await sleep(250);
+    }
     await cdp("Profiler.setSamplingInterval", { interval: 500 });
     await cdp("Profiler.start");
-    const raw = JSON.parse(await ev(WATCH));
-    const prof = (await cdp("Profiler.stop")).result.profile;
+    const raw = JSON.parse(await ev(WATCH, WATCHED_MS));
+    const prof = (await cdp("Profiler.stop", {}, 120000)).result.profile;
     const calm = raw.spoken.reduce((a, [, n]) => a + n, 0);
     const total = calm + raw.alarmed.reduce((a, [, n]) => a + n, 0);
     const top = [...raw.spoken].sort((a, b) => b[1] - a[1])[0] || ["", 0];
@@ -175,22 +206,36 @@ async function watchSeed(seed) {
     };
     if (errors.length) summary.errors = errors.slice(0, 5);
     return { summary, lines: raw.lines, last: raw.last };
+  };
+  try {
+    return await within(SEED_MS, `seed ${seed}`, run());
   } finally {
     try { ws?.close(); } catch {}
-    chrome.kill();
+    process.off("exit", orphan);
+    chrome.kill("SIGKILL");
     await sleep(300);
     await rm(profile, { recursive: true, force: true });
   }
 }
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
+// A run left on its own is not to find the machine has gone to sleep under it: this is what stalled one for nine hours.
+if (process.platform === "darwin") spawn("caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" }).on("error", () => {});
 let md = "# Conversations seen\n\nEvery conversation of the run, unread: the report for reading is docs/superpowers/plans/after/conversations.md, chosen from this.\n";
 let failed = false;
 const summaries = [], allLines = {};
 try {
   await mkdir(out, { recursive: true });
   for (const seed of seeds) {
-    const r = await watchSeed(seed);
+    let r;
+    try {
+      r = await watchSeed(seed);
+    } catch (e) {
+      console.error(`seed ${seed} FAILED: ${e.message}`);
+      summaries.push({ seed, failed: e.message });
+      failed = true;
+      continue;
+    }
     console.log(JSON.stringify(r.summary, null, 2));
     summaries.push(r.summary);
     allLines[seed] = r.lines;
