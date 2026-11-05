@@ -1,8 +1,10 @@
 // Watches the city think: runs Lisbon headless, for each seed, by default for a minute of real time at 4x, and counts
 // what the people say, where they go, how much gets built, who is fed, and what the frame costs.
-//   node tools/watch-minds.mjs [--seeds 7,11,23] [--out dir] [--root dir] [--port 4197] [--secs 60] [--days n] [--speed 4] [--lang en|pt] [--raw file]
+//   node tools/watch-minds.mjs [--seeds 7,11,23] [--out dir] [--root dir] [--port 4197] [--secs 60] [--days n] [--speed 4] [--lang en|pt] [--raw file] [--habits off]
 // --days watches that many days of the clock in place of --secs. --speed above 8 is fast forward. --root serves another
 // copy of the game, as one taken from an older commit. Several may run in turn, not at once on the same --port.
+// --habits off empties everyone's own places as they appear, for a run to set beside one with them: both count the strolls
+// that end at one of the places the person would have had (stroll in the summary).
 // Nothing here waits for ever: a call Chrome does not answer, a page that does not load (--load seconds) or a seed that
 // overruns ends that seed with a message saying which, and the run goes on to the next. The exit code is then 1.
 // Prints one JSON object per seed and writes <out>/raw-conversations.md and <out>/summary.json; --raw keeps every line said, as
@@ -24,9 +26,13 @@ const lang = arg("lang", null);
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PORT = +arg("port", "4197"), DEBUG_PORT = PORT + 5140;
 const WATCH_MS = +arg("secs", "60") * 1000, DAYS = +arg("days", "0"), SPEED = +arg("speed", "4"), EVERY_MS = 150;
-const LONGEST_MS = 590000; // whatever else, it stops before a shell gives up on it
+const HABITS_OFF = arg("habits", "on") === "off";
+const LONGEST_MS = 590000; // the most one seed is watched in the page, whatever --days says; a shell's limit is on the whole run, so keep the seeds few enough
 const CALL_MS = 30000, LOAD_MS = +arg("load", "180") * 1000; // how long Chrome has to answer a call, and the page to load
-const WATCHED_MS = Math.min(LONGEST_MS, DAYS > 0 ? (DAYS * 360 * 1000 * 1.5) / SPEED : WATCH_MS) + 60000; // and the watching itself, with room
+// The page stops itself at CAP_MS, with whatever it has, marked partial. Chrome is given a minute more than that to answer, so
+// the page always speaks first and a slow machine loses time, not the data.
+const CAP_MS = Math.min(LONGEST_MS, DAYS > 0 ? (DAYS * 360 * 1000 * 2) / SPEED : WATCH_MS); // (twice the time the days take at full speed)
+const WATCHED_MS = CAP_MS + 60000;
 const SEED_MS = LOAD_MS + WATCHED_MS + 120000;
 const DAY = 360;
 const DWELL_FOR = 8, DWELL_NEAR = 2, DWELL_CELL = 16; // eight seconds of the clock within two tiles count as a stop, to about sixteen tiles
@@ -63,7 +69,9 @@ const WATCH = `(async () => {
   const seenFrom = {}, hungry = [], moods = [], anchor = new Map(), daily = [];
   let hungry70 = 0, blamed = 0;
   const t0 = performance.now();
-  const going = () => performance.now() - t0 < ${LONGEST_MS} && (${DAYS} > 0 ? clock.t - clock0 < ${DAYS * DAY} : performance.now() - t0 < ${WATCH_MS});
+  let partial = false;
+  const going = () => performance.now() - t0 < ${CAP_MS} && (${DAYS} > 0 ? clock.t - clock0 < ${DAYS * DAY} : performance.now() - t0 < ${WATCH_MS});
+  const strolls = new Map(), own = new Map();
   while (going()) {
     let n = 0, fed = 0, mood = 0;
     for (const p of people) {
@@ -78,6 +86,13 @@ const WATCH = `(async () => {
         const l = { id: p.id, name: p.name, kind: p.kind, role: p.role, voice: p.voice, to: p.act?.with?.id ?? null, text: s.text, from: s.from, hour, x: p.x, y: p.y, alarm: !!s.alarm };
         lines.push(l);
         const mine = last.get(p.id) || []; mine.push(l); if (mine.length > 6) mine.shift(); last.set(p.id, mine);
+      }
+      // where each stroll was sent, against the places that person keeps (a stroll is aimed within two tiles and a half of its spot)
+      if (!own.has(p.id)) { own.set(p.id, (p.habits?.places || []).map((q) => q.slice())); if (${HABITS_OFF} && p.habits) p.habits.places = []; }
+      if (p.task && p.whyKey === "stroll" && strolls.get(p.id)?.task !== p.task) {
+        const s = strolls.get(p.id) || { n: 0, at: new Map() }, k = own.get(p.id).findIndex((q) => Math.hypot(q[0] - p.task.x, q[1] - p.task.y) <= 2.6);
+        s.task = p.task; s.n++; if (k >= 0) s.at.set(k, (s.at.get(k) || 0) + 1);
+        strolls.set(p.id, s);
       }
       if (p.goal && !p.inside) { const a = steps.get(p.id) || []; if (a[a.length - 1] !== p.goal.key) a.push(p.goal.key); steps.set(p.id, a); }
       // a place they stayed in for a while, and not one they only passed through
@@ -96,7 +111,17 @@ const WATCH = `(async () => {
     if (clock.t - clock0 >= (daily.length + 1) * ${DAY}) daily.push({ built: city.built - built0, builders: people.filter((p) => p.role === "builder").length, fed: +(n ? fed / n : 0).toFixed(3), mood: +(n ? mood / n : 0).toFixed(3) });
     await wait(${EVERY_MS});
   }
+  partial = ${DAYS} > 0 && clock.t - clock0 < ${DAYS * DAY};
   clock.paused = true; stop = true;
+  const strollsByRole = {};
+  for (const p of people) {
+    const s = strolls.get(p.id), r = (strollsByRole[p.role] ||= { people: 0, strolls: 0, atOwn: 0, topShare: [] });
+    r.people++;
+    if (!s) continue;
+    r.strolls += s.n; r.atOwn += [...s.at.values()].reduce((a, b) => a + b, 0);
+    if (s.n >= 4) r.topShare.push(Math.max(0, ...s.at.values()) / s.n);
+  }
+  for (const r of Object.values(strollsByRole)) (r.ownShare = +(r.strolls ? r.atOwn / r.strolls : 0).toFixed(3), r.topShare = +(r.topShare.length ? r.topShare.reduce((a, b) => a + b, 0) / r.topShare.length : 0).toFixed(3));
   const secs = (performance.now() - t0) / 1000;
   const routes = {};
   for (const p of people) { const k = (steps.get(p.id) || []).join(">"); const r = (routes[p.role] ||= { people: 0, ways: new Set() }); r.people++; r.ways.add(k); }
@@ -120,7 +145,7 @@ const WATCH = `(async () => {
     stopsByRole[role] = { people: ps.length, differentSets: new Set(sets.map((s) => [...s].sort().join(" "))).size, meanPlaces: +(sets.reduce((a, s) => a + s.size, 0) / sets.length).toFixed(1), meanOverlap: +(pairs ? shared / pairs : 1).toFixed(3), ownDays: +(ownN ? own / ownN : 0).toFixed(3), othersDays: +(othersN ? others / othersN : 0).toFixed(3) };
   }
   return JSON.stringify({
-    secs, frames, built0, built: city.built, quakes: (city.quake?.n || 0) - quake0, people: people.length,
+    secs, frames, partial, strollsByRole, built0, built: city.built, quakes: (city.quake?.n || 0) - quake0, people: people.length,
     spoken: [...spoken], alarmed: [...alarmed], routes, stopsByRole, gameSec: Math.round(clock.t - clock0),
     belowSeven: hungry.length ? hungry.reduce((a, b) => a + b, 0) / hungry.length : 0,
     belowSevenEnd: hungry.at(-1) ?? 0, moodMean: moods.length ? moods.reduce((a, b) => a + b, 0) / moods.length : 0, lines, last: [...last], blamedShare: hungry70 ? blamed / hungry70 : 0, daily, buildersEnd: people.filter((p) => p.role === "builder").length,
@@ -156,7 +181,8 @@ async function watchSeed(seed) {
   let ws;
   // (a Chrome left over from another run would answer as if it were ours, on a page that is not)
   if (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) throw new Error(`something is already listening on port ${DEBUG_PORT}: an old Chrome? Use another --port`);
-  const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${profile}`, "--window-size=1500,950", "--no-first-run", "about:blank"], { stdio: "ignore" });
+  // (the flags keep the page drawing when the window is hidden or the screen is off: a page that is not drawn does not move the clock)
+  const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${profile}`, "--window-size=1500,950", "--no-first-run", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "about:blank"], { stdio: "ignore" });
   const orphan = () => chrome.kill("SIGKILL"); // (and if this run dies, it does not stay behind for the next)
   process.on("exit", orphan);
   const run = async () => {
@@ -200,6 +226,7 @@ async function watchSeed(seed) {
       commonestLine: top[0], commonestTimes: top[1], commonestShare: calm ? +(top[1] / calm).toFixed(3) : 0,
       routesByRole: raw.routes,
       stopsByRole: raw.stopsByRole,
+      stroll: raw.strollsByRole,
       built: raw.built - raw.built0, builtTotal: raw.built,
       buildersAtEnd: raw.buildersEnd, daily: raw.daily, hungryAndBlaming: +raw.blamedShare.toFixed(3),
       shareBelowSeven: +raw.belowSeven.toFixed(3), shareBelowSevenAtEnd: +raw.belowSevenEnd.toFixed(3), moodMean: +raw.moodMean.toFixed(3),
@@ -207,6 +234,7 @@ async function watchSeed(seed) {
       stepPeopleMsPerRealSecond: +(stepMs / raw.secs).toFixed(1),
       tremor: raw.quakes > 0, pageErrors: errors.length,
     };
+    if (raw.partial) summary.partial = `stopped by the page after ${raw.secs.toFixed(0)} s, with ${raw.gameSec} of ${DAYS * DAY} game seconds`;
     if (errors.length) summary.errors = errors.slice(0, 5);
     return { summary, lines: raw.lines, last: raw.last };
   };
@@ -242,7 +270,7 @@ try {
     console.log(JSON.stringify(r.summary, null, 2));
     summaries.push(r.summary);
     allLines[seed] = r.lines;
-    if (r.summary.pageErrors) failed = true;
+    if (r.summary.pageErrors || r.summary.partial) failed = true;
     const blocks = exchanges(r.lines);
     md += `\n## Seed ${seed}: ${blocks.length} exchange${blocks.length === 1 ? "" : "s"}\n`;
     for (const b of blocks) md += `\n### ${clockOf(b[0].hour)}\n` + b.map((l) => `- ${l.name}${l.alarm ? " (alarm)" : ""}: ${l.text}`).join("\n") + "\n";

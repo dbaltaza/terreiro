@@ -162,29 +162,49 @@ Automatic:
 In the running game, over more time and several seeds. These targets are estimates and may have to be adjusted.
 The baseline above caught a tremor, so it is measured again with several seeds before starting.
 
-"Today" is the code from before these minds (commit f2b27b3), and "Measured" is the code after them (commit 31d4f4f, tuned), each
-measured the same way on seeds 7, 11, 23, 41 and 97. Run-to-run variance is large, so works and people fed are the mean of two
-passes of 8 game days at 32×. The minute and the three days are single passes.
+"Today" is the code from before these minds (commit f2b27b3). "Measured" is the code at commit ac89993 plus the measuring
+tool of the fix round, which changes nothing in the game: every row was measured again on that code, on seeds 7, 11, 23, 41
+and 97, the same way as Today, whose figures were not measured again. Run-to-run variance is large, so works and people fed are
+the mean of two passes of 8 game days at 32×. The minute and the three days are single passes, except where said. One of the
+ten passes (seed 11, second) did not advance (0 of 2880 game seconds in 194 s, the tool marked it partial) and was run again
+once: 14 houses, fed .719; that run stands in the mean in its place.
 
 | Measure | Today | Target | Measured |
 |---|---|---|---|
-| Different lines in 60 s at 4× | 27 to 39 | at least 250 | **Not met.** 168 to 207 (Portuguese 189 to 220). In three days at 8×, 471 to 562 against 67 to 78 (seeds 7, 23, 97) |
-| Commonest line | 19 to 24% | under 3%, emergency cries aside | **Met.** 2.2 to 2.7% (Portuguese 2.2 to 2.7%) |
-| Different routes among builders, goal sequences in 60 s | 7 to 16, mean 11.8 | at least 15 | **Not met.** 7 to 19, mean 12.6; one seed in five reaches 15 |
-| The same, sets of places they stopped in (about 16 tiles) | 20 to 26 in 60 s; every builder different in 3 days | at least 15 | Above 15 in four seeds of five (17 to 26), but so was Today, so it shows nothing |
-| Works finished, 8 days at 32× | 13 to 19 houses, mean 15.0 | not more than 10% worse | **Met.** 12 to 19 houses, mean 14.9 (-1%) |
-| People under 0.7 hunger, 8 days | mean 0.722 | not more than 10% worse | **Met.** mean 0.716 (-0.9%) |
-| Frame rate, time spent deciding | 59.5 to 60 frames a second; stepPeople 28 to 35 ms per second of real time, on a quiet machine | no visible drop | **Met.** 59.3 to 59.9 frames. stepPeople 43 to 66 ms with another job running on the machine; one seed run back to back under the same load gave 39 ms before and 44 ms after, 59.5 and 59.7 frames |
+| Different lines in 60 s at 4× | 27 to 39 | at least 250 | **Not met.** English 139 to 210 (seed 97 gave 139, 218 and 189 in three runs); Portuguese 178 to 214. In three days at 8×, 462 to 544 against 67 to 78 (the same seeds, in English) |
+| Commonest line | 19 to 24% | under 3%, emergency cries aside | **Not met in two of twelve runs, otherwise met.** English 2.3 to 2.8% on four seeds, but 3.6% on seed 97 once (208 lines, one launch news said 7 times; two more runs of that seed gave 2.9% and 2.0%); Portuguese 2.3 to 2.9%, and seed 7 exactly 3.0% |
+| Different routes among builders, goal sequences in 60 s | 7 to 16, mean 11.8 | at least 15 | **Not met.** English 7 to 14, mean 11.2; Portuguese 7 to 16, mean 11.2. Today's mean was 11.8: no change |
+| The same, sets of places they stopped in (about 16 tiles) | 20 to 26 in 60 s; every builder different in 3 days | at least 15 | Above 15 on every seed (18 to 25), but so was Today, so this count shows nothing: the cells are too coarse |
+| Works finished, 8 days at 32× | 13 to 19 houses, mean 15.0 | not more than 10% worse | **Met.** 12 to 19 houses, mean 14.7 (-2%) |
+| People under 0.7 hunger, 8 days | mean 0.722 | not more than 10% worse | **Met.** mean 0.721 (-0.2%) |
+| Frame rate, time spent deciding | 59.5 to 60 frames a second; stepPeople 28 to 35 ms per second of real time, on a quiet machine | no visible drop | **Met for frames:** 59.3 to 60 (one pass reported 0, the stalled one). **Not compared for stepPeople:** 42 to 72 ms with another job on the machine, and no back-to-back pair against Today was run on this commit. The only pair ever run (on an earlier commit, same load) was 39 ms before and 44 after, about +13%, one seed |
 
-Why the two targets were not met:
+Why the targets were not met:
 
-- **Different lines.** A minute holds only 285 to 482 lines, and about a third of them are the morning's news about food and
+- **Different lines.** A minute holds only 208 to 492 lines, and about a third of them are the morning's news about food and
   ships. Reaching 250 would need more than half of all lines to be different. The target was an estimate and is too high for
   that window. Raising how often people say what anybody might say (from 0.35 to 0.45) moved nothing, so it was put back.
-- **Routes.** A builder's day is set by which site needs hands, and habits do not change that. Over three days builders
-  overlap as much as before (0.15 against 0.15), and a person's day is no more like their own day before than it was (builders
-  0.125 against 0.119, residents 0.168 against 0.186; other people's days 0.09 to 0.15). Habits are in the game, but this
-  measure does not show them in where people stop. They show in the hours people keep, the pauses at work and the panel.
+- **Commonest line, two runs.** The shortfall comes with few lines said (208 in the one English run, 337 to 492 elsewhere):
+  one piece of news told seven times is then 3.6%. Not tuned, since the other ten runs, and the repeats of that seed, are under 3%.
+- **Builder routes by goal sequence.** A builder's day is set by which site needs hands, and habits do not change that.
+  Mean 11.2 against 11.8 before.
+- **Habits and where people stop: they do show, in strolls.** The first measure (sets of stops, own day against own day) is
+  too coarse: its cells are 16 tiles, and it counts builders who rarely stroll. The direct count is of where each stroll is sent,
+  against that person's own places (2 to 4 of the 20 stroll spots), over three days at 8× on the five seeds, with and without
+  habits (the same code, with everyone's places emptied as they appear):
+
+  | Strolls sent to one of the person's own places | with habits | without |
+  |---|---|---|
+  | Residents (608 / 642 strolls) | 76% | 29% |
+  | Builders (85 / 62) | 79% | 44% |
+  | Merchants (237 / 254) | 72% | 33% |
+  | Porters (60 / 56) | 58% | 21% |
+  | Share of a person's strolls that go to their most-visited place (people with 4 or more strolls) | residents 0.45, builders 0.54 | residents 0.20, builders 0.34 |
+
+  The "without" column is what chance gives (the people's spots are close together). So habits send about half of a resident's
+  strolls, and more of a builder's, where they would not go otherwise. What they do not change is the larger shape: the stops by sixteen-tile cell, and
+  builders' goal sequences, which work and hunger set. For the stops to show in that measure, its cells would have to be two to
+  four tiles and cover only strolls and rests, not work.
 
 None of this measures whether it feels almost natural. So a report of real conversations from one run is written
 for the user to read, and in the end it is the user's impression at play that decides.

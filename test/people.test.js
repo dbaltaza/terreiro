@@ -286,6 +286,22 @@ test("at the council each person leans their own way, and a friend can talk them
   devout.ballot = curious.ballot = null;
 });
 
+test("an argument at the council is raised voices, not an emergency: nobody is hushed by it", () => {
+  const s = { id: 98, options: [{ kind: "theatre", district: "baixa", key: "t" }, { kind: "convent", district: "baixa", key: "c" }, { kind: "granary", district: "baixa", key: "g" }] };
+  city.council = { session: s, history: [], next: 0, id: 98 };
+  onSession(s);
+  const devout = calm(residents[21]),
+    curious = calm(residents[22]);
+  Object.assign(devout.traits, { piety: 1, curiosity: 0, sociability: 0, pride: 0.2, patience: 0.1 });
+  Object.assign(curious.traits, { piety: 0, curiosity: 1, sociability: 1, patience: 0.1 });
+  Object.assign(devout, { inside: false });
+  Object.assign(curious, { inside: false });
+  mind.sway(curious, devout);
+  assert.ok(devout.say?.alarm, "they raise their voices");
+  assert.ok(!devout.say.emergency, "and it is not a cry that everyone about drops what they say for");
+  city.council = null;
+});
+
 test("someone shut in where they stood steps out to open ground that leads to the square", async () => {
   const { blockRect, rewalk, reachable, cellAt: at, walk: open } = await import("../src/grid.js");
   const { stepOut } = await import("../src/agents.js");
