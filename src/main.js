@@ -668,7 +668,9 @@ let last = performance.now(),
   ledgerT = 0,
   city = null,
   hooks = null;
+let frameNo = 0;
 function frame(now) {
+  frameNo++;
   requestAnimationFrame(frame); // asked first: a frame that throws must not stop the city
   const real = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -976,7 +978,7 @@ let litIds = 0;
 function panePoints(x, y, g) {
   if (!g.length) return [[x, y]];
   const a = g.length - 3,
-    mid = g.length - (g.length / 3 >> 1) * 3 - 3 < 0 ? 0 : (g.length / 3 >> 1) * 3;
+    mid = ((g.length / 3) >> 1) * 3; // the middle row
   return [[x + g[1], y + g[0]], [x + g[1] + g[2] - 1, y + g[0]], [x + g[a + 1], y + g[a]], [x + g[a + 1] + g[a + 2] - 1, y + g[a]], [x + g[mid + 1] + (g[mid + 2] >> 1), y + g[mid]]];
 }
 function litOf(s) {
@@ -1042,14 +1044,27 @@ function lightPatch(rx, ry, rgb, peak, levels = 4) {
     }
   return (lightPatches[key] = c);
 }
-const MOON = { at: [76, 19], r: 14 };
 const WARM = "240,138,52";
 // The light the houses lay on the street, and the moon on the square: one picture the size of the screen, drawn on the bare
 // ground only (it is made with whatever stands there cut out of it, houses, props and all, like the lamps' light) and laid
 // over the night's tint, which would otherwise take the warmth out. Made again when the houses change, when the set of lit
 // doors changes, and a moment after the camera stops; while it moves the old picture is shifted along with it.
 let groundLayer = null;
-const groundView = { e: 0, f: 0, t: 0 };
+const groundView = { e: 0, f: 0, a: 0, t: 0 };
+// The sprites in view that have any window or shop ever lit, with what is lit of them: worked out once for each frame, for
+// the ground light and the windows both.
+let litView = { no: -1, list: [] };
+function litSprites(v) {
+  if (litView.no === frameNo) return litView.list;
+  const list = [];
+  for (const s of sprites) {
+    if (!s.windows || !complexes[s.cid].shown || s.sx > v.x1 || s.sx + s.w < v.x0 || s.sy > v.y1 || s.sy + s.h < v.y0) continue;
+    const L = litOf(s);
+    if (L.list.length || L.lamps.length) list.push([s, L]);
+  }
+  litView = { no: frameNo, list };
+  return list;
+}
 function groundLight(v) {
   const h = hour(),
     dark = darkness(h);
@@ -1058,35 +1073,77 @@ function groundLight(v) {
     amb = 0.72 + 0.28 * dark;
   const lit = [];
   let sig = dark > 0.5 ? 1 : 0;
-  for (const s of sprites) {
-    if (!s.windows || !complexes[s.cid].shown || s.sx > v.x1 || s.sx + s.w < v.x0 || s.sy > v.y1 || s.sy + s.h < v.y0) continue;
-    const L = litOf(s);
+  for (const [s, L] of litSprites(v)) {
     for (const e of L.list) if (e.ground && litNow(e.hrs, h) >= 0.5) (sig = (Math.imul(sig, 31) + e.id) | 0), lit.push([s, e, 0]);
     for (const e of L.lamps) if (litNow(e.hrs, h) >= 0.5) (sig = (Math.imul(sig, 31) + e.id) | 0), lit.push([s, e, 1]);
   }
+  // nothing to show: the moon is off and nothing is lit
+  if (!lit.length && dark <= 0.5) return;
   const now = performance.now();
-  if (m.e !== groundView.e || m.f !== groundView.f) (groundView.e = m.e), (groundView.f = m.f), (groundView.t = now);
+  if (m.e !== groundView.e || m.f !== groundView.f || m.a !== groundView.a) (groundView.e = m.e), (groundView.f = m.f), (groundView.a = m.a), (groundView.t = now);
   const moving = now - groundView.t < 130;
   let L = groundLayer;
-  const fits = L && L.a === m.a && L.d === m.d && L.w === canvas.width && L.h === canvas.height;
-  // (while the camera moves the old picture is shifted along; it is made again where the camera stops, or when it cannot be shifted)
-  if (!fits || (!moving && (L.e !== m.e || L.f !== m.f || L.v !== spritesV || L.sig !== sig || now - L.at > 2500))) L = groundLayer = buildGround(m, lit, sig, dark, now);
+  const sized = L && L.w === canvas.width && L.h === canvas.height;
+  // While the camera moves or the zoom glides, the old picture is carried along (moved and scaled with the view, for it is of the
+  // ground, which moves with it), and made again once, where the view settles. The houses or the lit doors changing makes it
+  // again at most every third of a second. (spritesV and the lit set between them cover every change that matters.)
+  if (!sized || (!moving && (L.a !== m.a || L.e !== m.e || L.f !== m.f || ((L.v !== spritesV || L.sig !== sig) && now - L.at > 300)))) L = groundLayer = buildGround(m, lit, sig, dark, now);
+  const r = m.a / L.a;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = amb;
-  ctx.drawImage(L.c, Math.round(m.e - L.e), Math.round(m.f - L.f));
+  if (r === 1) ctx.drawImage(L.c, Math.round(m.e - L.e), Math.round(m.f - L.f));
+  else ctx.drawImage(L.c, 0, 0, L.w, L.h, Math.round(m.e - L.e * r), Math.round(m.f - L.f * r), Math.round(L.w * r), Math.round(L.h * r));
   ctx.restore();
 }
+let groundCanvas = null;
+// The moon on the square: an even, faint wash over the whole paved square, a little less to one side, its rim dithered; made
+// once, as a picture of the square at the map's own pixels. (The houses' bases cut it where they stand.)
+const SQUARE = [60, 4, 92, 35];
+let moonWash = null;
+function moonPicture() {
+  if (moonWash) return moonWash;
+  const [x0, y0, x1, y1] = SQUARE,
+    sx0 = Math.floor(TW * (x0 + y0)),
+    sx1 = Math.ceil(TW * (x1 + y1)),
+    sy0 = Math.floor(TH * (x0 - y1)),
+    sy1 = Math.ceil(TH * (x1 - y0));
+  const c = new OffscreenCanvas(sx1 - sx0, sy1 - sy0),
+    g = c.getContext("2d"),
+    img = g.createImageData(c.width, c.height);
+  for (let j = 0; j < c.height; j++)
+    for (let i = 0; i < c.width; i++) {
+      const A = (sx0 + i + 0.5) / TW,
+        B = (sy0 + j + 0.5) / TH,
+        x = (A + B) / 2,
+        y = (A - B) / 2;
+      if (x < x0 || x >= x1 || y < y0 || y >= y1 || matAt(x, y) === M.WATER) continue;
+      // the rim, a tile and a half deep, thins by the dither; the rest is one level, falling a third from the west side to the east
+      const edge = Math.min(x - x0, x1 - x, y - y0, y1 - y),
+        keep = edge >= 1.5 || edge / 1.5 > (BAYER[(j & 3) * 4 + (i & 3)] + 0.5) / 16;
+      if (!keep) continue;
+      const a = 0.09 * (1 - 0.3 * ((x - x0) / (x1 - x0)));
+      const n = (j * c.width + i) * 4;
+      img.data[n] = 170;
+      img.data[n + 1] = 185;
+      img.data[n + 2] = 235;
+      img.data[n + 3] = Math.round(a * 255);
+    }
+  g.putImageData(img, 0, 0);
+  return (moonWash = { c, x: sx0, y: sy0 });
+}
 function buildGround(m, lit, sig, dark, now) {
-  const c = new OffscreenCanvas(canvas.width, canvas.height),
-    g = c.getContext("2d");
+  const t0 = performance.now();
+  const c = (groundCanvas ||= new OffscreenCanvas(canvas.width, canvas.height));
+  if (c.width !== canvas.width || c.height !== canvas.height) (c.width = canvas.width), (c.height = canvas.height);
+  const g = c.getContext("2d");
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, c.width, c.height);
   g.imageSmoothingEnabled = false;
   g.setTransform(m);
   if (dark > 0.5) {
-    const [cx, cy] = toScreen(MOON.at[0], MOON.at[1]),
-      rx = Math.round(MOON.r * TW * 1.41),
-      ry = Math.round(MOON.r * TH * 1.41);
-    g.drawImage(lightPatch(rx, ry, "170,185,235", 0.26, 5), Math.round(cx) - rx, Math.round(cy) - ry);
+    const mw = moonPicture();
+    g.drawImage(mw.c, mw.x, mw.y);
   }
   for (const [s, e, shop] of lit) {
     if (e.free === undefined) {
@@ -1117,6 +1174,7 @@ function buildGround(m, lit, sig, dark, now) {
     wy1 = wy0 + canvas.height / m.d;
   for (const o of drawn) if (!o.person && o.sx < wx1 && o.sx + o.w > wx0 && o.sy < wy1 && o.sy + o.h > wy0) blit(o, g);
   g.restore();
+  window.groundMs = Math.round((performance.now() - t0) * 10) / 10; // (what the last making took, for the cost)
   return { c, a: m.a, d: m.d, e: m.e, f: m.f, v: spritesV, sig, w: canvas.width, h: canvas.height, at: now };
 }
 // The shapes of one pane, added to the paths of its tone from its own pixels: the spill on the wall round it, the pane, its
@@ -1188,10 +1246,7 @@ function windowLights(v) {
   let any = false;
   // what stands in front of a house and is not a house (people, boats, carts, stalls) hides its windows too
   const before = drawn.filter((o) => o.cid === undefined);
-  for (const s of sprites) {
-    if (!s.windows || !complexes[s.cid].shown || s.sx > v.x1 || s.sx + s.w < v.x0 || s.sy > v.y1 || s.sy + s.h < v.y0) continue;
-    const L = litOf(s);
-    if (!L.list.length && !L.lamps.length) continue;
+  for (const [s, L] of litSprites(v)) {
     // (only what stands in front of this house and overlaps it is looked at for each pane)
     const near = before.filter((o) => o.k > s.k && o.sx < s.sx + s.w && o.sx + o.w > s.sx && o.sy < s.sy + s.h && o.sy + o.h > s.sy);
     // (a house still rising out of the ground shows only the windows already risen)

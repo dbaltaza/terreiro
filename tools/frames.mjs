@@ -232,7 +232,7 @@ const frame = async (name, x, y, z, h, calm = false) => {
 };
 const fps = (secs) => ev(`new Promise(r=>{let n=0,t0=performance.now();const f=(t)=>{n++;if(t-t0>=${secs * 1000})r(Math.round(n/((t-t0)/1000)*10)/10);else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
 const want = (n) => !only || only.includes(n);
-const names = [...FRAMES.map((f) => f[0]), "follow", "follow-night", "cost", ...LATER.map((f) => f[0])];
+const names = [...FRAMES.map((f) => f[0]), "follow", "follow-night", "glide-night", "cost", ...LATER.map((f) => f[0])];
 const unknown = (only || []).filter((n) => !names.includes(n));
 if (unknown.length) (console.error(`unknown name: ${unknown.join(", ")}\nthe names are: ${names.join(", ")}`), process.exit(2));
 
@@ -286,6 +286,27 @@ try {
       cost[key] = [...got].sort((a, b) => a - b)[1];
       cost[key + "Samples"] = got;
     }
+    // the ground light's own making at zoom half at night (ms, from the page), a zoom glide's frame times at night (ms: the
+    // median and the worst), and the frames per second with the clock at 64, sweeping through the evening and the small hours
+    {
+      await setHour(22);
+      await ev("view(76,28,0.5);1");
+      await sleep(1500);
+      cost.groundRebuildMs = await ev("window.groundMs ?? null");
+      cost.glide = await ev(`new Promise((r)=>{const ts=[];let t0=performance.now();view(76,28,1);const f=(t)=>{ts.push(t);if(t-t0>1800){const d=ts.slice(1).map((x,i)=>x-ts[i]).sort((a,b)=>a-b);r({medianMs:Math.round(d[d.length>>1]),worstMs:Math.round(d[d.length-1]),frames:d.length})}else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
+      for (const [key, z] of [["fpsSpeed64Half", 0.5], ["fpsSpeed64One", 1]]) {
+        const got = [];
+        for (let k = 0; k < 3; k++) {
+          await setHour(18.3);
+          await ev(`view(76,${z === 1 ? 40 : 28},${z});clock.speed=64;1`);
+          await sleep(300);
+          got.push(await fps(2));
+        }
+        await ev("clock.speed=1;1");
+        cost[key] = [...got].sort((a, b) => a - b)[1];
+        cost[key + "Samples"] = got;
+      }
+    }
     // and as windows come on and go out (19:30, 23:30, 01:00), where each lit one is on its way up or down
     for (const [tag, hh] of [["Eve", 19.5], ["Late", 23.5], ["Small", 1]]) {
       await setHour(hh);
@@ -313,11 +334,18 @@ try {
     console.log("cost", JSON.stringify(cost));
   }
 
-  if (FRAMES.some(([n]) => want(n)) || want("follow") || want("follow-night")) {
+  if (FRAMES.some(([n]) => want(n)) || want("follow") || want("follow-night") || want("glide-night")) {
     await open();
     await ev("clock.paused=true;1");
     if (YEAR) await ev(`import('/src/time.js').then((T)=>{clock.t=((${YEAR}-T.YEAR0)*12-T.MONTH0)*360+Math.floor(clock.t%360);return 1})`);
     for (const [name, x, y, z, h] of FRAMES) if (want(name)) await frame(name, x, y, z, h);
+    if (want("glide-night")) {
+      // in the middle of a zoom glide at night: from half to one, shot before it has settled
+      await frame("glide-start", 76, 28, 0.5, 22).catch(() => {});
+      await ev("view(76,28,1);1");
+      await sleep(220);
+      await shoot("glide-night");
+    }
     for (const [fname, fh] of [["follow", 12], ["follow-night", 22]]) if (want(fname)) {
       await ev("clock.paused=true;1");
       await setHour(fh);
