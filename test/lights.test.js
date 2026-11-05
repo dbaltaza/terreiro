@@ -1,7 +1,7 @@
 // The light in the houses: which windows are lit, in what tone, and when.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TONES, houseMode, paneLit, paneTone, floorOf, glowAt, windowHours, litNow, STAIR_BAY } from "../src/light.js";
+import { TONES, houseMode, paneLit, paneTone, floorOf, glowAt, windowHours, litNow, STAIR_BAY, rowRuns } from "../src/light.js";
 
 const hs = (n) => (n * 0.6180339887) % 1;
 
@@ -112,4 +112,16 @@ test("the glow on the wall falls off by whole pixels: strongest under the sill, 
   assert.equal(glowAt(0, 3), 0);
   assert.equal(glowAt(3, 0), 0);
   assert.ok(glowAt(1, 0) > 0);
+});
+
+test("a pane cut by a roof's edge is drawn as only the pixels it has: runs paint nothing else", () => {
+  // a picture 10 across; a 3 x 3 pane whose lower right corner a roof has taken, and a missing pixel in its second row
+  const w = 10, at = (x, y) => y * w + x;
+  const glass = [at(2, 1), at(3, 1), at(4, 1), at(2, 2), at(4, 2), at(2, 3), at(3, 3)];
+  const runs = rowRuns(glass, w, 2, 1);
+  assert.deepEqual(runs, [0, 0, 3, 1, 0, 1, 1, 2, 1, 2, 0, 2]);
+  // painting the runs gives back exactly the glass, no pixel more
+  const painted = [];
+  for (let i = 0; i < runs.length; i += 3) for (let k = 0; k < runs[i + 2]; k++) painted.push(at(2 + runs[i + 1] + k, 1 + runs[i]));
+  assert.deepEqual(painted.sort((a, b) => a - b), [...glass].sort((a, b) => a - b));
 });

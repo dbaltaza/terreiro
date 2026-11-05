@@ -3,7 +3,7 @@
 // year of the rebuilding goes by in a little over an hour.
 export const DAY = 360;
 export const YEAR0 = 1765;
-const MONTH0 = 4; // May
+export const MONTH0 = 4; // May
 export const clock = { t: 0, speed: 1, paused: false };
 // The clock the drawing moves by: real seconds, stopped while paused, a little quicker at speed (but
 // never so quick that a hammer or a blink becomes a blur). `fast`: the walk is timed by it too. `speed`: how
@@ -26,7 +26,7 @@ export function darkness(h = hour()) {
 // The colour the scene is multiplied by through the day: the blue of the night, violet before dawn, the
 // rose of sunrise, daylight, the gold and orange of the evening, violet dusk. `depth` takes from it (a city
 // with electric light is never quite dark): 1 the whole tint, 0 none.
-const NIGHT = [50, 56, 90];
+const NIGHT = [52, 52, 80];
 const SKY = [
   [0, NIGHT],
   [4.5, NIGHT],

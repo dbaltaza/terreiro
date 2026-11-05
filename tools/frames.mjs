@@ -22,6 +22,7 @@ const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PORT = Number(arg("port", 4320)), DEBUG_PORT = Number(arg("debug-port", 9420));
 const [W, H] = arg("size", "1920x993").split("x").map(Number);
 const SCALE = Number(arg("scale", 1));
+const YEAR = arg("year", null); // the clock put on to this year after the city is up (only how the light is drawn: the city is of its own year)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // name, x, y, zoom, hour: the places looked at, and when
@@ -231,7 +232,7 @@ const frame = async (name, x, y, z, h, calm = false) => {
 };
 const fps = (secs) => ev(`new Promise(r=>{let n=0,t0=performance.now();const f=(t)=>{n++;if(t-t0>=${secs * 1000})r(Math.round(n/((t-t0)/1000)*10)/10);else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
 const want = (n) => !only || only.includes(n);
-const names = [...FRAMES.map((f) => f[0]), "follow", "cost", ...LATER.map((f) => f[0])];
+const names = [...FRAMES.map((f) => f[0]), "follow", "follow-night", "cost", ...LATER.map((f) => f[0])];
 const unknown = (only || []).filter((n) => !names.includes(n));
 if (unknown.length) (console.error(`unknown name: ${unknown.join(", ")}\nthe names are: ${names.join(", ")}`), process.exit(2));
 
@@ -285,6 +286,18 @@ try {
       cost[key] = [...got].sort((a, b) => a - b)[1];
       cost[key + "Samples"] = got;
     }
+    // and as windows come on and go out (19:30, 23:30, 01:00), where each lit one is on its way up or down
+    for (const [tag, hh] of [["Eve", 19.5], ["Late", 23.5], ["Small", 1]]) {
+      await setHour(hh);
+      for (const [key, x, y, z] of [["fps" + tag + "Half", 76, 28, 0.5], ["fps" + tag + "One", 76, 40, 1]]) {
+        await ev(`view(${x},${y},${z});1`);
+        await sleep(1500);
+        const got = [];
+        for (let k = 0; k < 3; k++) got.push(await fps(5));
+        cost[key] = [...got].sort((a, b) => a - b)[1];
+        cost[key + "Samples"] = got;
+      }
+    }
     // and at sunset, when the far city, the sky and the sun's path are all at work
     await setHour(19.1);
     for (const [key, x, y, z] of [["fpsSunsetHalf", 76, 28, 0.5], ["fpsSunsetOne", 76, 40, 1]]) {
@@ -300,17 +313,18 @@ try {
     console.log("cost", JSON.stringify(cost));
   }
 
-  if (FRAMES.some(([n]) => want(n)) || want("follow")) {
+  if (FRAMES.some(([n]) => want(n)) || want("follow") || want("follow-night")) {
     await open();
     await ev("clock.paused=true;1");
+    if (YEAR) await ev(`import('/src/time.js').then((T)=>{clock.t=((${YEAR}-T.YEAR0)*12-T.MONTH0)*360+Math.floor(clock.t%360);return 1})`);
     for (const [name, x, y, z, h] of FRAMES) if (want(name)) await frame(name, x, y, z, h);
-    if (want("follow")) {
+    for (const [fname, fh] of [["follow", 12], ["follow-night", 22]]) if (want(fname)) {
       await ev("clock.paused=true;1");
-      await setHour(12);
+      await setHour(fh);
       console.log("follow", await ev(FOLLOW));
       await settle();
       await sleep(1500); // the camera eases to them
-      await shoot("follow");
+      await shoot(fname);
     }
   }
 

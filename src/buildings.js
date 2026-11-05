@@ -3,6 +3,7 @@
 // which gives hip roofs, courtyards and valleys for any shape made of rectangles.
 import { TW, TH, hash, noise, shade, mix, hex, frac } from "./iso.js";
 import { M, matAt } from "./world.js";
+import { rowRuns } from "./light.js";
 
 const G = 8; // height-field cells per tile
 const OUT = hex("#2a1e1f");
@@ -1555,18 +1556,58 @@ function renderPart(g, rect) {
   const windows = [],
     paneSizes = [],
     paneInfo = [],
+    paneRuns = [],
     lamps = [];
+  // Each pane is found whole, as the glass pixels joined to its first: its size, and its pixels, the wall pixels round
+  // it and under its sill, as runs along rows from its top-left pixel. (The night draws these, and so lights nothing that
+  // is not glass or wall: a pane cut by a roof's edge, or a spill that would fall on the roof, is only what is there.)
+  const seen = new Uint8Array(w * h);
+  const wallAt = (m, x, y) => x >= 0 && y >= 0 && x < w && y < h && !pane[m] && sid[m] > 0 && (kinds[m] === 1 || kinds[m] === 2);
+  const runsOf = (idx, i0, j0) => rowRuns(idx, w, i0, j0);
   for (let j = 1; j < h; j++)
     for (let i = 1; i < w; i++) {
       const n = j * w + i;
-      if (!(pane[n] && !pane[n - 1] && !pane[n - w] && sid[n] > 0)) continue;
-      let pw = 1,
-        ph = 1;
-      while (pw < 6 && i + pw < w && pane[n + pw]) pw++;
-      while (ph < 8 && j + ph < h && pane[n + ph * w]) ph++;
+      if (!pane[n] || seen[n]) continue;
+      const comp = [n],
+        stack = [n];
+      seen[n] = 1;
+      while (stack.length) {
+        const m = stack.pop(),
+          mx = m % w,
+          my = Math.floor(m / w);
+        for (const [q, qx, qy] of [[m - 1, mx - 1, my], [m + 1, mx + 1, my], [m - w, mx, my - 1], [m + w, mx, my + 1]]) {
+          if (qx < 0 || qy < 0 || qx >= w || qy >= h || seen[q] || !pane[q] || Math.abs(qx - i) > 7 || qy - j > 9) continue;
+          seen[q] = 1;
+          comp.push(q);
+          stack.push(q);
+        }
+      }
+      if (!(sid[n] > 0)) continue;
+      let x0 = 1e9, x1 = -1, y1 = -1;
+      for (const m of comp) (x0 = Math.min(x0, m % w)), (x1 = Math.max(x1, m % w)), (y1 = Math.max(y1, Math.floor(m / w)));
+      const glass = new Set(comp),
+        below1 = new Set(),
+        below2 = new Set(),
+        ring = new Set();
+      for (const m of comp) {
+        const mx = m % w,
+          my = Math.floor(m / w);
+        if (!glass.has(m + w)) {
+          if (wallAt(m + w, mx, my + 1)) below1.add(m + w);
+          if (!glass.has(m + 2 * w) && wallAt(m + 2 * w, mx, my + 2)) below2.add(m + 2 * w);
+        }
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const q = m + dy * w + dx;
+            if ((dx || dy) && !glass.has(q) && wallAt(q, mx + dx, my + dy)) ring.add(q);
+          }
+      }
+      for (const m of below1) ring.delete(m);
+      for (const m of below2) ring.delete(m);
       windows.push(sx0 + i, sy0 + j);
-      paneSizes.push(pw, ph);
+      paneSizes.push(Math.min(6, x1 - x0 + 1), Math.min(8, y1 - j + 1));
       paneInfo.push(...(paneAt.get(n) || [0, 20, 0, 128, 0]));
+      paneRuns.push([runsOf(comp, i, j), runsOf(ring, i, j), runsOf(below1, i, j), runsOf(below2, i, j)]);
     }
   // each lit spot: the foot of its front on the ground, which way it faces, and its lit pixels as columns (x, top, bottom), in map pixels
   for (const o of spots.values()) {
@@ -1574,7 +1615,7 @@ function renderPart(g, rect) {
     for (const [i, [j0, j1]] of o.cols) cols.push(sx0 + i, sy0 + j0, j1 - j0 + 1);
     lamps.push({ foot: Math.round(sy0 + o.foot), face: o.face, x: sx0 + Math.round([...o.cols.keys()].reduce((a, b) => a + b, 0) / o.cols.size), cols });
   }
-  return { canvas, sx: sx0, sy: sy0, rect, windows, paneSizes, paneInfo, lamps, zs, kinds, unders };
+  return { canvas, sx: sx0, sy: sy0, rect, windows, paneSizes, paneInfo, paneRuns, lamps, zs, kinds, unders };
 }
 
 // The iron cross on the top of each church tower (too fine for the height field: drawn over the sprite).

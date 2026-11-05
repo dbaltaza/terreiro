@@ -84,3 +84,30 @@ export function glowAt(dx, dy) {
   if (dy === -1) return dx <= 1 ? 0.3 : 0;
   return dx === 1 ? 0.35 : 0;
 }
+
+// Pixels of a picture `w` across, by their indices, as runs along rows from the pixel (i0, j0): a flat list of (row, first
+// column, length), the rows from the top, a row broken where a pixel is missing. How a pane's glass, and the plaster round it,
+// are handed to the drawing: it paints those pixels and none other.
+export function rowRuns(indices, w, i0, j0) {
+  const rows = new Map();
+  for (const m of indices) {
+    const y = Math.floor(m / w) - j0;
+    if (!rows.has(y)) rows.set(y, []);
+    rows.get(y).push((m % w) - i0);
+  }
+  const out = [];
+  for (const y of [...rows.keys()].sort((a, b) => a - b)) {
+    const xs = rows.get(y).sort((a, b) => a - b);
+    let s = xs[0],
+      e = s;
+    for (let q = 1; q <= xs.length; q++) {
+      if (q < xs.length && xs[q] === e + 1) e = xs[q];
+      else {
+        out.push(y, s, e - s + 1);
+        s = xs[q];
+        e = s;
+      }
+    }
+  }
+  return out;
+}
