@@ -7,7 +7,7 @@
 // would be out of every frame. The camera looks north-west: north-west is up the screen, north-
 // east to the right, south-east down. So the Carmo is up near the top corner, the castle to the right, and the Sé below
 // it. Past the east edge the far city lies nearer the eye than the map does.
-import { TW, TH, hash, noise, rng, hex, mix, shade } from "./iso.js";
+import { TW, TH, hash, noise, rng, hex, mix, shade, BAYER } from "./iso.js";
 import { W, WATER_Z } from "./world.js";
 
 export const HAZE = "#c7cfc9"; // the air: the canvas is cleared to it, and everything far goes towards it
@@ -106,15 +106,19 @@ const CREST = [
   [5300, -190],
   [6600, 40],
 ];
-export function crest(sx) {
+function crestLine(sx) {
   if (sx < CREST[0][0]) return sx / 2 - 260;
   let i = 1;
   while (i < CREST.length - 1 && CREST[i][0] < sx) i++;
   const [a, b] = [CREST[i - 1], CREST[i]],
     k = between(a[0], b[0], sx);
+  return a[1] + (b[1] - a[1]) * k * k * (3 - 2 * k);
+}
+export function crest(sx) {
+  if (sx < CREST[0][0]) return crestLine(sx);
   // (the wander dies away at the two landmarks, for the skyline to be where they want it)
   const calm = Math.min(between(0, 240, Math.abs(sx - TW * (CARMO.x + CARMO.y))), between(0, 240, Math.abs(sx - TW * (CASTELO.x + CASTELO.y))));
-  return a[1] + (b[1] - a[1]) * k * k * (3 - 2 * k) + ((noise(sx * 0.004, 2, 72) - 0.5) * 110 + (noise(sx * 0.017, 5, 72) - 0.5) * 34) * calm;
+  return crestLine(sx) + ((noise(sx * 0.004, 2, 72) - 0.5) * 110 + (noise(sx * 0.017, 5, 72) - 0.5) * 34) * calm;
 }
 
 // How far off a point of the land seems, from 0 at the map to 1 at the furthest: by its distance, and always as it nears
@@ -296,21 +300,34 @@ export function backdropLayout() {
 }
 
 // ---- how it is drawn ----
-// In two lights. By day. And at evening, its own bitmap laid over the first as the sun goes down: what faces south and west
-// has the warm light on it, what is turned from the sun goes violet, and so does the air the further off it is.
-const WARM = [255, 170, 104],
-  COOL = [96, 84, 170],
-  EVENING_AIR = [168, 150, 240]; // (the hour's tint takes most of the blue out of it again: it has to be this blue to end up violet)
+// In two lights. By day. And at evening, its own bitmap laid over the first as the sun goes down: quiet, for the city is the
+// subject. Clay and plaster lose most of their colour; what faces the sun takes a little warmth, what is turned from it goes
+// a cool grey-violet, and it all goes into the air with distance, the air itself cooler the further off. The colours are
+// those wanted on the screen at sunset, and made ready for the hour's tint, which takes the blue.
+const EVE_TINT = [255, 196, 140],
+  EVE_SUN = [198, 150, 108],
+  EVE_SHADE = [104, 92, 106],
+  EVE_AIR_NEAR = [170, 138, 112],
+  EVE_AIR_FAR = [156, 138, 134],
+  EVE_AIR_TOP = [180, 166, 140]; // the plain air itself, at the end of it all
+const beforeTint = (c) => c.map((v, i) => Math.min(255, (v * 255) / EVE_TINT[i]));
+const greyed = (c, k) => {
+  const y = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+  return mix(c, [y, y, y], k);
+};
 let evening = false;
 const LIT = 0, // faces the sun
   SHADED = 1, // turned from it
   BACK = 2, // the far slopes
   FLAT = 3; // a top, or the ground
 const FACE = [1, 0.84, 0.76, 0.92];
+export function eveningTone(c, air, face) {
+  const quiet = shade(greyed(c, 0.5), 0.9),
+    lit = face === LIT ? mix(quiet, EVE_SUN, 0.45) : face === FLAT ? mix(quiet, EVE_SUN, 0.22) : mix(shade(quiet, FACE[face]), EVE_SHADE, 0.6);
+  return css(beforeTint(mix(mix(lit, mix(EVE_AIR_NEAR, EVE_AIR_FAR, air), Math.min(1, air * 1.2)), EVE_AIR_TOP, between(0.7, 1, air))));
+}
 function tone(c, air, face) {
-  if (!evening) return css(mix(shade(c, FACE[face]), AIR, air));
-  const lit = face === LIT ? mix(c, WARM, 0.55) : face === FLAT ? mix(c, WARM, 0.14) : mix(shade(c, FACE[face]), COOL, 0.55);
-  return css(mix(lit, EVENING_AIR, Math.min(1, air * 1.25)));
+  return evening ? eveningTone(c, air, face) : css(mix(shade(c, FACE[face]), AIR, air));
 }
 const P = (x, y, z = 0) => [TW * (x + y), TH * (x - y) - z];
 function poly(g, pts, colour) {
@@ -632,8 +649,77 @@ export function renderBackdrop(layout, atEvening = false) {
   for (const l of layout.landmarks) all.push({ depth: l.x - l.y, draw: () => DRAW[l.name](g, l) });
   all.sort((a, b) => a.depth - b.depth);
   for (const o of all) o.draw();
+  // and its far end thinned to nothing, for the air behind it is not always the colour it fades to (a small picture, drawn up)
+  const m = new OffscreenCanvas(BACKDROP.w >> 3, BACKDROP.h >> 3),
+    o = m.getContext("2d"),
+    img = o.createImageData(m.width, m.height);
+  for (let j = 0; j < m.height; j++)
+    for (let i = 0; i < m.width; i++) img.data[(j * m.width + i) * 4 + 3] = 255 * farFade(BACKDROP.x0 + (i + 0.5) * 8 * BACKDROP.scale, BACKDROP.y0 + (j + 0.5) * 8 * BACKDROP.scale);
+  o.putImageData(img, 0, 0);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = "destination-in";
+  g.imageSmoothingEnabled = true;
+  g.drawImage(m, 0, 0, BACKDROP.w, BACKDROP.h);
   return c;
 }
+// How much of the picture is left at a point of the screen: all of it, until the last tiles before the far city ends. (The
+// land there is high: where a point of the screen lies on it takes finding.)
+export function farFade(sx, sy) {
+  let z = 0,
+    x = 0,
+    y = 0;
+  for (let k = 0; k < 2; k++) {
+    const A = sx / TW,
+      B = (sy + z) / TH;
+    x = (A + B) / 2;
+    y = (A - B) / 2;
+    z = landHeight(x, y);
+  }
+  return 1 - between(GONE_AT - 24, GONE_AT - 4, past(x, y));
+}
+
+// ---- the air at evening and at dawn ----
+// By day the air is flat, and a sky of its own would only take from the city. At evening and at dawn it has the light in it:
+// warm against the skyline, falling away to a paler, greyer tone above, which is the canvas's own colour then. In three flat
+// tones through the same ordered dither as the river. One small bitmap, under the far city, a pixel to SKY.scale of the map's.
+export const SKY = { x0: -2100, y0: -1500, scale: 4, w: Math.ceil(8600 / 4), h: Math.ceil(2100 / 4) };
+const SKY_FALL = 560,
+  SKY_BELOW = 200; // (the far city fades out past the east edge: the light goes under it, and ends before the river)
+const SKY_TONES = [[192, 164, 128], [206, 166, 120], [222, 170, 110]].map(beforeTint),
+  SKY_TOP = beforeTint(EVE_AIR_TOP);
+// How warm the air is `d` pixels above the skyline at this place on the screen: 0 to 3, the tones and a fraction of a step
+// to dither by, rounded down here. (`at`: 0 to 15, its place in the dither.)
+export function skyBand(d, sx, at = 8) {
+  const w = (1 - between(50, SKY_FALL, Math.abs(d) * (d < 0 ? SKY_FALL / SKY_BELOW : 1))) * Math.min(between(-2100, -1100, sx), 1 - between(5200, 6500, sx));
+  return Math.floor(w * 3 + (at + 0.5) / 16);
+}
+export function renderSky() {
+  const c = new OffscreenCanvas(SKY.w, SKY.h),
+    g = c.getContext("2d"),
+    img = g.createImageData(SKY.w, SKY.h),
+    px = img.data;
+  for (let i = 0; i < SKY.w; i++) {
+    const sx = SKY.x0 + i * SKY.scale,
+      top = crestLine(sx);
+    for (let j = 0; j < SKY.h; j++) {
+      const band = skyBand(top - (SKY.y0 + j * SKY.scale), sx, BAYER[(j & 3) * 4 + (i & 3)]);
+      if (!band) continue;
+      const n = (j * SKY.w + i) * 4,
+        t = SKY_TONES[band - 1];
+      px[n] = t[0];
+      px[n + 1] = t[1];
+      px[n + 2] = t[2];
+      px[n + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+// How much of that light there is at an hour, and the colour of the plain air then.
+const dawnSky = (h) => 0.7 * Math.min(between(5.4, 6.4, h), 1 - between(7.8, 8.8, h));
+export const skyLight = (h) => Math.max(eveningLight(h), dawnSky(h));
+export const airColour = (k) => mix(AIR, SKY_TOP, k);
+export const airCss = (k) => css(airColour(k));
 
 // ---- the air over the near city ----
 // A veil over the back of the map, thicker to the north, gone as the camera comes close.
@@ -669,12 +755,12 @@ export function drawAerial(ctx, zoom) {
 // ---- by the hour ----
 const NIGHT_LAND = "rgb(150,150,158)", // down further than the tint takes them: else the air is the brightest thing on the screen at night
   LOW_SUN_AIR = 0.32, // how much further into the air the far city goes when the sun is low
-  LOW_SUN_DIM = 0.35, // and how much of that darkening it takes then: else it outshines the city, whose walls are turned from the sun
+  LOW_SUN_DIM = 0.12, // and how much of that darkening it takes then: else it outshines the city, whose walls are turned from the sun
   LIGHT = "#e9b866";
 // How much of the far city shows through the air at this hour, and how much darker the land and air are.
 export const farClearness = (low) => 1 - LOW_SUN_AIR * low;
 // How much of the evening's picture of it shows.
-export const eveningLight = (h) => Math.min(between(16.6, 18.2, h), 1 - between(19.8, 20.8, h));
+export const eveningLight = (h) => Math.min(between(16.6, 18.2, h), 1 - between(19.3, 20.3, h));
 export const landDim = (low, dark) => Math.max(dark, LOW_SUN_DIM * low);
 // Over the far city and the air, under the hour's tint. (The river is not darkened by this: it has its own.)
 export function darkenLand(ctx, dim) {

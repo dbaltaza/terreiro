@@ -1,7 +1,7 @@
 // The world past the edge of the map: a far city in haze, three landmarks in their right places, the river going on.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { backdropLayout, farShore, beyondRiver, aerial, farClearness, eveningLight, landDim, crest, BACKDROP, FAR_WATER, HAZE } from "../src/backdrop.js";
+import { backdropLayout, farShore, beyondRiver, aerial, farClearness, eveningLight, landDim, crest, skyLight, skyBand, airColour, eveningTone, farFade, BACKDROP, FAR_WATER, HAZE } from "../src/backdrop.js";
 import { pixel, WATER_TONES, riverRunsOut, WATER_STEPS } from "../src/ground.js";
 import { W } from "../src/world.js";
 import { toScreen, hex } from "../src/iso.js";
@@ -189,4 +189,45 @@ test("the evening's picture comes up as the sun goes down and is gone by night",
   assert.equal(eveningLight(19.1), 1);
   assert.equal(eveningLight(22), 0);
   assert.equal(eveningLight(7), 0, "not at dawn: the sun is on the other side");
+});
+
+const sat = (c) => Math.max(...c) - Math.min(...c);
+const parse = (s) => s.match(/\d+/g).slice(0, 3).map(Number);
+const onScreenAt = (c) => [c[0], (c[1] * 196) / 255, (c[2] * 140) / 255]; // under the tint at sunset
+
+test("at evening the far city is quiet: a clay roof in the sun has far less colour than the map's, and paler still with distance", () => {
+  const clay = hex("#b8876f"),
+    lit = (air) => onScreenAt(parse(eveningTone(clay, air, 0))),
+    away = (air) => onScreenAt(parse(eveningTone(clay, air, 1)));
+  assert.ok(sat(lit(0.32)) < 75, `${lit(0.32)}`);
+  assert.ok(sat(lit(0.9)) < sat(lit(0.32)) + 1);
+  assert.ok(lit(0.32)[0] > away(0.32)[0], "warm on the sun's side, darker turned from it");
+  const [r, g, b] = away(0.32);
+  assert.ok(r - b < lit(0.32)[0] - lit(0.32)[2], `the side turned away is cooler: ${[r, g, b]}`);
+});
+
+test("the evening's air falls from warm at the skyline to paler higher up, in a few flat tones", () => {
+  assert.equal(skyBand(1000, 2000), 0, "high up, the plain air");
+  assert.ok(skyBand(10, 2000) === 3, "against the skyline, the warmest");
+  for (let d = 0; d < 800; d += 20) assert.ok(skyBand(d, 2000) >= skyBand(d + 20, 2000));
+  assert.equal(skyBand(10, -5000), 0, "and none at the far ends");
+});
+
+test("the sky is only touched at evening and dawn: noon's air is as it was", () => {
+  assert.equal(skyLight(12), 0);
+  assert.equal(skyLight(22), 0);
+  assert.equal(skyLight(19.1), 1);
+  assert.ok(skyLight(7) > 0 && skyLight(7) < 1);
+  assert.deepEqual(airColour(0), hex(HAZE));
+});
+
+test("at evening the furthest of it has gone into the air's own colour, so it has no edge against the sky", () => {
+  const top = parse(eveningTone(hex("#b8876f"), 1, 0));
+  assert.deepEqual(top, airColour(1).map(Math.round));
+  assert.deepEqual(parse(eveningTone(hex("#b5ab98"), 1, 1)), top, "whatever it was, and whichever way it faces");
+});
+
+test("the far city's picture thins to nothing at its far end, whatever colour the air is then", () => {
+  assert.equal(farFade(16 * (W.x1 + 30 + 40), 8 * (W.x1 + 30 - 40)), 1, "thirty tiles past the east edge");
+  assert.equal(farFade(16 * (W.x1 + 110 + 40), 8 * (W.x1 + 110 - 40)), 0, "and past where it ends");
 });

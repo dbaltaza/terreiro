@@ -3,7 +3,7 @@ import { complexes, buildings, W, M, NX, NY, matAt, mat, shown, R, opened, versi
 import { buildShore, CHUNK, paving, SHADE_R } from "./ground.js";
 import { drawBoatShadow } from "./boatshadow.js";
 import { drawBoatReflection, goldenHour } from "./reflect.js";
-import { BACKDROP, drawAerial, darkenLand, drawFarLights, farClearness, eveningLight, landDim } from "./backdrop.js";
+import { BACKDROP, SKY, airCss, skyLight, drawAerial, darkenLand, drawFarLights, farClearness, eveningLight, landDim } from "./backdrop.js";
 import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
 import { venue } from "./places.js";
 import { possibleWorks, makeWork } from "./works.js";
@@ -86,7 +86,12 @@ function drawBeyond(h) {
   if (farCity) {
     const eve = farCity.evening ? eveningLight(h) : 0,
       sw = BACKDROP.w * BACKDROP.scale,
-      sh = BACKDROP.h * BACKDROP.scale;
+      sh = BACKDROP.h * BACKDROP.scale,
+      sky = skyLight(h);
+    if (sky) {
+      ctx.globalAlpha = sky;
+      ctx.drawImage(farCity.sky, SKY.x0, SKY.y0, SKY.w * SKY.scale, SKY.h * SKY.scale);
+    }
     ctx.globalAlpha = farClearness(low);
     if (eve < 1) ctx.drawImage(farCity.bmp, BACKDROP.x0, BACKDROP.y0, sw, sh);
     ctx.globalAlpha = eve;
@@ -716,7 +721,8 @@ function frame(now) {
   if (far && loaded && overviewDirty && time - overviewT > 2) (overview = composeOverview(overviewGround, sprites.filter((s) => complexes[s.cid].shown))), (overviewT = time), (overviewDirty = false);
   if (far) syncGround();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = BACKGROUND;
+  const airLight = skyLight(hour());
+  ctx.fillStyle = airLight ? airCss(airLight) : BACKGROUND;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = false;
   // an aftershock shakes the whole picture for a couple of seconds

@@ -1,10 +1,10 @@
 // The river's own light: what it mirrors and what it does with the sun. A boat lies upside down under herself, every
 // other row dropped so she is half as tall in it, her rows shaken by the ripples. The sun, when it is low, lays a path of gold along the river, and
 // at evening the whole of it takes the light. Drawn on the water under everything, before the tint of the hour.
-import { TW, TH } from "./iso.js";
+import { TW, TH, hash, noise, BAYER } from "./iso.js";
 import { W, R, WATER_Z } from "./world.js";
 import { maskOfWater, offWater, canvasFor, cutToWater } from "./boatshadow.js";
-import { darkness } from "./time.js";
+import { darkness, skyTint } from "./time.js";
 import { FAR_RIM, FAR_WATER } from "./backdrop.js";
 
 // ---- the sun on the water, by the hour ----
@@ -31,53 +31,85 @@ export const glintsMost = (h) => plainGlints(h) + (4 - plainGlints(h)) * goldenH
 // How much the evening adds to the water, over the whole of it: at its most about half past six.
 export const waterGlow = (h) => Math.min(between(16.8, 18.3, h), 1 - between(18.7, 20.1, h));
 
-// (Redder than the sky's own colour, which the tint then has the green of the water turn to sage: it wants more red than
-// that to go gold.)
-const GLOW = [255, 112, 44];
-const GLOW_ALL = 0.18, // the river as a whole, at its most
-  GLOW_PATH = 0.62; // and along the sun's path
-let glowLayer = null,
-  glowKey = "";
-function glowOf(sun, now) {
-  const mask = maskOfWater(now),
-    key = `${mask.stamp}|${Math.round(Math.atan2(sun.dy, sun.dx) * 40)}`;
-  if (key === glowKey) return glowLayer;
-  glowKey = key;
-  glowLayer ||= new OffscreenCanvas(mask.width, mask.height);
-  const g = glowLayer.getContext("2d");
+// The water's own colour at evening. The hour's tint takes blue fastest, and the river is mostly blue: what is left of it
+// is mostly green, a dark sage. So under the tint, on the water alone, a colour is laid that the tint then brings to the
+// colour wanted: a pale gold-pewter towards the sun, a dusk blue-violet away from it. (Nothing under the tint comes out
+// brighter than the tint itself, so the gold is as pale as that allows.)
+const SUN_SIDE = [206, 170, 122],
+  MIDDLE = [166, 138, 122],
+  AWAY_SIDE = [96, 86, 120],
+  GRADE_ALPHA = 0.8, // how much of the river's own tones is covered: enough to turn them, and they still show
+  GRADE_REACH = 120; // over how many tiles either way along the sun, from the middle of the river (smooth: in flat bands it is stripes across the river)
+const DEEP = [47, 95, 115];
+// (Quickly up: part way from blue to gold it is grey, and the less time it spends there the better.)
+export const waterGrade = (h) => Math.min(between(16.9, 17.6, h), 1 - between(19.4, 20.6, h));
+// What to lay on the deep tone, at alpha `alpha`, for the tint `t` to bring it to a colour.
+const gradeFor = (t, final) => final.map((v, i) => Math.max(0, Math.min(255, Math.round(((v * 255) / t[i] - (1 - GRADE_ALPHA) * DEEP[i]) / GRADE_ALPHA))));
+export const eveningWater = (t) => ({ near: gradeFor(t, SUN_SIDE), middle: gradeFor(t, MIDDLE), far: gradeFor(t, AWAY_SIDE), alpha: GRADE_ALPHA });
+// (On the plane of the water, `unit` to the tile, with its corner at (ox, oy).)
+function gradeAlong(g, sun, h, unit, ox, oy) {
+  const n = Math.hypot(sun.dx, sun.dy) || 1,
+    ax = (sun.dx / n) * GRADE_REACH * unit,
+    ay = (sun.dy / n) * GRADE_REACH * unit,
+    cx = (PIVOT[0] - ox) * unit,
+    cy = (PIVOT[1] - oy) * unit,
+    grad = g.createLinearGradient(cx + ax, cy + ay, cx - ax, cy - ay),
+    w = eveningWater(skyTint(h));
+  grad.addColorStop(0, `rgba(${w.near},${GRADE_ALPHA})`);
+  grad.addColorStop(0.5, `rgba(${w.middle},${GRADE_ALPHA})`);
+  grad.addColorStop(1, `rgba(${w.far},${GRADE_ALPHA})`);
+  return grad;
+}
+const GLOW = [255, 190, 110];
+const GLOW_ALPHA = 0.06, // weak: the path is the glints
+  GLOW_HALF = 3; // and narrow, in tiles either way
+function onWaterPicture(mask, key, slot, paint) {
+  if (key === slot.key) return slot.layer;
+  slot.key = key;
+  slot.layer ||= new OffscreenCanvas(mask.width, mask.height);
+  const g = slot.layer.getContext("2d");
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalCompositeOperation = "copy";
   g.drawImage(mask, 0, 0);
   g.globalCompositeOperation = "source-in";
-  g.fillStyle = glowAcross(g, sun, R, W.x0, W.y0);
+  g.fillStyle = paint(g);
   g.fillRect(0, 0, mask.width, mask.height);
-  return glowLayer;
+  return slot.layer;
 }
-// The evening's light, across the sun's path, soft: the river's own light at the sides, the path's down the middle. On the
-// plane of the water, `unit` to the tile, with its corner at (ox, oy).
+const gradeSlot = {},
+  glowSlot = {};
+const sunKey = (mask, sun) => `${mask.stamp}|${Math.round(Math.atan2(sun.dy, sun.dx) * 40)}`;
+// Soft across the sun's path, and nothing past its edges.
 function glowAcross(g, sun, unit, ox, oy) {
   const n = Math.hypot(sun.dx, sun.dy) || 1,
-    ax = (-sun.dy / n) * unit * (PATH_HALF + PATH_SOFT),
-    ay = (sun.dx / n) * unit * (PATH_HALF + PATH_SOFT),
+    ax = (-sun.dy / n) * unit * GLOW_HALF,
+    ay = (sun.dx / n) * unit * GLOW_HALF,
     cx = (PIVOT[0] - ox) * unit,
     cy = (PIVOT[1] - oy) * unit,
-    grad = g.createLinearGradient(cx - ax, cy - ay, cx + ax, cy + ay),
-    side = `rgba(${GLOW},${GLOW_ALL / GLOW_PATH})`;
-  grad.addColorStop(0, side);
+    grad = g.createLinearGradient(cx - ax, cy - ay, cx + ax, cy + ay);
+  grad.addColorStop(0, `rgba(${GLOW},0)`);
   grad.addColorStop(0.5, `rgb(${GLOW})`);
-  grad.addColorStop(1, side);
+  grad.addColorStop(1, `rgba(${GLOW},0)`);
   return grad;
 }
 // The way from the water's picture, a cell to a tile's fourth, to the screen.
 const waterPlane = (ctx) => ctx.transform(TW / R, TH / R, TW / R, -TH / R, TW * (W.x0 + W.y0), TH * (W.x0 - W.y0) - WATER_Z);
 export function drawRiverLight(ctx, h, sun, now) {
-  const k = waterGlow(h);
-  if (!k) return;
+  const grade = waterGrade(h),
+    glow = waterGlow(h);
+  if (!grade && !glow) return;
+  const mask = maskOfWater(now);
   ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.globalAlpha = k * GLOW_PATH;
   waterPlane(ctx);
-  ctx.drawImage(glowOf(sun, now), 0, 0);
+  if (grade) {
+    ctx.globalAlpha = grade;
+    ctx.drawImage(onWaterPicture(mask, `${sunKey(mask, sun)}|${Math.round(h * 20)}`, gradeSlot, (g) => gradeAlong(g, sun, h, R, W.x0, W.y0)), 0, 0);
+  }
+  if (glow) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = glow * GLOW_ALPHA;
+    ctx.drawImage(onWaterPicture(mask, sunKey(mask, sun), glowSlot, (g) => glowAcross(g, sun, R, W.x0, W.y0)), 0, 0);
+  }
   ctx.restore();
 }
 
@@ -116,18 +148,96 @@ export function drawRiverBeyond(ctx, paths, h, sun, dark) {
   ctx.fill(paths.rim);
   ctx.fillStyle = FAR_WATER;
   ctx.fill(paths.deep);
-  const k = waterGlow(h);
-  if (k) {
+  const grade = waterGrade(h),
+    glow = waterGlow(h);
+  if (grade) {
+    ctx.globalAlpha = grade;
+    ctx.fillStyle = gradeAlong(ctx, sun, h, 1, 0, 0);
+    ctx.fill(paths.rim);
+  }
+  if (glow) {
     ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = k * GLOW_PATH;
+    ctx.globalAlpha = glow * GLOW_ALPHA;
     ctx.fillStyle = glowAcross(ctx, sun, 1, 0, 0);
     ctx.fill(paths.rim);
+    ctx.globalCompositeOperation = "source-over";
   }
   if (dark) {
     ctx.globalCompositeOperation = "multiply";
     ctx.globalAlpha = dark;
     ctx.fillStyle = NIGHT_WATER;
     ctx.fill(paths.rim);
+  }
+  ctx.restore();
+}
+
+// ---- the sun's path: light broken on the water ----
+// Rows of glints on the pixel grid, every ROW pixels down and COL across, each row shifted half a step, thinned by an ordered
+// dither from thick down the middle of the path to none at its edge, and broken up by the same long noise as the river's own
+// glints. Flat, in fours: x, y, length and when it shines; on the screen of the map. (Worked out for each way the sun stands.)
+const ROW = 6,
+  COL = 10,
+  PATH_FAR = 230; // how far along the sun from the middle of the river, in tiles
+export function pathRows(sun, isWater) {
+  const out = [],
+    n = Math.hypot(sun.dx, sun.dy) || 1,
+    ux = sun.dx / n,
+    uy = sun.dy / n,
+    ends = [-1, 1].map((k) => [PIVOT[0] + ux * PATH_FAR * k, PIVOT[1] + uy * PATH_FAR * k]).map(([x, y]) => [TW * (x + y), TH * (x - y) + 8]),
+    pad = PATH_HALF * 24,
+    x0 = Math.min(ends[0][0], ends[1][0]) - pad,
+    x1 = Math.max(ends[0][0], ends[1][0]) + pad,
+    y0 = Math.floor((Math.min(ends[0][1], ends[1][1]) - pad) / ROW) * ROW,
+    y1 = Math.max(ends[0][1], ends[1][1]) + pad;
+  for (let sy = y0; sy < y1; sy += ROW) {
+    const r = sy / ROW,
+      B = (sy - 8) / TH;
+    // (only the stretch of the row inside the path: this runs on the main thread as the sun moves)
+    const k = (uy - ux) / 2,
+      mid = Math.abs(k) > 0.05 ? (-(B * (uy + ux)) / 2 + PIVOT[0] * uy - PIVOT[1] * ux) / k : 0,
+      reach = Math.abs(k) > 0.05 ? PATH_HALF / Math.abs(k) : Infinity,
+      from = Math.max(x0, TW * (mid - reach)) - COL,
+      to = Math.min(x1, TW * (mid + reach)) + COL;
+    for (let c = Math.floor(from / COL); c * COL < to; c++) {
+      const sx = c * COL + (r & 1 ? COL >> 1 : 0),
+        A = sx / TW,
+        x = (A + B) / 2,
+        y = (A - B) / 2,
+        off = Math.abs((x - PIVOT[0]) * uy - (y - PIVOT[1]) * ux);
+      if (off >= PATH_HALF) continue;
+      const along = Math.abs((x - PIVOT[0]) * ux + (y - PIVOT[1]) * uy),
+        thick = (1 - off / PATH_HALF) ** 1.3 * (1 - between(150, PATH_FAR, along)) * (0.6 + noise(x * 0.05, y * 0.35, 30));
+      if (thick <= (BAYER[(r & 3) * 4 + (c & 3)] + 0.5) / 16 || !isWater(x, y)) continue;
+      out.push(sx, sy, 3 + Math.floor(hash(c, r, 65) * 5), hash(c, r, 66) * 3);
+    }
+  }
+  return out;
+}
+const BRIGHT = "#ffe7b0",
+  WARM = "#f7c27a";
+let rows = null,
+  rowsKey = null;
+export function drawSunPath(ctx, h, sun, t, v, isWater) {
+  const gold = goldenHour(h);
+  if (!gold) return;
+  const key = Math.round(Math.atan2(sun.dy, sun.dx) * 20);
+  if (key !== rowsKey) (rowsKey = key), (rows = pathRows(sun, isWater));
+  const m = ctx.getTransform(),
+    tall = Math.max(1, Math.round(m.a)),
+    every = m.a < 0.4 ? 8 : 4; // (from the far zoom every other one is enough: they lie a pixel or two apart)
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = gold * (h < 12 ? 0.65 : 1); // (the morning's is thinner than the evening's: the water is dark under it)
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.fillStyle = pass ? BRIGHT : WARM;
+    for (let k = 0; k < rows.length; k += every) {
+      const sx = rows[k],
+        sy = rows[k + 1];
+      if (sx > v.x1 || sx + 8 < v.x0 || sy > v.y1 || sy < v.y0) continue;
+      const ph = (t * 0.45 + rows[k + 3]) % 3;
+      if (ph > 1.8 || (ph > 0.35 && ph < 1.3) !== (pass === 1)) continue;
+      ctx.fillRect(Math.round(sx * m.a + m.e), Math.round(sy * m.d + m.f), Math.max(1, Math.round(rows[k + 2] * m.a)), tall);
+    }
   }
   ctx.restore();
 }

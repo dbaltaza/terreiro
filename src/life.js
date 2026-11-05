@@ -11,8 +11,9 @@ import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, 
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year, sunAt, darkness } from "./time.js";
-import { drawRiverLight, drawRiverDark, drawRiverBeyond, glintWeight, glintsMost, goldenHour } from "./reflect.js";
+import { drawRiverLight, drawRiverDark, drawRiverBeyond, drawSunPath, waterGrade, glintWeight, glintsMost, goldenHour } from "./reflect.js";
 import { beyondRiver, riverPaths } from "./backdrop.js";
+import { hiddenWater } from "./boatshadow.js";
 import { paving, pavingFor, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
 import { YARD_WORKS, YARD_ERAS, yardEra, hullKind, shipName, ENGINE_SHOP, FOUNDRY, GANTRY_X, fleetFor, riverEra, VESSELS, SMOKES, FITTED } from "./ribeira.js";
 import { seeded } from "./run.js";
@@ -1815,14 +1816,16 @@ function dustDrawables() {
 
 // Drawn on the water, under every sprite.
 let riverBeyond = null;
+const onOpenWater = (x, y) => (waterAt(x, y) ? !hiddenWater(x, y) : beyondRiver(x, y));
 export function drawWater(ctx, v, t) {
   const h = hour(),
     sun = sunAt(h);
   drawRiverLight(ctx, h, sun, t);
   drawRiverDark(ctx, darkness(h), t);
   drawRiverBeyond(ctx, (riverBeyond ||= riverPaths()), h, sun, darkness(h));
+  drawSunPath(ctx, h, sun, t, v, onOpenWater);
   // the swell: long low ridges drifting slowly downriver, a shade lighter than the water
-  ctx.fillStyle = "rgba(120,170,176,0.35)";
+  ctx.fillStyle = waterGrade(h) > 0.5 ? "rgba(255,240,214,0.3)" : "rgba(120,170,176,0.35)";
   for (const g of swells) {
     const x = g.x + ((t * 0.12 + g.p) % 6) - 3;
     const [sx, sy] = toScreen(x, g.y, WATER_Z);

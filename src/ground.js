@@ -1,5 +1,5 @@
 // Ground, quay walls and water surface, rendered into screen chunks.
-import { TW, TH, hash, noise, shade, mix, hex, frac } from "./iso.js";
+import { TW, TH, hash, noise, shade, mix, hex, frac, BAYER } from "./iso.js";
 import { W, M, R, NX, NY, matAt, groundH, WATER_Z, shoreY, waterAt } from "./world.js";
 
 export const CHUNK = 256;
@@ -487,15 +487,12 @@ export const WATER_STEPS = [
   { at: 14, across: 1.5 },
   { at: 24, across: 1.5 },
 ];
-// (The matrix has its coarse order in the 2 x 2 blocks and its fine order within them, not the usual way about: from zoom 1/2
-// the screen takes every other pixel, and the usual matrix's every other pixel holds only its four lowest thresholds, so
-// the dither would close to a hard, smooth line. Each of these four lattices holds thresholds spread evenly.)
-const BAYER = [0, 2, 8, 10, 3, 1, 11, 9, 12, 14, 4, 6, 15, 13, 7, 5];
-export function waterTone(dist, x, y) {
+// `soft`: how many times further than that a tone takes to run into the next (not the rim's).
+export function waterTone(dist, x, y, soft = 1) {
   const b = (BAYER[(Math.floor(y) & 3) * 4 + (Math.floor(x) & 3)] + 0.5) / 16;
   let k = 0;
   for (const s of WATER_STEPS) {
-    if ((dist - s.at) / s.across + 0.5 <= b) break;
+    if ((dist - s.at) / (k ? s.across * soft : s.across) + 0.5 <= b) break;
     k++;
   }
   return WATER_TONES[k];
@@ -513,20 +510,23 @@ export function belowWall(x, y) {
   }
   return 0;
 }
-// Towards the map's east and west ends the bands run out, over 56 tiles: at the end there is only the deepest tone, which
+// Towards the map's east and west ends the bands run out, over 70 tiles: at the end there is only the deepest tone, which
 // is the river beyond the map (backdrop.js). How much further from land that makes a point of the water seem, in tiles.
-const RUNS_OUT = 56;
+const RUNS_OUT = 70;
+const runOut = (x) => Math.max(0, 1 - Math.min(x - W.x0, W.x1 - x) / RUNS_OUT);
 export function riverRunsOut(x) {
-  const k = Math.max(0, 1 - Math.min(x - W.x0, W.x1 - x) / RUNS_OUT);
-  return k * k * k * 34;
+  return runOut(x) ** 3 * 34;
 }
+// And they dissolve as they go, each tone into the next over many tiles: a band has no end to be seen.
+export const runsOutSoft = (x) => 1 + 7 * Math.sqrt(runOut(x));
 function water(x, y, sx, sy) {
   // the true distance for the rim, right against what stands in the water; past it the river's own, which wanders a little,
   // as a current does
   const near = shoreDist(shoreD, x, y),
     k = Math.min(1, Math.max(0, (near - 0.5) * 2)),
-    far = shoreDist(shoreFar, x, y) + (noise(x * 0.045, y * 0.13, 52) - 0.5) * 4 * Math.min(1, near / 4) + riverRunsOut(x);
-  const c = waterTone(near + (far - near) * k * k * (3 - 2 * k), sx, sy);
+    out = riverRunsOut(x),
+    far = shoreDist(shoreFar, x, y) + (noise(x * 0.045, y * 0.13, 52) - 0.5) * 4 * Math.min(1, near / 4) + out * (0.45 + 1.1 * noise(x * 0.07, y * 0.2, 54));
+  const c = waterTone(near + (far - near) * k * k * (3 - 2 * k), sx, sy, runsOutSoft(x));
   if (near > 1) return c;
   // under a quay wall: a dark line where it meets the water, and under it a broken band
   const n = belowWall(x, y);

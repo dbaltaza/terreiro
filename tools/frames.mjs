@@ -54,6 +54,11 @@ const FRAMES = [
   ["limit-south", 400, -400, 0.25, 12.5],
   ["limit-west", -400, -36, 0.25, 12.5],
   ["limit-south-half", 76, -400, 0.5, 19.1],
+  ["limit-north-sunset", 0, 400, 0.25, 19.1],
+  ["limit-north-dawn", 0, 400, 0.25, 7],
+  // how the evening comes on and goes
+  ["city-gold", 76, 28, 0.5, 17.7],
+  ["city-dusk", 76, 28, 0.5, 20.1],
 ];
 
 // A person in the Baixa, walled in: set down in a street with a tall house just in front of them (nearer the viewer),
@@ -265,6 +270,16 @@ try {
     // and at night (twenty-two hours: lit windows, lanterns, pools), the same way
     await setHour(22);
     for (const [key, x, y, z] of [["fpsNightHalf", 76, 28, 0.5], ["fpsNightOne", 76, 40, 1]]) {
+      await ev(`view(${x},${y},${z});1`);
+      await sleep(1500);
+      const got = [];
+      for (let k = 0; k < 3; k++) got.push(await fps(5));
+      cost[key] = [...got].sort((a, b) => a - b)[1];
+      cost[key + "Samples"] = got;
+    }
+    // and at sunset, when the far city, the sky and the sun's path are all at work
+    await setHour(19.1);
+    for (const [key, x, y, z] of [["fpsSunsetHalf", 76, 28, 0.5], ["fpsSunsetOne", 76, 40, 1]]) {
       await ev(`view(${x},${y},${z});1`);
       await sleep(1500);
       const got = [];

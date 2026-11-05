@@ -45,7 +45,7 @@ Values are starting points tuned by eye on screen; a change of value needs only 
 - Under every quay wall a 1 px `#2b4a55` contact line and a broken 8 px `#2a4f5c` band at alpha .35.
 - Light reflections: boats flipped about the waterline, every other row dropped, alpha .30, rows shifted by 1 px by `sin(row*.7 + t*2)`, clipped to water. Rig shadows at half strength, so they stop reading as oil stains. No building is mirrored: the two Torreões were tried, and their reflection read as a stain.
 - A sun path: glints reweighted by hour, 4 times as dense in an 18-tile band along the sun at 6:30-8:30 and 16:30-19:30, in `#ffe7b0` and `#f7c27a`, 3-7 px long. Sparse `#d6eef2` at noon. 0.3 times in `#7f9ccc` at night.
-- The river is the brightest thing at sunset (`lighter`, `rgba(255,176,110,.22)` near 18:30, water only) and darker than the land at night.
+- The river is the brightest thing at sunset and darker than the land at night. At evening a colour is laid on the water alone, under the hour's tint, which would otherwise leave it sage: pale gold-pewter towards the sun, dusk blue-violet away from it. The sun's path is rows of glints on a weak narrow glow.
 
 ### 5. A world past the edge
 - The river leaves the frame: no bevel on water edges, deep water `#2f5f73` beyond the map at lower left. Page background is haze `#c7cfc9`, passing through the hour's tint.

@@ -1,10 +1,11 @@
 // The river: its tones and how they run into each other, how its light goes by the hour, and how a boat lies in it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { waterTone, WATER_STEPS, belowWall } from "../src/ground.js";
-import { glintWeight, waterGlow, mirrored, rowShift, PIVOT } from "../src/reflect.js";
+import { waterTone, WATER_STEPS, belowWall, runsOutSoft } from "../src/ground.js";
+import { glintWeight, waterGlow, mirrored, rowShift, PIVOT, eveningWater, waterGrade, pathRows } from "../src/reflect.js";
 import { RIG_LEFT, hiddenWater } from "../src/boatshadow.js";
-import { sunAt } from "../src/time.js";
+import { sunAt, skyTint } from "../src/time.js";
+import { W } from "../src/world.js";
 import { hex } from "../src/iso.js";
 
 const TONES = ["#6f9fa3", "#4a8292", "#417585", "#386878", "#2f5f73"].map(hex);
@@ -152,4 +153,86 @@ test("the water a pier stands in front of on the screen is not water to draw on"
   assert.ok(!hiddenWater(111.3, -6), "further behind it, in plain sight");
   assert.ok(!hiddenWater(113, -14.3), "off its end, in front of it");
   assert.ok(!hiddenWater(76, -18), "in mid-river");
+});
+
+// ---- the river at evening ----
+const hue = ([r, g, b]) => ({ r, g, b, sage: g > r && g >= b });
+const underTint = (tone, c, a, t) => tone.map((v, i) => ((v * (1 - a) + c[i] * a) * t[i]) / 255);
+
+test("at sunset the water lands on gold towards the sun and violet away from it, never on sage", () => {
+  for (const h of [18, 18.5, 19.1]) {
+    const t = skyTint(h),
+      { near, far, alpha } = eveningWater(t);
+    for (const tone of TONES) {
+      const gold = hue(underTint(tone, near, alpha, t)),
+        dusk = hue(underTint(tone, far, alpha, t));
+      assert.ok(!gold.sage && !dusk.sage, `${h}: ${JSON.stringify([gold, dusk])}`);
+    }
+    const deep = TONES.at(-1),
+      gold = hue(underTint(deep, near, alpha, t)),
+      dusk = hue(underTint(deep, far, alpha, t));
+    assert.ok(gold.r > gold.g && gold.g > gold.b, `gold at ${h}: ${JSON.stringify(gold)}`);
+    assert.ok(dusk.b > dusk.g && dusk.r >= dusk.g, `violet at ${h}: ${JSON.stringify(dusk)}`);
+    assert.ok(gold.r + gold.g + gold.b > 1.5 * (dusk.r + dusk.g + dusk.b), "and brighter on the sun's side");
+  }
+});
+
+test("the plain tint of the deep tone is what lands on green: more blue goes than green", () => {
+  const t = skyTint(19.1),
+    [r, g, b] = TONES.at(-1).map((v, i) => (v * t[i]) / 255);
+  assert.ok(g > r && g > b, `${[r, g, b]}`);
+});
+
+test("the water's evening goes with the sun: none by day or by night", () => {
+  assert.equal(waterGrade(12), 0);
+  assert.equal(waterGrade(22), 0);
+  assert.equal(waterGrade(19), 1);
+  assert.ok(waterGrade(17.5) > 0 && waterGrade(17.5) < 1);
+});
+
+const path = (sun, water = () => true) => pathRows(sun, water);
+const west = { dx: -0.98, dy: -0.2, rise: 1, strength: 1 };
+
+test("the sun's path is rows of glints on the pixel grid, thick in the middle and thinning to nothing", () => {
+  const rows = path(west),
+    n = Math.hypot(west.dx, west.dy),
+    across = [0, 0, 0];
+  assert.ok(rows.length > 600 * 4, `${rows.length / 4}`);
+  for (let k = 0; k < rows.length; k += 4) {
+    const [sx, sy, len] = rows.slice(k, k + 4),
+      A = sx / 16,
+      B = (sy - 8) / 8,
+      x = (A + B) / 2,
+      y = (A - B) / 2,
+      off = Math.abs((x - PIVOT[0]) * west.dy - (y - PIVOT[1]) * west.dx) / n;
+    assert.ok(Number.isInteger(sx) && Number.isInteger(sy));
+    assert.equal(Math.abs(sy % 6), 0, "rows");
+    assert.ok(len >= 3 && len <= 7);
+    assert.ok(off < 9.01, `${off}`);
+    across[off < 3 ? 0 : off < 6 ? 1 : 2]++;
+  }
+  assert.ok(across[0] > across[1] && across[1] > across[2], `${across}`);
+});
+
+test("the sun's path lies only on water", () => {
+  assert.equal(path(west, () => false).length, 0);
+});
+
+test("towards the map's ends a tone dissolves over many more tiles than off the square", () => {
+  const { at } = WATER_STEPS[1],
+    soft = runsOutSoft(W.x0 + 2);
+  assert.equal(runsOutSoft(76), 1);
+  assert.ok(soft > 4);
+  const both = (d, s) => {
+    const seen = new Set();
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) seen.add(key(waterTone(d, x, y, s)));
+    return seen.size;
+  };
+  assert.equal(both(at + 3, 1), 1, "three tiles past the threshold, plain");
+  assert.equal(both(at + 3, soft), 2, "and there, still dithering");
+});
+
+test("the water turns quickly, for on the way from blue to gold it is grey: in hand by the time the tint has begun", () => {
+  assert.ok(waterGrade(17) < 0.2, "at five it has barely begun");
+  assert.equal(waterGrade(17.7), 1);
 });
