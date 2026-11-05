@@ -812,6 +812,9 @@ function royalArms(px, y) {
 // calendar) more of them are shops: from the 1850s glazed shopfronts under painted boards, and from the
 // 1950s lit shop windows.
 const LIFE = ["cafe", "books", "clerk", "tailor"];
+// Set by whatever draws a lit room into a front (an arch with a shop or a café at the back of it, a shop with its lamp):
+// the pixel is then a spot of light, that the night lays on the street in front. Read and cleared by the loop that draws.
+let litSpot = false;
 const SKIN = hex("#c9926a"),
   COAT = hex("#2f3a52"),
   LAMP = hex("#f2c46a"),
@@ -830,6 +833,7 @@ function arcadeLife(bay, k, fu, v, era = 0) {
     if (v < 1) return CANT_D;
     if (v < 2.2 || X === 3 || X === 12 || (era === 1 && X === 8 && v < 11)) return era === 2 ? IRON : DOOR; // the frame, and its mullion
     const inside = scene(bay, k, fu, v, X);
+    litSpot = true;
     if (era === 2) return frac((X + v) / 9) < 0.12 ? GLASS_HI : mix(inside, hex("#f2e6c4"), 0.35); // lit, behind plate glass
     return Math.round(v) % 4 === 0 ? shade(inside, 0.8) : inside; // (the glazing bars)
   }
@@ -842,6 +846,7 @@ function olderLife(pick, bay, k, fu, v, X) {
     return v < 3 ? shade(DARK, 1.4) : DARK;
   }
   if (v < 1) return CANT_D;
+  litSpot = v > 2;
   return scene(bay, k, fu, v, X);
 }
 // what is going on at the back of an arch: a café, a bookseller's, a clerk, a tailor's
@@ -895,6 +900,7 @@ const SHOP_BACK = hex("#4a3022"),
 function arcadeShop(look, fu, v, r) {
   if (v > 9.5 && r < 4.2 && fu > 0.32 && fu < 0.68) return v > 10 && v < 12.5 ? SHOP_BOARD[look] : CANT_D; // the board
   if (v < 1) return CANT_D;
+  litSpot = v > 2;
   if (Math.round(v) === 4 || Math.round(v) === 8) return SHELF;
   if ((v > 4.5 && v < 7.5) || (v > 8.5 && v < 10)) {
     const k = Math.floor(fu * 9);
@@ -1054,6 +1060,7 @@ export function wall(l, k, face, x, y, v) {
         if (v < 3.4) return CANT_D;
         if (v < 7.5 && hash(Math.floor(fu * 16), Math.floor(v / 2), bay + k) < 0.6) return shade(SIGNS[Math.floor(hash(bay, k, 12) * SIGNS.length)], 0.86);
         if (Math.round(v) === 8) return SHELF;
+        litSpot = px < 2.2 && v > 4;
         return px < 2.2 && v > 4 ? SHOP_LIT : SHOP_BACK; // lit from inside
       }
       if (kind < 0.76) {
@@ -1374,6 +1381,8 @@ function renderPart(g, rect) {
   const rgb = new Float32Array(w * h * 3);
   const sid = new Int32Array(w * h); // surface id, 0 = empty
   const pane = new Uint8Array(w * h); // window glass on a finished house, for the lights at night
+  const paneAt = new Map(), // for the top-left pixel of each pane, what the night needs to know of it
+    spots = new Map(); // lit rooms in the ground floor (shops, cafes), each a spot that lights the street in front
   const zs = new Float32Array(w * h).fill(-1), // the height of what is seen at each pixel, and which way it faces
     kinds = new Uint8Array(w * h),
     unders = new Uint8Array(w * h).fill(255); // how far below its eaves a wall's pixel is
@@ -1453,8 +1462,23 @@ function renderPart(g, rect) {
         col = shade(!solid(g, x, y, z + 1.5) ? CANT_D : gableEnd(l, x, y, z), LIGHT[face]); // (with a 1 px coping of stone along its top)
         code = face === "S" ? 1 : 2;
       } else if (face !== "top" && (z <= l.eave + 0.2 || l.style === "castle")) {
+        litSpot = false;
         const wc = wall(l, k, face, x, y, z);
-        if ((wc === GLASS || wc === GLASS_HI) && l.state === "done" && z > 15) pane[j * w + i] = 1;
+        if ((wc === GLASS || wc === GLASS_HI) && l.state === "done" && z > 15) {
+          pane[j * w + i] = 1;
+          // which house it is, how high, which way it faces, how far along the front: what the night needs to decide who lives there
+          const u = face === "S" ? (x - l.x0) / (l.x1 - l.x0) : (y - l.y0) / (l.y1 - l.y0);
+          paneAt.set(j * w + i, [Math.round(hash(Math.round(l.x0 * 8), Math.round(l.y0 * 8), 91) * 65535), Math.round(z), face === "S" ? 0 : 1, Math.round(Math.min(1, Math.max(0, u)) * 255), l.shops || l.arcade ? 1 : 0]);
+        }
+        if (litSpot && l.state === "done" && z > 1) {
+          // one lit spot for each half tile along the front: the box of its pixels, and the foot of the front on the ground
+          const along = face === "S" ? x : y;
+          const key = k * 4096 + (face === "S" ? 0 : 2048) + Math.floor(along * 2);
+          const o = spots.get(key) || (spots.set(key, { foot: j + z, face: face === "S" ? 0 : 1, cols: new Map() }), spots.get(key));
+          const c = o.cols.get(i);
+          if (!c) o.cols.set(i, [j, j]);
+          else (c[0] = Math.min(c[0], j)), (c[1] = Math.max(c[1], j));
+        }
         col = shade(wc, LIGHT[face]);
         // the light falls off towards the street, down in the shade of the houses opposite
         if (l.state === "done" && l.style !== "castle") col = shade(col, z < 3 ? 0.8 : 0.84 + 0.16 * Math.min(1, z / 34));
@@ -1529,7 +1553,9 @@ function renderPart(g, rect) {
   // the top-left pixel of each window pane, in map pixels, to light at night
   // (and how wide and tall each pane is, a pair for each, since the floors' panes differ in size)
   const windows = [],
-    paneSizes = [];
+    paneSizes = [],
+    paneInfo = [],
+    lamps = [];
   for (let j = 1; j < h; j++)
     for (let i = 1; i < w; i++) {
       const n = j * w + i;
@@ -1540,8 +1566,15 @@ function renderPart(g, rect) {
       while (ph < 8 && j + ph < h && pane[n + ph * w]) ph++;
       windows.push(sx0 + i, sy0 + j);
       paneSizes.push(pw, ph);
+      paneInfo.push(...(paneAt.get(n) || [0, 20, 0, 128, 0]));
     }
-  return { canvas, sx: sx0, sy: sy0, rect, windows, paneSizes, zs, kinds, unders };
+  // each lit spot: the foot of its front on the ground, which way it faces, and its lit pixels as columns (x, top, bottom), in map pixels
+  for (const o of spots.values()) {
+    const cols = [];
+    for (const [i, [j0, j1]] of o.cols) cols.push(sx0 + i, sy0 + j0, j1 - j0 + 1);
+    lamps.push({ foot: Math.round(sy0 + o.foot), face: o.face, x: sx0 + Math.round([...o.cols.keys()].reduce((a, b) => a + b, 0) / o.cols.size), cols });
+  }
+  return { canvas, sx: sx0, sy: sy0, rect, windows, paneSizes, paneInfo, lamps, zs, kinds, unders };
 }
 
 // The iron cross on the top of each church tower (too fine for the height field: drawn over the sprite).

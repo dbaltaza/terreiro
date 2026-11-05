@@ -1,4 +1,5 @@
-import { toScreen, TW, TH } from "./iso.js";
+import { toScreen, TW, TH, hash, BAYER } from "./iso.js";
+import { TONES, LATE_TONES, paneTone, houseMode, paneLit, windowHours, litNow, floorOf, extraShare } from "./light.js";
 import { complexes, buildings, W, M, NX, NY, matAt, mat, shown, R, opened, version } from "./world.js";
 import { buildShore, CHUNK, paving, SHADE_R } from "./ground.js";
 import { drawBoatShadow } from "./boatshadow.js";
@@ -157,7 +158,7 @@ function addParts({ ids, parts, heights: hs, chimneys }, reveal) {
       const a = [Math.max(l.x0, p.rect[0]), Math.max(l.y0, p.rect[1]), Math.min(l.x1, p.rect[2]), Math.min(l.y1, p.rect[3])];
       if (a[0] < a[2] && a[1] < a[3] && l.state !== "plan") lots.push(a);
     }
-    const sprite = { canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect, cid: p.id, windows: p.windows, paneSizes: p.paneSizes, reveal, lots };
+    const sprite = { canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect, cid: p.id, windows: p.windows, paneSizes: p.paneSizes, paneInfo: p.paneInfo, lamps: p.lamps, reveal, lots };
     sprites.push(sprite);
     receives(sprite, p.zs, p.kinds, p.unders);
   }
@@ -836,6 +837,7 @@ function drawNear(v) {
   }
   ctx.setTransform(m);
   drawWater(ctx, v, anim.t);
+  moonlight(v);
   askShadows();
   drawShadows();
   // only what stands in the city on show: a block, a boat, a lamp or a cart beyond it is not drawn
@@ -881,11 +883,11 @@ function lampLight(dark) {
         g = c.getContext("2d");
       g.globalCompositeOperation = "source-over";
       g.clearRect(0, 0, W, H);
-      const grad = g.createRadialGradient(R, R, 1, R, R + 10, R);
-      grad.addColorStop(0, "rgba(255,200,120,.5)");
-      grad.addColorStop(1, "rgba(255,200,120,0)");
-      g.fillStyle = grad;
-      g.fillRect(0, 0, W, H);
+      // warm, not white: a dithered pool on the ground under the flame, a little warmth on the wall beside it, and the flame
+      g.drawImage(lightPatch(R, R >> 1, "rgba(255,150,58,.46)", "rgba(255,140,50,.34)"), 0, R + 7 - (R >> 1));
+      g.drawImage(lightPatch(7, 7, "rgba(255,170,70,.34)", "rgba(255,160,60,.22)"), R - 7, R - 7);
+      g.fillStyle = "rgba(255,226,150,.9)";
+      g.fillRect(R - 1, R - 1, 2, 3);
       g.globalCompositeOperation = "destination-out";
       for (const o of drawn) if (o.k > d.k && o.sx < x0 + W && o.sx + o.w > x0 && o.sy < y0 + H && o.sy + o.h > y0) blit(o, g, x0, y0);
       d.litV = spritesV;
@@ -965,37 +967,193 @@ function alphaOf(s) {
 
 // Whether any of these (what stands in front of a house) covers the point.
 const coveredBy = (near, px, py) => near.some((o) => px >= o.sx && px < o.sx + o.w && py >= o.sy && py < o.sy + o.h && (o.boat || o.person || o.lots || inBox(o, px, py)));
-// Lit windows at night. More of them, and whiter, as the years go by; each window has its own hours.
+// Lit windows at night. Which houses are lived in, and how, is light.js's (by house, floor and pane); this is the drawing.
+// What does not change with the hour is worked out once for each sprite (`litOf`): the few windows that are ever lit, their
+// tone and hours. Each frame then looks only at those, so the hour moving on costs nothing and no sprite is drawn again.
+const TONE_COLOURS = [...TONES, ...LATE_TONES];
+const DARK_PANE = "#3c1c08";
+function litOf(s) {
+  const y = year(),
+    era = y < 1910 ? 0 : y < 1960 ? 1 : 2;
+  if (s.lit?.era === era) return s.lit;
+  const ws = s.windows,
+    pi = s.paneInfo,
+    extra = extraShare(y),
+    list = [];
+  for (let k = 0; k < ws.length; k += 2) {
+    const n = k / 2,
+      hsd = pi ? pi[n * 5] / 65535 : 0.5,
+      z = pi ? pi[n * 5 + 1] : 20,
+      face = pi ? pi[n * 5 + 2] : 0,
+      u = pi ? pi[n * 5 + 3] / 255 : 0.5,
+      busy = pi ? pi[n * 5 + 4] : 0;
+    const r1 = hash(ws[k], ws[k + 1], 11),
+      r2 = hash(ws[k], ws[k + 1], 12),
+      r3 = hash(ws[k], ws[k + 1], 13),
+      r4 = hash(ws[k], ws[k + 1], 14);
+    const floor = floorOf(z);
+    if (!(paneLit(houseMode(hsd, !!busy), hsd, { floor, u, r: r1 }) || r4 < extra)) continue;
+    const tone = era === 0 ? paneTone(hsd, floor) : era === 1 ? 3 : 4;
+    const hrs = windowHours(r2, r3);
+    // the style of the pane: a curtain over a half of it, the hot part in the lower half or in the middle
+    const style = (r2 * 10 % 1 < 0.28 ? 1 : 0) | (r3 * 10 % 1 < 0.5 ? 2 : 0) | (r4 * 10 % 1 < 0.5 ? 4 : 0) | (r1 * 100 % 1 < 0.3 ? 8 : 0);
+    list.push({ k, hrs, tone, style, z, face, ground: z < 22 ? 1 : 0 });
+  }
+  const lamps = [];
+  for (const l of s.lamps || []) {
+    const a = hash(l.x, l.foot, 15),
+      b = hash(l.x, l.foot, 16),
+      lit = new Path2D();
+    for (let c = 0; c < l.cols.length; c += 3) lit.rect(l.cols[c], l.cols[c + 1], 1, l.cols[c + 2]);
+    // a shop or a café keeps its lamp later than a house does
+    // (and about half of them are open at all: the rest are shut up at dusk)
+    if (hash(l.x, l.foot, 17) < 0.55) lamps.push({ l, lit, hrs: { early: false, on: 18.3 + a * 1.2, off: 24.5 + b * 2 } });
+  }
+  return (s.lit = { era, list, lamps });
+}
+// A paving of warm light for the ground in front of a lit door or window: a dithered ellipse (the screen takes every other pixel
+// from a zoom of one half, so the order of the dither is iso.js's), made once for each size.
+const lightPatches = {};
+function lightPatch(rx, ry, core, edge) {
+  const key = `${rx},${ry},${core},${edge}`;
+  if (lightPatches[key]) return lightPatches[key];
+  const c = new OffscreenCanvas(rx * 2, ry * 2),
+    g = c.getContext("2d");
+  for (let py = 0; py < ry * 2; py++)
+    for (let px = 0; px < rx * 2; px++) {
+      const d = Math.hypot((px + 0.5 - rx) / rx, (py + 0.5 - ry) / ry),
+        a = 1 - d;
+      if (a <= 0) continue;
+      // a solid warm core, dithered towards the edge
+      if (a < 0.6 && a * 1.7 < (BAYER[(py & 3) * 4 + (px & 3)] + 0.5) / 16) continue;
+      g.fillStyle = a > 0.6 ? core : edge;
+      g.fillRect(px, py, 1, 1);
+    }
+  return (lightPatches[key] = c);
+}
+// A little moon on the square at night, so that it is not one grey sheet: a broad dithered pool of pale light on the paving
+// in its middle, laid on the ground before anything stands on it (what the tint of the night then multiplies, with the rest).
+const MOON = { at: [76, 19], r: 11 };
+function moonlight(v) {
+  const dark = darkness();
+  if (dark < 0.3) return;
+  const [cx, cy] = toScreen(MOON.at[0], MOON.at[1]),
+    rx = Math.round(MOON.r * TW * 1.41),
+    ry = Math.round(MOON.r * TH * 1.41);
+  if (cx + rx < v.x0 || cx - rx > v.x1 || cy + ry < v.y0 || cy - ry > v.y1) return;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = Math.min(1, (dark - 0.3) * 2);
+  ctx.drawImage(lightPatch(rx, ry, "rgba(120,130,170,.17)", "rgba(120,130,170,.13)"), Math.round(cx) - rx, Math.round(cy) - ry);
+  ctx.restore();
+}
+// Whether the ground in front of a lit window or shop is free to be lit: no water, and no building (another house's front, its
+// roof) covering the place on the screen. Looked up in the pixels of the sprites, once, and again when the houses change.
+function groundFree(s, cx, cy) {
+  const A = cx / TW,
+    B = cy / TH;
+  const m = matAt((A + B) / 2, (A - B) / 2);
+  if (m === M.WATER || m === -1) return false;
+  for (const o of sprites) {
+    if (o.sx > cx + 12 || cx - 12 > o.sx + o.w || o.sy > cy + 5 || cy - 5 > o.sy + o.h) continue;
+    const a = alphaOf(o);
+    for (const [px, py] of [[cx, cy], [cx - 8, cy], [cx + 8, cy], [cx, cy + 4], [cx, cy - 3]]) {
+      const x = Math.floor(px - o.sx),
+        y = Math.floor(py - o.sy);
+      if (x >= 0 && y >= 0 && x < o.w && y < o.h && a[y * o.w + x] > 40) return false;
+    }
+  }
+  return true;
+}
+function groundOf(s, e, lamp) {
+  if (e.free !== undefined && e.freeV === spritesV) return e.free;
+  if (hidBudget-- <= 0 && e.free !== undefined) return e.free;
+  e.freeV = spritesV;
+  const ws = s.windows;
+  const foot = lamp ? [e.l.x, e.l.foot, e.l.face] : [ws[e.k] + 0.5, ws[e.k + 1] + 0.5 + e.z, e.face];
+  const d = lamp ? 0.6 : 0.6;
+  e.cx = Math.round(foot[0] + (foot[2] ? 1 : -1) * TW * d);
+  e.cy = Math.round(foot[1] + TH * d);
+  return (e.free = groundFree(s, e.cx, e.cy));
+}
+function paneShapes() {
+  const o = { dark: new Path2D(), curtain: new Path2D(), figure: new Path2D(), tones: [] };
+  for (let t = 0; t < TONE_COLOURS.length; t++) o.tones.push({ ring: new Path2D(), below: new Path2D(), below2: new Path2D(), pane: new Path2D(), hot: new Path2D() });
+  return o;
+}
+// The shapes of one pane, added to the paths of its tone: the spill on the wall round it, the pane, its hotter part, the
+// glazing bars across it, and a curtain over a half.
+function addPane(P, x, y, pw, ph, tone, style) {
+  const T = P.tones[tone];
+  T.ring.rect(x - 1, y - 1, pw + 2, ph + 2);
+  T.below.rect(x, y + ph, pw, 1);
+  T.below2.rect(x, y + ph + 1, pw, 1);
+  T.pane.rect(x, y, pw, ph);
+  if (style & 2 && ph >= 4) T.hot.rect(x, y + (ph >> 1), pw, ph - (ph >> 1)); // a bright lower half
+  else T.hot.rect(x + (pw > 2 ? 1 : 0), y + (ph > 2 ? 1 : 0), pw > 2 ? pw - 2 : pw, ph > 2 ? ph - 2 : 1); // a hotter centre
+  if (pw >= 4) P.dark.rect(x + (pw >> 1), y, 1, ph); // the bars
+  if (ph >= 5) P.dark.rect(x, y + (ph >> 1) - 1, pw, 1);
+  // someone in the room: a head and shoulders against the light, in the lower half of some panes
+  if (style & 8 && pw >= 3 && ph >= 4) {
+    const cx = x + (pw >> 1),
+      rows = ph >= 5 ? 3 : 2;
+    P.figure.rect(cx, y + ph - rows - 1, 1, 1);
+    P.figure.rect(cx - 1, y + ph - rows, 3, rows);
+  } else if (style & 1) P.curtain.rect(x + (style & 4 ? pw - (pw >> 1) : 0), y, pw >> 1 || 1, ph); // a curtain, on one side
+}
+function fillShapes(P, a) {
+  const rings = [0.28, 0.3, 0.2];
+  P.tones.forEach((T, t) => {
+    ctx.fillStyle = TONE_COLOURS[t].wall;
+    ctx.globalAlpha = a * rings[0];
+    ctx.fill(T.ring);
+    ctx.globalAlpha = a * rings[1];
+    ctx.fill(T.below);
+    ctx.globalAlpha = a * rings[2];
+    ctx.fill(T.below2);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = TONE_COLOURS[t].pane;
+    ctx.fill(T.pane);
+    ctx.fillStyle = TONE_COLOURS[t].hot;
+    ctx.fill(T.hot);
+  });
+  ctx.fillStyle = DARK_PANE;
+  ctx.globalAlpha = a * 0.5;
+  ctx.fill(P.dark);
+  ctx.globalAlpha = a * 0.6;
+  ctx.fill(P.curtain);
+  ctx.fillStyle = "#4a2208";
+  ctx.globalAlpha = a * 0.85;
+  ctx.fill(P.figure);
+}
 function windowLights(v) {
-  const d = darkness();
-  if (d < 0.25) return;
-  const y = year();
-  const share = y < 1850 ? 0.14 : y < 1910 ? 0.14 : y < 1960 ? 0.3 : y < 2000 ? 0.45 : 0.55;
-  const warm = y < 1910 ? "#ffcf7a" : y < 1960 ? "#f6dc98" : "#fbeec4";
-  const h = (clock.t / DAY) * 24;
-  ctx.fillStyle = warm;
-  const a = Math.min(1, (d - 0.25) * 2);
+  const h = hour();
+  // by day none is lit (the last go out at dawn); at the end of the afternoon the first come on
+  if (h > 6.4 && h < 18.4) return;
+  // against the light of the sky they would be stickers: dimmer at sunset, whole at night
+  const amb = 0.72 + 0.28 * darkness(h);
   hidBudget = 3;
-  // (the panes and their halos are gathered into two paths and filled once each: a fill for each pane was dear)
-  const halos = new Path2D(),
-    panes = new Path2D();
+  const P = paneShapes(),
+    ramping = [],
+    grounds = [];
+  let any = false;
   // what stands in front of a house and is not a house (people, boats, carts, stalls) hides its windows too
   const before = drawn.filter((o) => o.cid === undefined);
   for (const s of sprites) {
     if (!s.windows || !complexes[s.cid].shown || s.sx > v.x1 || s.sx + s.w < v.x0 || s.sy > v.y1 || s.sy + s.h < v.y0) continue;
+    const L = litOf(s);
+    if (!L.list.length && !L.lamps.length) continue;
     const ws = s.windows,
       hid = hiddenWindows(s);
     // (only what stands in front of this house and overlaps it is looked at for each pane)
     const near = before.filter((o) => o.k > s.k && o.sx < s.sx + s.w && o.sx + o.w > s.sx && o.sy < s.sy + s.h && o.sy + o.h > s.sy);
     // (a house still rising out of the ground shows only the windows already risen)
     const risen = s.reveal !== undefined ? s.sy + Math.round(s.h * (1 - Math.min(1, (time - s.reveal) / 2))) : -Infinity;
-    for (let k = 0; k < ws.length; k += 2) {
-      // a window is lit for a stretch of the evening that depends on who lives behind it
-      const r = ((ws[k] * 73856093) ^ (ws[k + 1] * 19349663)) >>> 0;
-      if ((r % 1000) / 1000 > share) continue;
-      if ((h + (r % 7)) % 24 > 23.5 + (r % 3)) continue;
+    for (const e of L.list) {
+      const lv = litNow(e.hrs, h);
+      if (lv <= 0) continue;
+      const k = e.k;
       if (hid[k / 2] || ws[k + 1] < risen) continue;
-      // the whole pane, as wide and tall as that floor's panes are
       const pw = s.paneSizes?.[k] ?? 2,
         ph = s.paneSizes?.[k + 1] ?? 3;
       const x = ws[k] + 1,
@@ -1004,14 +1162,34 @@ function windowLights(v) {
         y2 = ws[k + 1] + ph - 1;
       // (what stands in front of the pane's top-left or bottom-right corner covers it)
       if (near.length && (coveredBy(near, x, y) || coveredBy(near, x2, y2))) continue;
-      halos.rect(ws[k] - 1, ws[k + 1] - 1, pw + 2, ph + 2); // a 1 px halo, faint, on the wall round it
-      panes.rect(ws[k], ws[k + 1], pw, ph);
+      if (lv < 1) {
+        const R = paneShapes();
+        addPane(R, ws[k], ws[k + 1], pw, ph, e.tone, e.style);
+        ramping.push([R, lv]);
+      } else addPane(P, ws[k], ws[k + 1], pw, ph, e.tone, e.style), (any = true);
+      if (e.ground && groundOf(s, e, false)) grounds.push([e, lv, 0]);
+    }
+    for (const e of L.lamps) {
+      const lv = litNow(e.hrs, h);
+      if (lv > 0 && groundOf(s, e, true)) grounds.push([e, lv, 1]);
+      if (lv > 0) {
+        // the lit room itself, warmer than the night's tint left it
+        ctx.globalAlpha = 0.22 * lv * amb;
+        ctx.fillStyle = "#ff9d3c";
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fill(e.lit);
+        ctx.globalCompositeOperation = "source-over";
+      }
     }
   }
-  ctx.globalAlpha = a * 0.22;
-  ctx.fill(halos);
-  ctx.globalAlpha = a;
-  ctx.fill(panes);
+  // the light on the ground goes first, so that a pane is never under another house's patch
+  for (const [e, lv, shop] of grounds) {
+    const img = shop ? lightPatch(18, 8, "rgba(255,176,86,.34)", "rgba(255,160,76,.3)") : lightPatch(13, 6, "rgba(255,172,84,.24)", "rgba(255,160,76,.2)");
+    ctx.globalAlpha = amb * lv * (shop ? 0.9 : 0.55);
+    ctx.drawImage(img, e.cx - (shop ? 18 : 13), e.cy - (shop ? 8 : 6));
+  }
+  if (any) fillShapes(P, amb);
+  for (const [R, lv] of ramping) fillShapes(R, amb * lv);
   ctx.globalAlpha = 1;
 }
 
@@ -1048,15 +1226,8 @@ function nightLights(v, dark) {
       ctx.fillRect(fx - 1, fy + 3, 3, 4);
     } else if (d.person && d.shadow && (v.s >= 1 || d.person === selected) && poolFits(d, walls)) {
       if (!glowPool) {
-        glowPool = new OffscreenCanvas(56, 32);
-        const g = glowPool.getContext("2d");
-        g.translate(28, 16);
-        g.scale(1, 0.57);
-        const gr = g.createRadialGradient(0, 0, 0, 0, 0, 28);
-        gr.addColorStop(0, "rgba(255,180,100,.28)");
-        gr.addColorStop(1, "rgba(255,180,100,0)");
-        g.fillStyle = gr;
-        g.fillRect(-28, -28, 56, 56);
+        // warm and subtle: a dithered pool, its core faint
+        glowPool = lightPatch(28, 16, "rgba(255,150,60,.2)", "rgba(255,140,50,.14)");
       }
       // (a little different for each person, and fainter in a crowd at the closer zooms)
       ctx.globalAlpha = a * (0.55 + 0.35 * ((d.person.id ?? d.sx) % 5) / 4) * (v.s >= 2 ? 1 : 0.8);

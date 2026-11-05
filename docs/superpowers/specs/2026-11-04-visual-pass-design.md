@@ -32,8 +32,15 @@ Values are starting points tuned by eye on screen; a change of value needs only 
 ### 2. Light
 - Evening shadows stay: strength `min(1, (19.6 - h) / 0.7)`, full until about 18:54.
 - `SHADE`: 17.5 `[168,156,190]`, 18.6 `[128,112,172]`, 19.4 `[104,92,160]`. `SKY`: 18 `[255,232,190]`, 19.2 `[255,196,140]`, 20.3 `[150,115,165]`. Lit walls go gold and shade violet.
-- `NIGHT` `[58,68,112]`. Lit windows before 1850 from 5% to 14%, the whole pane in `#ffcf7a` with a 1 px halo.
+- (First version, replaced by Task 6N below:) `NIGHT` `[58,68,112]`. Lit windows before 1850 from 5% to 14%, the whole pane in `#ffcf7a` with a 1 px halo.
 - Warmth before street lamps: about 14 votive lanterns at corners and tavern doors using the existing lamp glow, boats' stern lights with a 1 x 8 px `#f0b860` streak on the water, and a 28 px `rgba(255,180,100,.28)` pool round anyone out at night, kept subtle.
+- Light in the houses (Task 6N, after Task 6, asked for by the owner). `NIGHT` is now `[50,56,90]`, darker and less blue, so that plasters keep some of their hue and lit panes have contrast. Values are by eye.
+  - Panes: three warm tones by house and floor (candle `#d98f45`, oil `#f2b45e`, room `#ffd98a`; the noble floor takes the house's tone, upper floors a step dimmer); a hotter centre or a bright lower half, glazing bars across, a curtain over half on about a quarter, a head and shoulders in some. A 1 px spill on the wall round each pane and two rows below the sill, by whole pixels. After 1910 the tones go to gas, then electric white.
+  - Which houses: seeded by the house's own corner, so stable and the same after a rebuild. About 57% dark, 17% one room, 11% one whole floor, 9% the stair up the middle bay, 6% busy; houses with shops or an arcade are busy 40% of the time. About 12% of panes lit at the busiest hour (the approved 14% for the evening taken with the dark houses; the panes the picture hides make up the rest). The share of later eras is as before.
+  - Hours: each window comes on between 18:30 and 20:30, goes out between 23:00 and 02:00; 5% are not for the evening but lit from about 04:00 until dawn. Each rises and falls over a fifth of an hour. At sunset they are 72% strength, whole at night.
+  - On the ground: lit shops and cafes (a lit spot in the front, found when the front is drawn), about half of them open, lay a dithered warm patch 18 x 8 px on the street, and the first floor's panes a small faint one; none where water, or another house's pixels, lie there. Higher panes lay none.
+  - Lanterns and street lamps: a 2 x 3 px flame, a warm dithered pool, some warmth on the nearest wall, no white; the pool round anyone out is the same dither, fainter. A little moon on the square, a broad dithered pool before anything stands on it.
+  - How it works: the sprites carry for each pane its house, height, facing and place along the front (`paneInfo`), and for each lit shop its pixels (`lamps`); the hour is looked at each frame only over the few windows that are ever lit, so a change of hour draws no sprite again and is no hitch.
 
 ### 3. Following someone
 - When the selected person's feet are behind a building, their silhouette is drawn above the buildings in `#f4f0e4` at alpha .85 with a 1 px `#2a4f9a` edge, fading in .15 s.

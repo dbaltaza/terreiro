@@ -26,7 +26,7 @@ export function darkness(h = hour()) {
 // The colour the scene is multiplied by through the day: the blue of the night, violet before dawn, the
 // rose of sunrise, daylight, the gold and orange of the evening, violet dusk. `depth` takes from it (a city
 // with electric light is never quite dark): 1 the whole tint, 0 none.
-const NIGHT = [58, 68, 112];
+const NIGHT = [50, 56, 90];
 const SKY = [
   [0, NIGHT],
   [4.5, NIGHT],

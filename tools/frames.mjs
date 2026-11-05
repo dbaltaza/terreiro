@@ -4,7 +4,7 @@
 // light has settled. Writes DIR/<name>.png, and DIR/cost.json: the frames per second at zoom 0.5 and 1 with the
 // processor slowed to a sixth, and how long the city took to load. --root serves another copy of the game (as one taken
 // from an older commit). --only takes names, and "cost" for the cost alone. The page is served without /api, so no key
-// is spent. Ports 4320 (the game) and 9420 (Chrome). Set FRAMES_TMP to say where the throwaway Chrome profile goes.
+// is spent. Ports 4320 (the game) and 9420 (Chrome), or --port and --debug-port. Set FRAMES_TMP to say where the throwaway Chrome profile goes.
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ const outDir = resolve(out);
 const root = resolve(arg("root", resolve(dirname(fileURLToPath(import.meta.url)), "..")));
 const only = arg("only", null)?.split(",");
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const PORT = 4320, DEBUG_PORT = 9420;
+const PORT = Number(arg("port", 4320)), DEBUG_PORT = Number(arg("debug-port", 9420));
 const [W, H] = arg("size", "1920x993").split("x").map(Number);
 const SCALE = Number(arg("scale", 1));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -59,6 +59,13 @@ const FRAMES = [
   // how the evening comes on and goes
   ["city-gold", 76, 28, 0.5, 17.7],
   ["city-dusk", 76, 28, 0.5, 20.1],
+  // the light in the houses: the evening coming on, the small hours, a street of cafés close
+  ["baixa-evening", 70, 55, 2, 20],
+  ["baixa-late", 70, 55, 2, 1],
+  ["baixa-dawn", 70, 55, 2, 5],
+  ["street-night", 76.5, 60, 3, 22],
+  ["room-night", 70, 55, 4, 22],
+  ["arcade-night", 64, 33, 3, 22],
 ];
 
 // A person in the Baixa, walled in: set down in a street with a tall house just in front of them (nearer the viewer),
@@ -131,6 +138,7 @@ const LATER = [
   ["later-garden", 76, 22, 1, 12, done("fateGarden", { x0: 61, y0: 6, x1: 71, y1: 15 })],
   ["later-market", 86.5, 11, 2, 12, done("market", { x0: 82.5, y0: 6.8, x1: 90.5, y1: 15 })],
   ["later-palace", 58, 25, 2, 12, done("fatePalace", { x0: 55, y0: 20, x1: 55, y1: 20 })],
+  ["later-lamps-night", 76, 58, 2, 22, null],
 ];
 
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8" };
