@@ -1841,9 +1841,9 @@ function renderPart(g, rect) {
         isWall = code <= 2;
       let col = [rgb[n * 3], rgb[n * 3 + 1], rgb[n * 3 + 2]];
       // (the ground seen through a cage, -2, has no outline round the cage's own timbers, but a house beside it keeps its
-      // edge against it; a cage's outer edge keeps more than half its colour, its timbers being a pixel or two)
+      // edge against it; a cage's outer edge is most of the way to the dark outline, keeping a little of its timber's colour)
       const empty = (q) => !q || (q === -2 && !open[n]);
-      if (empty(up) || empty(right) || empty(left) || empty(down)) col = open[n] ? mix(OUT, col, 0.6) : OUT;
+      if (empty(up) || empty(right) || empty(left) || empty(down)) col = open[n] ? mix(OUT, col, 0.4) : OUT;
       else if (up > 0 && right > 0 && down > 0 && !open[n]) {
         if (isWall && up !== s && ((up & 31) > 2 || up >> 5 !== s >> 5)) f = 0.72; // shadow under the eave
         else if (code === 1 && (right & 31) === 2) f = 1.12; // lit corner

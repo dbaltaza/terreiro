@@ -1755,26 +1755,45 @@ export function stepLife(dt, t) {
   }
   const dust = (city.dust = city.dust || []);
   for (let k = dust.length - 1; k >= 0; k--) if ((dust[k].t += dt) > 1.4) dust.splice(k, 1);
-  // a puff a builder's hammer has just raised (somewhere over the house) comes off the timber he is at: from his hands
-  // and a little towards the house, at the nearest builder working within two tiles and a half (the earthquake's dust
-  // stays where it rose)
-  for (const d of dust) {
+  // a puff a builder's hammer has just raised (somewhere over the middle of the house he works on) comes off the timber
+  // he is at, by his hands, at the builder hammering at that house nearest it; one that
+  // no builder there accounts for is let go (the earthquake's dust stays where it rose)
+  for (let n = dust.length - 1; n >= 0; n--) {
+    const d = dust[n];
     if (d.at || d.quake || d.t > 0.3) continue;
     d.at = 1;
     let best = null,
-      bd = 2.5;
+      bd = Infinity;
     for (const p of people) {
-      if (!p.site || (p.act?.anim !== "hammer" && p.act?.anim !== "saw")) continue;
+      if (!p.site || (p.act?.anim !== "hammer" && p.act?.anim !== "saw") || Math.hypot(p.site.x - d.x, p.site.y - d.y) > 1.2) continue;
       const e = Math.hypot(p.x - d.x, p.y - d.y);
       if (e < bd) (bd = e), (best = p);
     }
-    if (!best) continue;
+    if (!best) {
+      dust.splice(n, 1);
+      continue;
+    }
+    // (beside his hands, to one side and a little towards the wall: straight behind him his own body and the hammer
+    // over his head would hide it. Not the run's chance: this is only drawn)
     const s = best.site,
       to = Math.hypot(s.x - best.x, s.y - best.y) || 1,
-      k = (0.25 + Math.random() * 0.25) / to; // (not the run's chance: this is only drawn)
-    d.x = best.x + (s.x - best.x) * k + (Math.random() - 0.5) * 0.3;
-    d.y = best.y + (s.y - best.y) * k;
-    d.z = 7 + Math.random() * 4;
+      ux = (s.x - best.x) / to,
+      uy = (s.y - best.y) / to,
+      side = (Math.random() < 0.5 ? -1 : 1) * (0.28 + Math.random() * 0.15),
+      inward = 0.12 + Math.random() * 0.15;
+    d.x = best.x + ux * inward - uy * side;
+    d.y = best.y + uy * inward + ux * side;
+    d.z = 5 + Math.random() * 3;
+    // (and on his side of the wall: inside the house its own walls would hide it)
+    const bb = s.b?.bbox || [s.lot.x0, s.lot.y0, s.lot.x1, s.lot.y1];
+    if (d.x > bb[0] && d.x < bb[2] && d.y > bb[1] && d.y < bb[3]) {
+      const out = [d.x - bb[0], bb[2] - d.x, d.y - bb[1], bb[3] - d.y],
+        m = out.indexOf(Math.min(...out));
+      if (m === 0) d.x = bb[0] - 0.1;
+      else if (m === 1) d.x = bb[2] + 0.1;
+      else if (m === 2) d.y = bb[1] - 0.1;
+      else d.y = bb[3] + 0.1;
+    }
   }
 }
 
@@ -1877,7 +1896,9 @@ function fireDrawable(f, t) {
 function dustDrawables() {
   const groups = new Map();
   for (const d of city.dust || []) {
-    const k = Math.floor(d.x) * 1024 + Math.floor(d.y);
+    // (each builder's puff sorted on its own ground point, as a person is, so that a house in front of it hides it;
+    // the earthquake's, many at once, a tile's together)
+    const k = d.quake ? Math.floor(d.x) * 1024 + Math.floor(d.y) : d;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(d);
   }
@@ -1886,14 +1907,18 @@ function dustDrawables() {
     const pts = list.map((d) => [...toScreen(d.x, d.y, (d.z ?? 6) + d.t * 14).map(Math.round), d.t]);
     const x0 = Math.min(...pts.map((p) => p[0])) - 1,
       y0 = Math.min(...pts.map((p) => p[1])) - 1,
-      w = Math.max(...pts.map((p) => p[0])) - x0 + 5,
-      h = Math.max(...pts.map((p) => p[1])) - y0 + 5;
+      w = Math.max(...pts.map((p) => p[0])) - x0 + 6,
+      h = Math.max(...pts.map((p) => p[1])) - y0 + 6;
     const c = new OffscreenCanvas(w, h),
       g = c.getContext("2d");
     for (const [sx, sy, t] of pts) {
-      g.fillStyle = `rgba(214,200,170,${(0.8 * (1 - t / 1.4)).toFixed(2)})`;
-      const s = 1 + Math.floor(t * 2);
+      // a body of dust a shade darker than the stone and lime it rises against, and its top catching the light
+      const a = (0.85 * (1 - t / 1.4)).toFixed(2),
+        s = 2 + Math.floor(t * 2);
+      g.fillStyle = `rgba(178,160,128,${a})`;
       g.fillRect(sx - x0, sy - y0, s, s);
+      g.fillStyle = `rgba(238,230,210,${a})`;
+      g.fillRect(sx - x0, sy - y0, s - 1, 1);
     }
     const d0 = list[0];
     out.push({ canvas: c, sx: x0, sy: y0, w, h, rect: [d0.x, d0.y, d0.x, d0.y] });
