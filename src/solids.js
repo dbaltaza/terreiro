@@ -337,30 +337,32 @@ const KIT = [
   ["tiles", 0.36, 0.2],
   ["timber", 0.46, 0.34],
 ];
-// Where each thing of the kit stands: along the fronts on the street, the seen ones first, on ground `free` says can
-// take it, clear of the doors (a person's width and a little) and of the scaffold's sections, and not on each other.
-// Those that find no room are left out. Each { kind, face, x, y, rad, foot }, `foot` the points of ground it covers.
+// Where each thing of the kit stands: along one front on the street, the seen ones first (the first that takes more
+// of it than any after), on ground `free` says can take it, clear of the doors (a person's width and a little) and of
+// the scaffold's sections, and not on each other. What finds no room is left out. Each { kind, face, x, y, rad, foot },
+// `foot` the points of ground it covers. (One front, so that a site's kit is one thing among the houses.)
 export function siteKit(bbox, free, doors, scaffold = []) {
-  const placed = [];
   const inRect = ([x, y], r, [, a, b, c, d]) => x > a - r && x < c + r && y > b - r && y < d + r;
-  for (const [kind, out, rad] of KIT) {
-    let spot = null;
-    for (const [face, at, run] of FRONTS) {
-      const [a0, a1] = run(bbox);
-      for (let a = a0 + rad + 0.1; a <= a1 - rad - 0.1 && !spot; a += 0.125) {
+  let best = [];
+  for (const [face, at, run] of FRONTS) {
+    const placed = [];
+    const [a0, a1] = run(bbox);
+    for (const [kind, out, rad] of KIT) {
+      for (let a = a0 + rad + 0.1; a <= a1 - rad - 0.1; a += 0.125) {
         const c = at(bbox, a, out),
           foot = [c, at(bbox, a - rad, out), at(bbox, a + rad, out), at(bbox, a, out + rad), at(bbox, a, Math.max(0.05, out - rad))];
         if (!foot.every(([x, y]) => free(x, y))) continue;
         if (doors.some(([x, y]) => Math.hypot(c[0] - x, c[1] - y) < rad + 0.4)) continue;
         if (placed.some((p) => Math.hypot(c[0] - p.x, c[1] - p.y) < rad + p.rad + 0.04)) continue;
         if (kind !== "ladder" && scaffold.some((r) => inRect(c, rad, r))) continue; // (the ladder may stand in the scaffold)
-        spot = { kind, face, x: c[0], y: c[1], rad, foot };
+        placed.push({ kind, face, x: c[0], y: c[1], rad, foot });
+        break;
       }
-      if (spot) break;
     }
-    if (spot) placed.push(spot);
+    if (placed.length > best.length) best = placed;
+    if (best.length === KIT.length) break;
   }
-  return placed;
+  return best;
 }
 
 // The builders' own timber: poles and planks of new pine, paler than the yard's oak, and the soft brown edge they

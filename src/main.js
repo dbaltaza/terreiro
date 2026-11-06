@@ -511,7 +511,7 @@ function castShadows(list, v) {
       continue;
     }
     const foot = d.shadow;
-    if (!foot) continue;
+    if (!foot || d.noCast) continue; // (a site's kit: a little thing, many of them, its shadow not worth the frame)
     const open = 1 - shadeAtScreen(foot[0], foot[1]);
     if (open <= 0.05) continue;
     const H = Math.min(foot[1] - d.sy, d.clipH ?? d.h, d.h);

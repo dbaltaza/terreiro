@@ -575,6 +575,39 @@ function unscaffold(s) {
   for (const sc of s.scaffolds || []) eraProps.includes(sc) && eraProps.splice(eraProps.indexOf(sc), 1);
   s.scaffolds = [];
 }
+// A piece of a site's kit, drawn once for each kind, side and way it falls on the pixel grid (the sites' boxes are on
+// the half tile, so that is a handful in all), and then only moved.
+const kitArts = new Map();
+function kitArt({ kind, face, x, y }) {
+  const fx = (((16 * (x + y)) % 1) + 1) % 1,
+    fy = (((8 * (x - y)) % 1) + 1) % 1;
+  const key = `${kind},${face},${fx.toFixed(3)},${fy.toFixed(3)}`;
+  let base = kitArts.get(key);
+  if (!base) {
+    const d = kind === "ladder" ? renderLadder(x, y, face) : kind === "sheerlegs" ? renderSheerlegs(x, y, face) : kind === "lime" ? renderLime(x, y) : kind === "tiles" ? renderTiles(x, y, face) : renderTimber(x, y, 0.3, [[2, 0], [1, 4.5]]);
+    kitArts.set(key, (base = { d, x, y }));
+  }
+  const ox = x - base.x,
+    oy = y - base.y;
+  return { ...base.d, sx: base.d.sx + Math.round(16 * (ox + oy)), sy: base.d.sy + Math.round(8 * (ox - oy)), rect: [base.d.rect[0] + ox, base.d.rect[1] + oy, base.d.rect[2] + ox, base.d.rect[3] + oy] };
+}
+// A site's kit (along one front), as one picture: the pieces from the back to the front, the box of their ground
+// together for its place among the houses (a site's kit costs the frame one thing to sort, as its pile did), and the
+// foot of its bulkiest piece for the shade it stands in. It casts no shadow of its own: there are a hundred of them.
+function kitSprite(pieces) {
+  const arts = pieces.map((k) => ({ k, a: kitArt(k) })).sort((p, q) => p.k.x - p.k.y - (q.k.x - q.k.y));
+  const sx = Math.min(...arts.map(({ a }) => a.sx)),
+    sy = Math.min(...arts.map(({ a }) => a.sy)),
+    w = Math.max(...arts.map(({ a }) => a.sx + a.w)) - sx,
+    h = Math.max(...arts.map(({ a }) => a.sy + a.h)) - sy;
+  const canvas = new OffscreenCanvas(w, h),
+    g = canvas.getContext("2d");
+  for (const { a } of arts) g.drawImage(a.canvas, a.sx - sx, a.sy - sy);
+  const rect = [Math.min(...arts.map(({ a }) => a.rect[0])), Math.min(...arts.map(({ a }) => a.rect[1])), Math.max(...arts.map(({ a }) => a.rect[2])), Math.max(...arts.map(({ a }) => a.rect[3]))];
+  const big = pieces.find((k) => k.kind !== "ladder" && k.kind !== "sheerlegs") || pieces[0];
+  const [fx, fy] = toScreen(big.x, big.y);
+  return { canvas, sx, sy, w, h, rect, shadow: [Math.round(fx), Math.round(fy), 4], noCast: true };
+}
 // The site of a building in the works: while the ruin is cleared, a heap of its rubble at the door; from then on the
 // builders' kit, one of each, along its fronts (siteKit): a ladder against the wall, the sheerlegs, lime, tiles and
 // timber. Each drawn once for the site.
@@ -589,10 +622,7 @@ function sitePile(s) {
       if (onStreet(x, y)) out.push(withShadow(renderRubble(x, y, Math.floor(hash(s.bid, 3, 3) * 1e9)), x, y, 18));
     } else {
       const kit = siteKit(s.b.bbox, onStreet, siteDoors(s.b, buildingLots(s.b), buildings), siteScaffold(s.b.bbox, onStreet));
-      for (const { kind, face, x, y } of kit) {
-        const d = kind === "ladder" ? renderLadder(x, y, face) : kind === "sheerlegs" ? renderSheerlegs(x, y, face) : kind === "lime" ? renderLime(x, y) : kind === "tiles" ? renderTiles(x, y, face) : renderTimber(x, y, 0.3, [[2, 0], [1, 4.5]]);
-        out.push(withShadow(d, x, y, kind === "ladder" || kind === "sheerlegs" ? 0 : 10));
-      }
+      if (kit.length) out.push(kitSprite(kit));
     }
     sitePiles.delete(s.bid * 2 + (clearing ? 1 : 0)); // (the other's, if it was made)
     sitePiles.set(key, out);
