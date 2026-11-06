@@ -292,10 +292,10 @@ paint(M.SQUARE, 80, 62.5, 84.5, 63.5); // the forecourt (adro) in front of the p
 // as on the parish houses of Lisbon), two tiles square, with its belfry, a clock and a spire. (Over the whole lot, which is
 // three or four tiles wide, a tower of this height came out as a squat block, not a tower.)
 // A tall slender tower, 1.2 tiles square, on the front of the house on the street: from the cobbles to the cupola, the portal at its
-// foot (the house's front being flush with it). Walls to 120, a bell cupola of 28 on them; seen over the 64 to 72 px roofs of the Augusta.
+// foot (the house's front being flush with it). Walls to 120, a bell cupola of 34 on them; seen over the 64 to 72 px roofs of the Augusta.
 // The lantern on a river tower's dome: 26 px of wall and a cap of 12 over it, 38 over the dome, with a gilt ball on the point.
 export const LANTERN = { wall: 26, rise: 12 };
-export const BELFRY = { wall: 120, rise: 28, hw: 0.6 };
+export const BELFRY = { wall: 120, rise: 34, hw: 0.6 };
 function parishTower(at, name) {
   const [px, py] = at;
   const sideOf = (l) => (matAt((l.x0 + l.x1) / 2, l.y0 - 0.3) === M.STREET ? "S" : matAt(l.x1 + 0.3, (l.y0 + l.y1) / 2) === M.STREET ? "E" : null);

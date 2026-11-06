@@ -66,7 +66,7 @@ export const CUSTOMS = [110.5, 3.9];
 export const depot = { x: YARD.x, y: YARD.y, door: YARD.door };
 
 // The parish church of São Julião, where the friars say Mass and give out bread.
-export const CHURCH = [82.25, 62.4];
+export const CHURCH = [82.25, 63]; // on the forecourt in front of the church's door
 export const FOUNTAINS = [[76.5, 62.2], [103.5, 12.2]]; // at the crossing of the Rua Augusta, and by the east wing
 const GUARD_POSTS = { stalls: [83.5, 16.5], hall: [83.5, 16.5], arcades: [82.5, 31] };
 // where a soldier keeps watch over the market of the day (an object, so it follows the market when it moves)

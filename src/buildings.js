@@ -311,7 +311,7 @@ function boxH(b, x, y) {
   const a = Math.max(Math.abs(x - b.x) / b.hw, Math.abs(y - b.y) / b.hw);
   if (a >= 1) return -1;
   // a bell tower's cupola: a low dome, on it a small lantern with a cap
-  if (b.kind === "belfry") return a < 0.4 ? b.wall + 22 + ((0.4 - a) / 0.4) * 6 : b.wall + 12 * Math.sqrt(Math.max(0, 1 - ((a - 0.4) / 0.6) ** 2));
+  if (b.kind === "belfry") return a < 0.4 ? b.wall + 28 + ((0.4 - a) / 0.4) * 6 : b.wall + 18 * Math.sqrt(Math.max(0, 1 - ((a - 0.4) / 0.6) ** 2));
   // the lantern of a river tower: an onion cap, steep at its foot and drawn out to a point
   if (b.kind === "lantern") return b.wall + b.rise * Math.pow(1 - a, 0.6);
   return b.wall + (1 - a) * b.rise;
@@ -404,7 +404,7 @@ function addFeatures(g) {
     }
   // A stone balustrade along the eaves of the grand roofs: the river towers, the palace, the theatre.
   c.lots.forEach((l, k) => {
-    const grand = l.state === "done" && ((l.style === "praca" && l.roof === "slate") || l.style === "palace" || l.style === "theatre");
+    const grand = l.state === "done" && ((l.style === "praca" && l.roof === "slate") || l.style === "palace" || l.style === "theatre" || l.pavilion);
     if (!grand) return;
     const [i0, j0] = cellOf(l.x0, l.y0),
       [i1, j1] = cellOf(l.x1 - 0.01, l.y1 - 0.01);
@@ -999,7 +999,7 @@ export function wall(l, k, face, x, y, v) {
   // cornice: see the balustrade in addFeatures) and its field, on the wall, a little lighter
   if (l.pavilion && v >= 2 && v < l.eave - 3.5) {
     const dm = Math.abs(u - (face === "S" ? l.x0 + l.x1 : l.y0 + l.y1) / 2) * 16;
-    if (dm > 29 && dm < 33) return dm > 32 ? CANT_D : CANT;
+    if (dm > 29 && dm < 33) return dm > 31.6 || dm < 29.8 ? shade(col, 0.78) : CANT; // (with an edge in shade, so that it shows on pale plaster)
     if (dm <= 29) col = mix(col, CANT, 0.3);
   }
   if (l.style === "church") return church(l, u, v, fu, bay, street, col, face);
@@ -1249,7 +1249,7 @@ function church(l, u, v, fu, bay, street, col, face) {
     return frac(v / 4) < 0.1 ? shade(wash, 0.93) : wash;
   }
   if (!tower && face === "S" && street) {
-    const dx = (Math.abs(u - (l.x0 + l.x1) / 2) * 16) / (l.front ? 1.7 : 1); // (the front between the towers is 40 px wide: its portal drawn larger, to read from afar)
+    const dx = Math.abs(u - (l.x0 + l.x1) / 2) * 16;
     if (dx < 5.4 && v < 16) {
       const r = Math.hypot(dx, v - 11);
       if (v < 11 ? dx < 3.2 : r < 3.2) return Math.round(dx) === 0 ? shade(DOOR, 0.7) : frac(v / 3) < 0.25 ? shade(DOOR, 1.12) : DOOR; // the doors
@@ -1414,7 +1414,7 @@ function floorGoingUp(x, y) {
 // the corners, a belfry under the cornice with one arch and its bell, a string course, a clock, two slit windows; and on the front, at
 // its foot, a portal in a stone surround (the house's own front being flush with the tower's).
 const TOWER_STONE = hex("#d8ceb4");
-const LEAD = hex("#8d939b");
+const LEAD = hex("#5c6572"); // the cupola of a bell tower: dark lead, so that it reads as a crown from afar
 function belfry(l, face, p, a, z, front) {
   const v = z - BELFRY.wall,
     hwp = BELFRY.hw * 16;
@@ -1483,7 +1483,7 @@ function feature(l, t, face, x, y, z) {
     }
     if (b.kind === "belfry") {
       // the cupola on the tower: lead-grey dome, over it a small lantern of stone with one opening to a face
-      if (v > 0) return v > 12 ? (a < 2 && v > 14 && v < 20 ? DARK : CANT) : shade(LEAD, frac(z / 3) < 0.25 ? 0.84 : 1);
+      if (v > 0) return v > 18 ? (a < 2 && v > 20 && v < 26 ? DARK : CANT) : shade(LEAD, frac(z / 3) < 0.25 ? 0.84 : 1);
       return belfry(l, face, p, a, z, face === l.side);
     }
     if (b.kind === "lantern") {
@@ -1493,13 +1493,6 @@ function feature(l, t, face, x, y, z) {
       if (a > 3.1 && a < 8.1 && v > -20 && v < -7 && (v < -12 ? c < 2.5 : Math.hypot(c, v + 12) < 2.5)) return DARK;
       if (a > 2.2 && a < 9 && v > -21.5 && v < -5.6 && (v < -12 ? c < 3.4 : Math.hypot(c, v + 12) < 3.4)) return CANT_D;
       return v < -23 ? CANT_D : v > -4 && v < -2.8 ? CANT_D : CANT;
-    }
-    if (b.kind === "pavilion") {
-      if (v > 0) return frac(z / 3.5) < 0.28 ? SLATE.line : frac(z / 3.5) > 0.8 ? SLATE.hi : SLATE.base;
-      if (v > -1.5) return CANT;
-      if (v > -3) return shade(l.color, 0.8);
-      if (a < b.hw * 16 - 4 && v > -15 && v < -5 && Math.abs((a % 10) - 5) < 2.2) return v > -7 ? CANT : v > -13 && Math.abs((a % 10) - 5) < 1.2 ? (p < 0 ? GLASS_HI : GLASS) : CANT;
-      return a > b.hw * 16 - 3 ? CANT : mix(l.color, CANT, 0.18); // (pilasters in the corners)
     }
     // a mirante: glazed on every side, under a little roof of its own
     if (v > -1.2) return CANT;
@@ -1636,7 +1629,7 @@ function renderPart(g, rect) {
             dx = x - b.x,
             dy = y - b.y;
           const plane = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "rE" : "rW") : dy < 0 ? "rS" : "rN";
-          col = b.kind === "belfry" ? shade(z - b.wall > 12.5 ? CANT_D : shade(LEAD, frac(z / 3) < 0.25 ? 0.84 : 1), LIGHT[plane]) : shade(roof(l, x, y, z, plane), LIGHT[plane]);
+          col = b.kind === "belfry" ? shade(z - b.wall > 18.5 ? CANT_D : shade(LEAD, frac(z / 3) < 0.25 ? 0.84 : 1), LIGHT[plane]) : shade(roof(l, x, y, z, plane), LIGHT[plane]);
         } else {
           if (t === 8 && col === GLASS) pane[j * w + i] = 1; // (a mirante is lit at night too)
           col = shade(col, face === "top" ? 1.05 : LIGHT[face]);

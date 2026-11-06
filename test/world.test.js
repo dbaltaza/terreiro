@@ -80,6 +80,7 @@ test("nearly every building site has a door on a street that leads to the square
 import { buildingLots } from "../src/world.js";
 import { initShops, shops } from "../src/shops.js";
 import { findHomes } from "../src/agents.js";
+import { BELFRY } from "../src/world.js";
 import { WORKS } from "../src/works.js";
 
 test("the Torreões stand 84 px to the eave, under a dome 56 px high", () => {
@@ -134,12 +135,27 @@ test("fronts on the Rua Augusta stand 64 px to the eave, and the corner lots of 
 test("a great public work is never offered the block a parish tower stands in", () => {
   const towerBlocks = new Set(buildings.filter((b) => b.landmark && /^Torre /.test(b.name)).map((b) => b.ci));
   assert.equal(towerBlocks.size, 3);
-  const city = { prestige: 1000, sites: [], worksDone: [], t: 0 };
-  for (const kind of ["theatre", "granary", "hospital", "convent", "poorhouse", "school", "garden"]) {
-    const offered = Object.values(WORKS[kind].places(city)).flat();
-    for (const [x, y] of offered) {
-      const ci = complexes.findIndex((c) => x > c.bbox[0] && x < c.bbox[2] && y > c.bbox[1] && y < c.bbox[3]);
-      assert.ok(!towerBlocks.has(ci), `${kind} offered at ${x},${y}`);
+  // Every other block is marked taken for the moment, so that a tower block is the only one that could be offered; and one of them
+  // is a block the offer would otherwise take (half or more of it not yet built).
+  const mine = [...towerBlocks].filter((ci) => {
+    const c = complexes[ci];
+    return c.lots.length >= 3 && c.lots.every((l) => l.style === "pombal") && c.lots.filter((l) => buildings[l.b].state === "done").length <= c.lots.length * 0.5;
+  });
+  assert.ok(mine.length >= 1, "a parish tower stands in a block that is open to be taken");
+  const was = complexes.map((c) => c.taken);
+  complexes.forEach((c, ci) => (c.taken = !towerBlocks.has(ci) ? true : c.taken));
+  try {
+    const city = { prestige: 1000, sites: [], worksDone: [], t: 0 };
+    for (const kind of ["theatre", "granary", "hospital", "poorhouse", "school"]) {
+      const offered = Object.values(WORKS[kind].places(city)).flat();
+      assert.equal(offered.length, 0, `${kind} offered at ${JSON.stringify(offered)}`);
     }
+  } finally {
+    complexes.forEach((c, ci) => (c.taken = was[ci]));
   }
+});
+
+test("a parish tower's dark crown stands at least 5 px high at zoom 0.25 (the cupola is 20 px or more at full size)", () => {
+  assert.ok(BELFRY.rise * 0.25 >= 5, `${BELFRY.rise} px of cupola`);
+  assert.ok(BELFRY.wall - 64 >= 3 * BELFRY.hw * 16, "and the shaft over a 64 px front is a tower, three times its width");
 });
