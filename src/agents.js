@@ -400,7 +400,7 @@ function remember(p, text) {
 }
 // Once a month a friendship wears a little thinner and a quarrel mends, unless there is talk to keep it up; and the
 // dead are not kept in mind (nor in the save).
-const RATE = { fade: 0.93, forgotten: 0.15 }; // (an object so that the probe in tools/ can try other values)
+const RATE = { fade: 0.99, forgotten: 0.15 }; // (an object so that the probe in tools/ can try other values)
 function fadeRelations() {
   const alive = new Set(people.map((q) => q.id));
   for (const p of people)
