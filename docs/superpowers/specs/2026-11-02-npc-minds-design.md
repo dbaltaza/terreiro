@@ -179,6 +179,14 @@ once: 14 houses, fed .719; that run stands in the mean in its place.
 | People under 0.7 hunger, 8 days | mean 0.722 | not more than 10% worse | **Met.** mean 0.721 (-0.2%) |
 | Frame rate, time spent deciding | 59.5 to 60 frames a second; stepPeople 28 to 35 ms per second of real time, on a quiet machine | no visible drop | **Met for frames:** 59.3 to 60 (one pass reported 0, the stalled one). **Not compared for stepPeople:** 42 to 72 ms with another job on the machine, and no back-to-back pair against Today was run on this commit. The only pair ever run (on an earlier commit, same load) was 39 ms before and 44 after, about +13%, one seed |
 
+After the fixes of the final review (commit 0cf50fb), the works and the people fed were measured once more, one pass of 8 game
+days at 32× on seeds 7, 11, 23, 41 and 97, in the same way. The clock advanced in all five (2880 to 2884 of 2880 game seconds in
+90 s, no page errors, 59.4 to 59.7 frames a second). Houses 12, 15, 13, 16 and 15, mean 14.2 (14.7 before). People under 0.7 hunger
+.660, .747, .684, .720 and .705, mean .703 (.721 before, -2.5%). That is one pass where the table's figures are the mean of two, and every
+run had a tremor, so it says only that nothing has moved outside the run-to-run variance; nothing was re-tuned. The commonest line in
+these 8-day runs was 4.2 to 5.2% (news of a thief, or of an edict, told 60 to 73 times in about 1800 lines): another window from the
+60-second row above, so not comparable with it, and not measured on the earlier code.
+
 Why the targets were not met:
 
 - **Different lines.** A minute holds only 208 to 492 lines, and about a third of them are the morning's news about food and
