@@ -28,7 +28,7 @@ const TAU = 15; // seconds the mood takes to come most of the way to where it is
 
 // Days for a scar to be half gone: a light thing in one, a heavy one in three, a grave one in eight.
 const halfLife = (w) => (Math.abs(w) < 0.4 ? 1 : Math.abs(w) < 0.7 ? 3 : 8);
-const left = (s, t = clock.t) => s.w * 0.5 ** ((t - s.t) / DAY / halfLife(s.w));
+export const left = (s, t = clock.t) => s.w * 0.5 ** ((t - s.t) / DAY / halfLife(s.w));
 const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
 
 // Something happened to p that they will remember. `who` is the id of the other party, if any, and `name`
@@ -36,8 +36,8 @@ const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
 // it dear to them (see below). `stall` is the id of a stall, when the
 // memory is of a place and not only of a person. `known`: they knew each other before this. `sour`: and it had
 // already gone bad between them. `heard`: it was done to someone else, and they only saw it or were told. (These bear
-// on what they set their mind on, below.)
-export function feel(p, { kind, who, name, stall, known, sour, heard, at }) {
+// on what they set their mind on, below.) `gave`: it was they who gave.
+export function feel(p, { kind, who, name, stall, known, sour, heard, gave, at }) {
   const e = EVENTS[kind];
   if (!e) return;
   const scars = (p.scars ||= []);
@@ -47,6 +47,7 @@ export function feel(p, { kind, who, name, stall, known, sour, heard, at }) {
   if (known) scar.known = true;
   if (sour) scar.sour = true;
   if (heard) scar.heard = true;
+  if (gave) scar.gave = true; // (it was theirs to give: no kindness to them, and nothing they owe)
   const where = at && (AT_BAD.has(kind) || AT_GOOD.has(kind)) ? spot(at) : null;
   if (where) scar.at = where;
   // a wrong done to them in a place they went to is not soon given up, however it fades in the mind
@@ -266,7 +267,7 @@ export function bend(p, opts, ctx = {}) {
       if (told >= 2) return;
       told++;
       u *= by;
-      o.why.push(why);
+      o.why.push(by < 1 ? T("mind.though", { why }) : why); // (a reason that held them back is not the reason they went)
     };
     for (const aim of aims) {
       const by = aimBears(aim, o);
@@ -279,7 +280,7 @@ export function bend(p, opts, ctx = {}) {
       if (s) change(1 - 0.5 * share(s.now, 0.7), T("mind.scarStall", { who: s.name || "?" }));
     } else if (a?.who != null && !aimOf(p, "peace", a.who)) {
       // (and going to make it up with someone, the wrong is no reason to stay away)
-      const mine = scars.filter((x) => x.who === a.who && x.name != null).sort((m, n) => Math.abs(n.now) - Math.abs(m.now))[0];
+      const mine = scars.filter((x) => x.who === a.who && x.name != null && !x.gave).sort((m, n) => Math.abs(n.now) - Math.abs(m.now))[0];
       if (mine?.good) change(1 + 0.3 * share(mine.now, 0.7), T("mind.scarKind", { who: mine.name }));
       else if (mine) change(1 - 0.6 * share(mine.now, 0.9), T("mind.scarWronged", { who: mine.name }));
     }

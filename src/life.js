@@ -7,7 +7,7 @@ import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
 import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
-import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
+import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal, speechNow as speechClock } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year } from "./time.js";
 import { paving, pavingFor, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
@@ -2154,7 +2154,7 @@ function drawMoorings(ctx, v) {
 // Thought bubbles over heads, and the marker over the person being followed. Drawn last, above the night.
 export function drawMarks(ctx, v, t, zoom, cut) {
   const icons = img.icons;
-  const speechNow = performance.now() / 1000;
+  const speechNow = speechClock(); // (the balloons' clock stands still while the game is paused)
   for (const p of people) {
     if (p.inside) continue;
     const b = p.bubble;

@@ -201,7 +201,9 @@ Why the targets were not met:
   | Porters (60 / 56) | 58% | 21% |
   | Share of a person's strolls that go to their most-visited place (people with 4 or more strolls) | residents 0.45, builders 0.54 | residents 0.20, builders 0.34 |
 
-  The "without" column is what chance gives (the people's spots are close together). So habits send about half of a resident's
+  The "without" column is what chance gives (the people's spots are close together). `stroll()` takes a habit place two times in
+  three by construction, so part of the gap between 76% and 29% is built in and not found: the count shows that the habit reaches
+  the stroll, not by how much it changes a day. Habits send about half of a resident's
   strolls, and more of a builder's, where they would not go otherwise. What they do not change is the larger shape: the stops by sixteen-tile cell, and
   builders' goal sequences, which work and hunger set. For the stops to show in that measure, its cells would have to be two to
   four tiles and cover only strolls and rests, not work.

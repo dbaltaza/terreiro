@@ -4,6 +4,7 @@
 import { buildings, buildingLots, setBuilding, opened } from "./world.js";
 import { makeSite } from "./economy.js";
 import { RUN, SAVE_KEY as KEY } from "./run.js";
+import { left } from "./psyche.js";
 
 export function loadSave() {
   try {
@@ -26,6 +27,7 @@ function keptViews(v) {
 }
 
 export function writeSave({ clock, city, people, era }) {
+  const alive = new Set(people.map((p) => p.id));
   const data = {
     v: 1,
     seed: RUN.seed,
@@ -75,10 +77,12 @@ export function writeSave({ clock, city, people, era }) {
         inside: !!p.inside,
         x: Math.round(p.x * 10) / 10,
         y: Math.round(p.y * 10) / 10,
-        rel: [...p.rel.entries()].filter(([, o]) => Math.abs(o.n) >= 0.9),
+        // (who is still alive, and n to a hundredth: the dead and the fine print only make the save longer)
+        rel: [...p.rel.entries()].filter(([id, o]) => alive.has(id) && Math.abs(o.n) >= 0.9).map(([id, o]) => [id, { ...o, n: Math.round(o.n * 100) / 100 }]),
         hist: p.hist.slice(0, 5),
         // (what mattered, as kinds and ids and a name; never the lines they have said, which are in the language running)
-        scars: [...(p.scars || [])].sort((a, b) => Math.abs(b.w) - Math.abs(a.w)).slice(0, 10),
+        // (the ten with most left of them today, not the ten that began heaviest)
+        scars: (p.scars || []).map((s) => [s, Math.abs(left(s))]).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([s]) => s),
         mood: Math.round((p.mood || 0) * 100) / 100,
         // what they think of the governor, of works and of trades: only those that are not nothing
         views: keptViews(p.views),
@@ -95,7 +99,9 @@ export function writeSave({ clock, city, people, era }) {
   };
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
-  } catch {}
+  } catch (e) {
+    console.warn("Terreiro: the save could not be written (" + JSON.stringify(data).length + " characters)", e?.name);
+  }
 }
 
 export function restoreSites(sites, saved, looks = [], states = [], aged = []) {

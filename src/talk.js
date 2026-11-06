@@ -28,7 +28,7 @@ const feels = (a, b) => a.rel?.get(b.id)?.n || 0;
 // face it would read wrong; of the listener, it shows in how they answer instead). The name was kept in the memory,
 // so it is there when the person is not.
 const STRONG = 0.4;
-const tale = (p, q, good) => scarsOf(p, (m) => m.name && m.who !== q.id && m.good === good && Math.abs(m.now) >= STRONG).sort((a, b) => Math.abs(b.now) - Math.abs(a.now))[0];
+const tale = (p, q, good) => scarsOf(p, (m) => m.name && !m.gave && m.who !== q.id && m.good === good && Math.abs(m.now) >= STRONG).sort((a, b) => Math.abs(b.now) - Math.abs(a.now))[0];
 // How the listener's own memories of the speaker tip how they feel: kindness warms, a wrong cools.
 const lean = (by, to) => scarsOf(by, (m) => m.who === to.id).reduce((a, m) => a + m.now, 0);
 const hostile = (a, b) => feels(a, b) < COLD || feels(b, a) < COLD;
@@ -276,7 +276,7 @@ function invite(turns, p, q, c) {
   turns.length = rest;
   turns.push({ who: host, subject: "invite", row: null, about: null, vars: { place: on.name } });
   const yes = !rushed(guest, c) && c.rng() < Math.min(0.95, 0.55 + 0.3 * guest.traits.curiosity + 0.2 * guest.traits.sociability);
-  const until = clock.t + ASKED_FOR * (1 + c.rng());
+  const until = clock.t + talkTime(rest + 2, c.speed) + ASKED_FOR * (1 + c.rng()); // (the talk itself takes time on the clock too)
   const going = { kind: on.kind, job: on.job, ship: on.ship, place: on.place, name: on.name, until };
   turns.push({ who: guest, subject: yes ? "inviteYes" : "inviteNo", row: null, about: null, going: yes && [{ ...going, who: host.id, by: host.name }, { ...going, who: guest.id, by: guest.name, host: true }] });
 }

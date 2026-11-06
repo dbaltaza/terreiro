@@ -103,6 +103,16 @@ function learn(p, key, v, from) {
   return !same;
 }
 const knows = (p, key) => p.know[key]?.v;
+// News that goes stale. A wrong done, a thief, a works or a house done up is told for a few days (a day is a month of the
+// calendar) and a rumour for fewer, and then it is not passed on; whoever only heard of it forgets it, and whoever saw it
+// for themselves keeps what they saw.
+const NEWS_FOR = 4 * DAY,
+  RUMOUR_FOR = 3 * DAY;
+const STALES = /^(hurt|thief|jailed|reno|works):/;
+const staleNews = (k, kv) => (k === "rumour" ? clock.t - kv.t > RUMOUR_FOR : STALES.test(k) && clock.t - kv.t > NEWS_FOR);
+function forgetNews(p) {
+  for (const [k, kv] of Object.entries(p.know)) if (kv.from != null && staleNews(k, kv)) delete p.know[k];
+}
 
 // Everything a person can see from where they stand.
 function look(p) {
@@ -189,6 +199,7 @@ function exchange(a, b, tell = null) {
     for (const [k, kv] of Object.entries(x.know)) {
       const yv = y.know[k];
       if (yv && yv.t >= kv.t) continue;
+      if (staleNews(k, kv)) continue; // (old news is not worth the telling)
       if (k === "decree" && (yv?.v || 0) >= kv.v) continue;
       // they do not take the word of someone they have quarrelled with
       if (((y.rel.get(x.id)?.n || 0) <= -1.5 || aimOf(y, "score", x.id)) && yv) {
@@ -214,7 +225,7 @@ function exchange(a, b, tell = null) {
       }
     }
   for (const [y, x, line, own] of told) remember(y, own ? line : `${x.name}: ${line}`);
-  for (const h of hop.values()) if (!a.inside && !b.inside && hops.push({ ...h, at: performance.now() / 1000 }) > 200) hops.shift();
+  for (const h of hop.values()) if (!a.inside && !b.inside && hops.push({ ...h, at: speechNow() }) > 200) hops.shift();
   // aloud, each says the most pressing of what they told (or that they do not believe a word)
   for (const x of [a, b]) {
     const best = told.filter(([y, t]) => t === x && !y.inside).map(([y, , , own, k, v, heard]) => (own ? { rank: 0, key: "distrust", vars: { who: x.name }, sayer: y, claim: true } : { ...sayNews(k, v, x), sayer: x, heard })).filter((o) => o.key).sort((m, n) => m.rank - n.rank)[0];
@@ -261,6 +272,16 @@ function sayNews(k, v, teller) {
 // What is said aloud is for the watcher only and changes nothing, so it does not draw on the run's seed.
 const aloud = Math.random;
 const SAY_FOR = 3.4; // seconds a balloon stays up
+// The clock the balloons and the turns of a talk run on: real seconds, but it stands still while the game is
+// paused, so that a balloon stays up to be read and no turn comes late. (The drawing asks for it every frame, paused or not.)
+let heldFor = 0, // seconds spent paused so far
+  heldAt = null; // when the pause began, if there is one
+export function speechNow() {
+  const real = performance.now() / 1000;
+  if (clock.paused) heldAt ??= real;
+  else if (heldAt !== null) (heldFor += real - heldAt), (heldAt = null);
+  return (heldAt ?? real) - heldFor;
+}
 const ALARM_HEARD = 5; // how far a cry stops the talk of those around it, in tiles
 // A cry of something really wrong stops the talk around it: loud as they are, a quarrel in a queue or a preacher do not.
 // Fire, a rumour, a thief and a soldier's call are the run's own doing, and end the talk. Whether someone shouts
@@ -270,11 +291,11 @@ const ENDS_TALK = new Set(["fire", "rumour", "robbed", "halt"]);
 const STOPS_WORDS = new Set(["run", "run2", "run3", "run4", "wave", "buckets"]);
 // What has just been said, and where: the city does not say the same thing twice in the same place.
 const lately = [];
-const LATELY = 64,
+const LATELY = 160,
   LATELY_FOR = 25, // seconds
   LATELY_NEAR = 12; // tiles
 function saidNear(p) {
-  const now = performance.now() / 1000;
+  const now = speechNow();
   const here = new Set(lately.filter((l) => now - l.t < LATELY_FOR && Math.hypot(l.x - p.x, l.y - p.y) < LATELY_NEAR).map((l) => l.text));
   return (text) => here.has(text);
 }
@@ -283,7 +304,7 @@ function saidNear(p) {
 // they are talking to: the turn is said only if the two are still talking when it comes.
 function sayText(p, text, alarm = false, after = 0, to = null) {
   if (p.inside) return;
-  const now = performance.now() / 1000;
+  const now = speechNow();
   const words = text[0].toUpperCase() + text.slice(1);
   if (lately.push({ text: words, x: p.x, y: p.y, t: now }) > LATELY) lately.shift();
   if (alarm) {
@@ -323,7 +344,7 @@ function hush(p) {
   if (p.act?.kind === "talk") p.act.t = Math.min(p.act.t, 0.2);
 }
 // The next turn of a conversation, when its moment comes. It goes unsaid if the speaker has gone indoors, if the two
-// are no longer talking to each other, or if the moment has passed (the game was paused in the middle of it).
+// are no longer talking to each other, or if the moment has passed (a tab out of sight, or a hitch). The clock of the balloons stands still while the game is paused, so a pause does not make a turn late.
 const STALE = 2; // seconds
 function speakDue(p, now) {
   const next = p.sayNext[0];
@@ -376,6 +397,17 @@ function remember(p, text) {
   if (p.hist[0]?.text === text) return;
   p.hist.unshift({ t: clock.t, text });
   if (p.hist.length > 8) p.hist.length = 8;
+}
+// Once a month a friendship wears a little thinner and a quarrel mends, unless there is talk to keep it up; and the
+// dead are not kept in mind (nor in the save).
+const RATE = { fade: 0.93, forgotten: 0.15 }; // (an object so that the probe in tools/ can try other values)
+function fadeRelations() {
+  const alive = new Set(people.map((q) => q.id));
+  for (const p of people)
+    for (const [id, o] of p.rel) {
+      o.n *= RATE.fade;
+      if (!alive.has(id) || Math.abs(o.n) < RATE.forgotten) p.rel.delete(id);
+    }
 }
 function relate(p, q, d, why, more = {}) {
   const had = standing(p.rel.get(q.id)); // (as they stood before this)
@@ -480,7 +512,7 @@ function share(q, p) {
   q.hunger = Math.min(1.2, q.hunger + 0.25);
   q.bag = null;
   relate(p, q, 1, "shared");
-  relate(q, p, 0.5, "shared");
+  relate(q, p, 0.5, "shared", { gave: true });
   bubble(p, ICON.HEART, 2);
   bubble(q, ICON.BREAD, 2);
   remember(p, T("told.shared", { who: q.name }));
@@ -1501,7 +1533,7 @@ function restorePeople(saved) {
     const p = makePerson(s.kind, c, { role: s.role === "preacher" && city.preacher?.id !== s.id ? "leaving" : s.role });
     Object.assign(p, { id: s.id, name: s.name, born: s.born, dies: s.dies, era: s.era, look: s.look, home: s.home, hunger: s.hunger, needs: s.needs, pref: s.pref, stall: s.stall, displaced: s.displaced, hired: s.hired, fem: s.fem ?? femOf(s.kind, s.name), traits: s.traits || p.traits, energy: s.energy ?? p.energy, lonely: s.lonely ?? p.lonely, fear: s.fear || 0, fearWhy: s.fearWhy || null, proud: s.proud || 0, proudWhy: s.proudWhy || null, hist: s.hist || [], rel: new Map(s.rel || []) });
     p.voice = s.voice || voiceFor(p.traits);
-    p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good, thought: true, ...(c.stall && { stall: c.stall }), ...(c.known && { known: true }), ...(c.sour && { sour: true }), ...(c.heard && { heard: true }), ...(Array.isArray(c.at) && c.at.length === 2 && c.at.every(Number.isFinite) && { at: c.at }) }));
+    p.scars = (s.scars || []).filter((c) => c?.kind).map((c) => ({ kind: c.kind, who: c.who ?? null, name: c.name ?? null, t: c.t || 0, w: c.w, good: !!c.good, thought: true, ...(c.stall && { stall: c.stall }), ...(c.known && { known: true }), ...(c.sour && { sour: true }), ...(c.heard && { heard: true }), ...(c.gave && { gave: true }), ...(Array.isArray(c.at) && c.at.length === 2 && c.at.every(Number.isFinite) && { at: c.at }) }));
     p.habits = keptHabits(s.habits) || p.habits; // (an older save has none: those it drew at birth will do)
     p.mood = s.mood || 0;
     p.judged = s.judged || 0;
@@ -1573,6 +1605,8 @@ export function room() {
 // porters and builders who keep the city going, and never so many that it empties).
 let lean = 0;
 export function migrate() {
+  fadeRelations();
+  for (const p of people) forgetNews(p);
   people0 ||= people.length;
   const here = people.filter((p) => !["crier", "marques", "leaving", "preacher", "tourist"].includes(p.role));
   const hungry = (city.hungry || 0) / Math.max(1, here.length);
@@ -1580,7 +1614,7 @@ export function migrate() {
   lean = hungry > 0.3 || city.unrest > 0.6 ? lean + 1 : 0;
   if (lean >= 2 && here.length > people0 * 0.75) {
     const go = here.filter((p) => p.role === "resident" && !p.inside && r() < 0.05).slice(0, 2);
-    for (const p of go) (p.role = "leaving"), (p.leaveTo = [77.5, -2]), interrupt(p), drop(p), remember(p, T("told.emigrate"));
+    for (const p of go) (p.role = "leaving"), (p.leaveTo = [77.5, -2]), (p.aims = []), interrupt(p), drop(p), remember(p, T("told.emigrate"));
     if (go.length) E.note(city, "sailed", T("ev.emigrate", { n: go.length }), { at: [77.5, -2] });
   } else if (free > 0 && hungry < 0.2 && city.unrest < 0.45 && (city.prestige || 0) > 20) {
     const n = Math.min(free, 1 + Math.floor(r() * 3));
@@ -2162,7 +2196,7 @@ function takeToChurch(p, q) {
     go(q, church[0] + 0.8, church[1] - 0.8, "ledToChurch", { who: p.name }, (q) => (heal(q), stay(q, 30, "tended", {}, { icon: ICON.CROSS, iconT: 3, kind: "rest" })), { near: 3 });
     go(p, church[0] - 0.8, church[1] - 0.8, "helpFriend", { who: q.name }, (p) => stay(p, 5, null, null, { face: [q.x, q.y], kind: "idle" }), { near: 3 });
     relate(q, p, 1.5, "helped");
-    relate(p, q, 0.5, "helped");
+    relate(p, q, 0.5, "helped", { gave: true });
     remember(q, T("told.carried", { who: p.name }));
     E.note(city, "helped", T("ev.carried", { who: p.name, to: q.name }), { who: [p.id, q.id], at: [q.x, q.y] });
   }, { loose: true, near: 2, check: () => injured(q) && !q.inside });
@@ -2608,7 +2642,7 @@ export function moveOut(s) {
     learn(p, "reno:" + s.bid, "on");
     if (host) {
       relate(p, host, 1, "tookIn");
-      relate(host, p, 0.5, "tookIn");
+      relate(host, p, 0.5, "tookIn", { gave: true });
       remember(p, T("told.movedOut", { host: host.name }));
       remember(host, T("told.hosting", { who: p.name }));
     } else remember(p, T("told.movedOutPaco"));
@@ -2786,7 +2820,7 @@ function leaveLisbon(p) {
 }
 // Said aloud, when something they had set their mind on comes to something or nothing. Not over anyone else's words.
 function sayAim(p, intent) {
-  if (p.inside || p.act?.kind === "talk" || p.sayNext || crying(p, performance.now() / 1000)) return;
+  if (p.inside || p.act?.kind === "talk" || p.sayNext || crying(p, speechNow())) return;
   const text = line(p, intent, {}, { year: year(), h: hour(), month: month(), near: saidNear(p), r: aloud });
   if (text) sayText(p, text);
 }
@@ -2832,7 +2866,7 @@ export function stepPeople(dt) {
     fear = 0,
     proud = 0,
     awake = 0;
-  const now = performance.now() / 1000;
+  const now = speechNow();
   // how they feel is thought over every few seconds, for as many people a step as that takes
   for (let n = Math.ceil((people.length * dt) / 5), i = 0; i < n && people.length; i++) {
     const p = people[psy++ % people.length];
@@ -2898,7 +2932,7 @@ export function stepPeople(dt) {
 let mutterAt = 0;
 function mutter(p) {
   if (fearOf(p) < 0.5 || p.inside || p.act?.kind === "talk" || ["crier", "marques", "preacher"].includes(p.role)) return;
-  const now = performance.now() / 1000;
+  const now = speechNow();
   if (now < mutterAt + 1.5 || (p.say && p.say.until > now - 5) || aloud() > 0.08) return;
   mutterAt = now;
   const lines = p.traits.piety > 0.6 ? ["alone", "alone3", "alone2"] : ["alone2", "alone4", "alone5", ...(p.y < INLAND ? ["alone6"] : [])];
@@ -2909,13 +2943,13 @@ function mutter(p) {
 // time is the clock's, so that fast forward does not make a chatterbox of anyone; the words are only for the ear, and
 // stay out of what anyone remembers.
 // An earthquake, a fire not far off, or a cry of alarm close by (p themselves included).
-const emergency = (p, now = performance.now() / 1000) => !!city.quake || (city.fires || []).some((f) => Math.hypot(f.x - p.x, f.y - p.y) < 40) || around(p, ALARM_HEARD).some((q) => crying(q, now));
+const emergency = (p, now = speechNow()) => !!city.quake || (city.fires || []).some((f) => Math.hypot(f.x - p.x, f.y - p.y) < 40) || around(p, ALARM_HEARD).some((q) => crying(q, now));
 const ALONE = 4; // tiles
 const MUTTER_GAP = (2 * DAY) / 24;
 const MUTTER_CHANCE = 1 / 60; // each look (twice a second), once the gap is over
 function thinkAloud(p) {
   if (clock.t < (p.mutterAt ?? 0) || aloud() >= MUTTER_CHANCE) return;
-  const now = performance.now() / 1000;
+  const now = speechNow();
   const idle = p.act?.kind === "idle" || (!p.act && p.whyKey === "stroll");
   if (!idle || p.inside || p.sayNext || (p.say && p.say.until > now) || scripted(p) || p.role === "preacher") return;
   if (emergency(p, now)) return;
@@ -2993,7 +3027,7 @@ function meet(p) {
 const scripted = (p) => p.role === "crier" || p.role === "marques";
 const crying = (p, now) => p.say?.emergency && p.say.until > now;
 // Something pressing: work with a site waiting, real hunger, a load, or being expected home.
-const hurried = (p) => !!p.carry || p.hunger > 0.8 || p.goal?.key === "eat" || (p.goal?.key === "work" && p.act?.kind !== "idle") || (p.whyKey === "home" && hour() >= 18);
+const hurried = (p) => !!p.carry || p.hunger > 0.8 || p.goal?.key === "eat" || (p.goal?.key === "work" && p.act?.kind !== "idle") || (p.whyKey === "home" && (hour() >= 18 || hour() < 6));
 // News they both have already, lately come by: now and then one of them tells it all the same.
 function sharedNews(p, q) {
   let best = null;
@@ -3032,7 +3066,7 @@ function talk(p, q, opening = null) {
   for (const a of [p, q]) a.sayNext = null; // whatever they were saying to someone else stays unsaid
   const told = [];
   exchange(p, q, (n) => told.push(n));
-  const now = performance.now() / 1000;
+  const now = speechNow();
   let result = null,
     ctx = null;
   // (no time for talk if a cry of alarm has gone up, or one of them has just raised it)
@@ -3326,7 +3360,7 @@ export function interesting() {
   let best = null,
     bs = 0,
     why = "busy";
-  const now = performance.now() / 1000;
+  const now = speechNow();
   for (const p of people) {
     if (p.inside || ["crier", "marques", "leaving"].includes(p.role) || pickedLately.includes(p.id)) continue;
     const fresh = p.mind && clock.t - p.mind.t < 45,
@@ -3360,4 +3394,4 @@ export function ageOf(p) {
 }
 export { why as setWhy, remember, exchange, learn, newsLine };
 // the workings of a mind, for the tests and for poking at from the console
-export const mind = { stroll, distract, decide, chooseSite, siteLean, workAt, thinkAloud, thinkOver: (p, dt = 6) => stepPsyche(p, dt, ofCity), relate, survey: () => ((surveyT = 0), surveyWorks(0)), voted, vetoed, workFinished, canLeave, leaveLisbon, drop, remove, judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, meet, stepPeople, select, talkWith, exchangeFor: exchange };
+export const mind = { stroll, distract, decide, chooseSite, siteLean, workAt, thinkAloud, thinkOver: (p, dt = 6) => stepPsyche(p, dt, ofCity), relate, survey: () => ((surveyT = 0), surveyWorks(0)), voted, vetoed, workFinished, canLeave, leaveLisbon, drop, remove, judge, opinion, sway, ballots, weigh, deliberate, rethink, sure, trust, bestFood, homeBid, moveBack, petition, envy, share, steal, arrest, takeToChurch, misled, talk, say, sayText, speakDue, saidNear, lately, meet, stepPeople, select, talkWith, exchangeFor: exchange, hurried, migrate, fadeRelations, forgetNews, RATE };

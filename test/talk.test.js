@@ -810,7 +810,7 @@ test("the crier and the minister keep to their script: news passes, and no conve
 test("what has just been said nearby is kept in a short ring", () => {
   const [p] = pair(43);
   for (let i = 0; i < 1000; i++) mind.sayText(p, "line " + i);
-  assert.ok(mind.lately.length <= 64);
+  assert.ok(mind.lately.length <= 160);
   const heard = mind.saidNear(p);
   assert.ok(heard("Line 999"));
   assert.ok(!heard("Line 0"), "the ring has let it go");
@@ -936,7 +936,7 @@ test("asked, they go together if nothing presses, or say why not", () => {
     assert.deepEqual(going.map((e) => e.on).sort((m, n) => m.id - n.id), [x.a, x.b].sort((m, n) => m.id - n.id), "both go");
     for (const e of going) {
       assert.deepEqual(e.invite.place, ON.place);
-      assert.ok(e.invite.until > clock.t && e.invite.until <= clock.t + (2 * 360) / 24);
+      assert.ok(e.invite.until > clock.t && e.invite.until <= clock.t + talkTime(8, 1) + (2 * 360) / 24) // (the hour, and up to as much again, after the talk itself);
     }
     applyTalk(x, { relate() {}, feel() {} });
     assert.equal(x.a.invited.who, x.b.id);
