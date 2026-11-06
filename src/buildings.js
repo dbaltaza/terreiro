@@ -1455,7 +1455,10 @@ function renderPart(g, rect) {
   const c = g.c;
   const [px0, py0, px1, py1] = rect;
   const [bx0, by0, bx1, by1] = c.bbox;
-  const zmax = Math.max(...c.lots.map((l) => Math.max(l.eave + l.cap + (isDome(l) ? 38 : 0), l.tower ? BELFRY.wall + BELFRY.rise : 0, l.pavilion ? l.eave + l.cap + 20 : 0))) + 18;
+  // (the tallest lot that touches this part: a block drawn lot by lot is not made as tall as its one bell tower for every part of it)
+  const touches = (l) => l.x0 < px1 && l.x1 > px0 && l.y0 < py1 && l.y1 > py0;
+  const near = c.lots.filter(touches);
+  const zmax = Math.max(...(near.length ? near : c.lots).map((l) => Math.max(l.eave + l.cap + (isDome(l) ? 38 : 0), l.tower ? BELFRY.wall + BELFRY.rise : 0, l.pavilion ? l.eave + l.cap + 20 : 0))) + 18;
   const sx0 = Math.floor(TW * (px0 + py0)),
     sx1 = Math.ceil(TW * (px1 + py1));
   const sy0 = Math.floor(TH * (px0 - py1) - zmax),
