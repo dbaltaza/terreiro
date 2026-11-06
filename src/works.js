@@ -62,13 +62,13 @@ export const WORKS = {
 // hospital, a convent, or a public garden like the Passeio Público. The families still living in the block
 // are found homes elsewhere. Each goes up in four stages (a garden in two), and changes daily life.
 export const BLOCKS = {
-  theatre: { style: "theatre", eave: 66, color: "#e8dcc4", roof: "slate", slope: 9, cap: 24, prestige: 20 },
-  granary: { style: "warehouse", eave: 46, color: "#d6ccb2", roof: "tile", slope: 8, cap: 17, prestige: 0 },
-  hospital: { style: "praca", eave: 52, color: "#e6e0d0", roof: "tile", slope: 9, cap: 17, prestige: 10 },
+  theatre: { style: "theatre", eave: 76, color: "#e8dcc4", roof: "slate", slope: 9, cap: 24, prestige: 20 },
+  granary: { style: "warehouse", eave: 56, color: "#d6ccb2", roof: "tile", slope: 8, cap: 17, prestige: 0 },
+  hospital: { style: "praca", eave: 62, color: "#e6e0d0", roof: "tile", slope: 9, cap: 17, prestige: 10 },
   convent: { style: "church", eave: 58, color: "#e2dccb", roof: "slate", slope: 10, cap: 22, prestige: 5 },
   // a house for the poor (like the Casa Pia), and a school of commerce (the Aula do Comércio of 1759)
-  poorhouse: { style: "praca", eave: 46, color: "#d8cfb8", roof: "tile", slope: 8, cap: 15, prestige: 0 },
-  school: { style: "palace", eave: 56, color: "#e6d2b0", roof: "slate", slope: 9, cap: 20, prestige: 25 },
+  poorhouse: { style: "praca", eave: 56, color: "#d8cfb8", roof: "tile", slope: 8, cap: 15, prestige: 0 },
+  school: { style: "palace", eave: 66, color: "#e6d2b0", roof: "slate", slope: 9, cap: 20, prestige: 25 },
   garden: { garden: true, prestige: 15 },
 };
 const BLOCK_PHASES = [
@@ -89,6 +89,7 @@ function freeBlocks(city) {
   const out = {};
   complexes.forEach((c, ci) => {
     if (c.taken || c.lots.length < 3 || !c.lots.every((l) => l.style === "pombal")) return;
+    if (c.lots.some((l) => l.tower || buildings[l.b]?.landmark)) return; // a parish tower stands in this block: it is not pulled down for a great work
     const states = c.lots.map((l) => buildings[l.b]?.state);
     const done = states.filter((st) => st === "done").length;
     if (done > c.lots.length * 0.5 || city.sites.some((s) => s.job && s.ci === ci)) return;

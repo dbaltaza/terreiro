@@ -101,13 +101,22 @@ test("views are saved, only the ones that are not nothing; an old save opens wit
   assert.deepEqual(back.views && Object.keys(back.views.works), []);
 });
 
-test("an old save that knows the house a parish tower stands on still opens: its site and its look come back, the tower stays", async () => {
+test("a save with a site on the house a parish tower stands on comes back whole: the site as it was, the tower still a tower", async () => {
   const W = await import("../src/world.js");
   const tower = W.buildings.find((b) => /^Torre /.test(b.name));
+  const [l] = W.buildingLots(tower);
+  const site = E.makeSite(tower.id, "ruin");
+  Object.assign(site, { phase: 1, got: { stone: 2, lime: 1 }, work: 7.5 });
+  // saved as the game saves a site, and a look from the years of the house (a storey more, tiles) as an older save gave it
+  const saved = [[site.bid, site.state, site.phase, site.got, site.work, site.look]];
   const sites = [];
-  // as an old save would have it: a site on that house, and the house's own look from its years (a storey more, tiles)
-  restoreSites(sites, [[tower.id, "ruin", 0, {}, 0, null]], [[tower.id, { tiles: "blue" }]], [], []);
+  restoreSites(sites, JSON.parse(JSON.stringify(saved)), [[tower.id, { tiles: "blue", eave: 99, raised: true }]], [], []);
   assert.equal(sites.length, 1);
-  assert.equal(W.buildingLots(tower)[0].tower, true);
+  assert.equal(sites[0].bid, tower.id);
+  assert.equal(sites[0].phase, 1);
+  assert.deepEqual(sites[0].got, { stone: 2, lime: 1 });
+  assert.equal(sites[0].work, 7.5);
+  assert.equal(l.tower, true, "the tower is still a tower");
   assert.equal(tower.landmark, true);
+  assert.equal(W.buildings.length, 456, "the same buildings, in the same order: a save names a house by its number");
 });

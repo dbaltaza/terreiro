@@ -155,10 +155,11 @@ const STATE = {
 // the lots at the corners of a block, which are seen from two streets, 8 px higher, each under a hip roof of its own
 // (a steeper pitch keeps it from joining the run of roof beside it). This changes heights only: no lot is added,
 // moved or dropped, and nothing here draws from `r`, so the city is laid out as it was.
+const AUGUSTA = hex("#e6d6a8");
 function frame(groups, x0, y0, x1, y1) {
   for (const g of groups) {
     const l = g.lots[0];
-    if (l.x1 === 75 || l.x0 === 78) l.eave = 64;
+    if (l.x1 === 75 || l.x0 === 78) (l.eave = 64), (l.color = AUGUSTA); // one plaster all along it, so that the street reads as a band from afar
     const sides = (l.x0 === x0 || l.x1 === x1) + (l.y0 === y0 || l.y1 === y1);
     if (sides === 2) (l.eave += 8), (l.slope = 10);
   }
@@ -231,8 +232,8 @@ paint(M.PIER, 112, -14, 114.5, 0);
     ],
   });
   // The two towers on the river front, with steep slate roofs.
-  // (84 to the eave and a dome of 46 on it: about one and three quarter times the wing, so that they stand out over the roofs from far off)
-  const tower = { ...wing, eave: 84, slope: 13, cap: 46, roof: "slate" };
+  // (84 to the eave and a dome of 56 on it, 46 in the spec: with the 12 px balustrade hiding its steep foot, 46 read as a pyramid. About one and three quarter times the wing, so that they stand out over the roofs from far off)
+  const tower = { ...wing, eave: 84, slope: 13, cap: 56, roof: "slate" };
   complex([{ name: "Torreão do Paço", lots: [lot(50, 4, 59, 12.5, tower)] }]);
   complex([{ name: "Torreão Oriental", lots: [lot(93, 4, 102, 12.5, { ...tower, state: "cage" })] }]);
 }
@@ -276,30 +277,35 @@ complex([
       // the towers two tiles wide with a porch of two and a half tiles between them, so that the portal is seen
       lot(79, 63.5, 81, 66, { style: "church", color: WHITE, eave: 112, slope: 16, cap: 58, roof: "slate" }),
       lot(83.5, 63.5, 85.5, 66, { style: "church", color: WHITE, eave: 112, slope: 16, cap: 58, roof: "slate" }),
-      // The front of the nave between the towers stands one tile back from theirs. (The camera looks from the south-east: with the
-      // front flush with the nave the right tower hid all of it, as the porch is no wider than the towers are deep.) The portal is
-      // drawn in the part of this front that can be seen, left of its middle.
-      lot(81, 64.5, 83.5, 66, { style: "church", color: WHITE, eave: 56, slope: 10, cap: 22, front: true }),
+      // The front of the church between the towers, flush with theirs, so that it is seen whole: the portal, its pediment and the
+      // round window over it. People come to it across the forecourt painted in front.
+      lot(81, 63.5, 83.5, 66, { style: "church", color: WHITE, eave: 84, slope: 8, cap: 12, front: true }),
     ],
   },
 ]);
 paint(M.LOT, 78, 63.5, 86.5, 77);
-paint(M.SQUARE, 81, 63.5, 83.5, 64.5); // the porch between the towers, in front of the nave's portal
+paint(M.SQUARE, 80, 62.5, 84.5, 63.5); // the forecourt (adro) in front of the portal, a tile deep
 
 // Three parish towers over the roofs of the Baixa, each in the place of one house (a house finished in 1765, the nearest
 // to the place given: one that was a ruin or a plot stays what it was, so no home, shop or building site is lost).
 // The house keeps its number, its door, its shop and its roof; a bell tower rises out of the middle of the roof (a campanário,
 // as on the parish houses of Lisbon), two tiles square, with its belfry, a clock and a spire. (Over the whole lot, which is
 // three or four tiles wide, a tower of this height came out as a squat block, not a tower.)
-export const BELFRY = { wall: 104, rise: 44, hw: 1 }; // where its walls end, how high its spire rises over them, half its width in tiles
+// A tall slender tower, 1.2 tiles square, on the front of the house on the street: from the cobbles to the cupola, the portal at its
+// foot (the house's front being flush with it). Walls to 120, a bell cupola of 28 on them; seen over the 64 to 72 px roofs of the Augusta.
+// The lantern on a river tower's dome: 26 px of wall and a cap of 12 over it, 38 over the dome, with a gilt ball on the point.
+export const LANTERN = { wall: 26, rise: 12 };
+export const BELFRY = { wall: 120, rise: 28, hw: 0.6 };
 function parishTower(at, name) {
   const [px, py] = at;
+  const sideOf = (l) => (matAt((l.x0 + l.x1) / 2, l.y0 - 0.3) === M.STREET ? "S" : matAt(l.x1 + 0.3, (l.y0 + l.y1) / 2) === M.STREET ? "E" : null);
   const best = buildings
     .filter((b) => b.zone === "baixa" && b.style === "pombal" && b.state === "done" && !b.landmark && b.lis.length === 1)
     .map((b) => ({ b, l: complexes[b.ci].lots[b.lis[0]] }))
-    .filter(({ l }) => Math.min(l.x1 - l.x0, l.y1 - l.y0) >= 3 && l.x1 !== 75 && l.x0 !== 78)
+    .filter(({ l }) => Math.min(l.x1 - l.x0, l.y1 - l.y0) >= 2.5 && l.x1 !== 75 && l.x0 !== 78 && sideOf(l))
     .sort((p, q) => Math.hypot(p.b.x - px, p.b.y - py) - Math.hypot(q.b.x - px, q.b.y - py))[0];
   best.l.tower = true;
+  best.l.side = sideOf(best.l); // which of the two faces the camera sees is on the street: the tower stands flush with it
   Object.assign(best.b, { name, landmark: true });
 }
 parishTower([65, 62], "Torre de Santa Justa");

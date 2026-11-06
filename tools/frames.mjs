@@ -145,6 +145,7 @@ const LATER = [
   ["later-garden", 76, 22, 1, 12, done("fateGarden", { x0: 61, y0: 6, x1: 71, y1: 15 })],
   ["later-market", 86.5, 11, 2, 12, done("market", { x0: 82.5, y0: 6.8, x1: 90.5, y1: 15 })],
   ["later-palace", 58, 25, 2, 12, done("fatePalace", { x0: 55, y0: 20, x1: 55, y1: 20 })],
+  ["later-pombal", 96, 12, 1, 12, done("fatePombal", { x0: 93, y0: 4, x1: 102, y1: 12.5 })],
   ["later-theatre", 95, 84, 2, 12, block("theatre", 95, 84)],
   ["later-hospital", 128, 84, 2, 12, block("hospital", 125, 84)],
   ["later-lamps-night", 76, 58, 2, 22, null],

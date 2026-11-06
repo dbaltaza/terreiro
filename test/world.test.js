@@ -79,24 +79,28 @@ test("nearly every building site has a door on a street that leads to the square
 // ---- the landmarks (visual pass, task 7) ----
 import { buildingLots } from "../src/world.js";
 import { initShops, shops } from "../src/shops.js";
+import { findHomes } from "../src/agents.js";
+import { WORKS } from "../src/works.js";
 
-test("the Torreões stand 84 px to the eave, under a dome 46 px high", () => {
+test("the Torreões stand 84 px to the eave, under a dome 56 px high", () => {
   for (const re of [/Torreão do Paço/, /Torreão Oriental/]) {
     const [l] = buildingLots(findBuilding(re));
     assert.equal(l.eave, 84);
-    assert.equal(l.cap, 46);
+    assert.equal(l.cap, 56);
   }
 });
 
-test("the church's towers are two tiles wide, with a porch 2.5 wide between them that people can walk", () => {
+test("the church's towers are two tiles wide, its front between them is flush with theirs, and a forecourt before it can be walked", () => {
   const lots = buildingLots(findBuilding(/Igreja de São Julião/));
-  const towers = lots.filter((l) => l.eave >= 70).sort((a, b) => a.x0 - b.x0);
+  const towers = lots.filter((l) => l.eave >= 70 && !l.front).sort((a, b) => a.x0 - b.x0);
   assert.equal(towers.length, 2);
   for (const t of towers) assert.equal(t.x1 - t.x0, 2);
-  assert.equal(towers[1].x0 - towers[0].x1, 2.5);
+  assert.equal(towers[1].x0 - towers[0].x1, 2.5, "the front between them is 2.5 wide");
+  const front = lots.find((l) => l.front);
+  assert.equal(front.y0, towers[0].y0, "flush with the towers");
   const mid = (towers[0].x1 + towers[1].x0) / 2;
-  for (const dx of [-1, 0, 1]) assert.ok(walk[cellAt(mid + dx, towers[0].y0 + 0.5)], `porch at ${dx}`);
-  assert.ok(path(SQUARE, cellAt(mid, towers[0].y0 + 0.7)), "from the square to the church's door");
+  for (const dx of [-2, -1, 0, 1, 2]) assert.ok(walk[cellAt(mid + dx, towers[0].y0 - 0.5)], `forecourt at ${dx}`);
+  assert.ok(path(SQUARE, cellAt(mid, towers[0].y0 - 0.5)), "from the square to the church's door");
 });
 
 test("three parish towers stand in the Baixa, each on one house, and nobody's home or shop is lost with them", () => {
@@ -107,17 +111,14 @@ test("three parish towers stand in the Baixa, each on one house, and nobody's ho
     assert.equal(b.landmark, true);
     assert.equal(b.zone, "baixa");
     assert.equal(b.state, "done");
-    assert.equal(l.tower, true, "a bell tower rises out of its roof");
+    assert.equal(l.tower, true, "a bell tower stands on its front");
+    assert.ok(l.side === "S" || l.side === "E", "flush with the front the camera sees, on a street");
     assert.equal(b.style, "pombal", "still a house with a door on the street, for its people and its shop");
   }
-  // Before the towers the map had 292 homes and 59 shops in houses (measured at the base commit).
-  let homes = 0;
-  for (const b of buildings) {
-    if (b.state !== "done" || !["pombal", "old", "eclectic", "praca"].includes(b.style)) continue;
-    const spots = [[b.x, b.bbox[1] - 0.55], [b.x, b.bbox[3] + 0.55], [b.bbox[0] - 0.55, b.y], [b.bbox[2] + 0.55, b.y]];
-    if (spots.some(([x, y]) => walk[cellAt(x, y)] && matAt(x, y) === M.STREET)) homes++;
-  }
+  // Before the towers the map had 292 homes and 59 shops in houses (measured at the base commit): the homes counted by the game's own
+  // `findHomes` (the first is the Paço's door, which is not a house).
   initShops();
+  const homes = findHomes().length - 1;
   assert.equal(homes, 292);
   assert.equal(shops.filter((s) => s.b).length, 59);
   assert.equal(buildings.length, 456, "no building was added or taken away: old saves name houses by number");
@@ -128,4 +129,17 @@ test("fronts on the Rua Augusta stand 64 px to the eave, and the corner lots of 
   assert.ok(lots.length > 6);
   for (const l of lots) assert.ok(l.eave === 64 || l.eave === 72, `${l.x0},${l.y0}: ${l.eave}`);
   assert.ok(lots.some((l) => l.eave === 72), "a corner lot");
+});
+
+test("a great public work is never offered the block a parish tower stands in", () => {
+  const towerBlocks = new Set(buildings.filter((b) => b.landmark && /^Torre /.test(b.name)).map((b) => b.ci));
+  assert.equal(towerBlocks.size, 3);
+  const city = { prestige: 1000, sites: [], worksDone: [], t: 0 };
+  for (const kind of ["theatre", "granary", "hospital", "convent", "poorhouse", "school", "garden"]) {
+    const offered = Object.values(WORKS[kind].places(city)).flat();
+    for (const [x, y] of offered) {
+      const ci = complexes.findIndex((c) => x > c.bbox[0] && x < c.bbox[2] && y > c.bbox[1] && y < c.bbox[3]);
+      assert.ok(!towerBlocks.has(ci), `${kind} offered at ${x},${y}`);
+    }
+  }
 });

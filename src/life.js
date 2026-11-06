@@ -2,7 +2,7 @@
 // The people themselves live in agents.js.
 import { ghost } from "./seen.js";
 import { toScreen, rng, noise, hex, hash } from "./iso.js";
-import { W, M, matAt, complexes, buildings, buildingLots, setBuilding, WATER_Z, findBuilding, waterAt, paint, BELFRY } from "./world.js";
+import { W, M, matAt, complexes, buildings, buildingLots, setBuilding, WATER_Z, findBuilding, waterAt, paint, BELFRY, LANTERN } from "./world.js";
 import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rewalk } from "./grid.js";
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
@@ -1497,7 +1497,7 @@ function finishFate(s) {
   } else if (s.job === "fatePalace") {
     // the King's palace rebuilt on the west side: taller, its front in the new manner, its tower higher
     lots(/Paço da Ribeira/, (l) => Object.assign(l, { style: "palace", eave: 64, color: hex("#dfae9c"), roof: "slate", cap: 24 }));
-    lots(/Torreão do Paço/, (l) => Object.assign(l, { eave: 100, cap: 46 }));
+    lots(/Torreão do Paço/, (l) => Object.assign(l, { eave: 100, cap: 56 }));
     city.squareFate = "palace";
   } else if (s.job === "fateGarden") {
     // a garden on the square: four lawns round the middle, planted with trees, the walks between them open
@@ -2039,7 +2039,7 @@ export function drawAir(ctx, v, t) {
 const towers = () => buildings.filter((b) => /Torreão/.test(b.name) && b.state === "done");
 function drawFlags(ctx, v, t) {
   const col = () => "#f2efe6";
-  for (const [x, yy, z] of towers().map((b) => [b.x, b.y, buildingLots(b)[0].eave + buildingLots(b)[0].cap + 36])) { // (on the gilt ball on the lantern: 32 px of lantern, 4 of ball)
+  for (const [x, yy, z] of towers().map((b) => [b.x, b.y, buildingLots(b)[0].eave + buildingLots(b)[0].cap + LANTERN.wall + LANTERN.rise + 4])) { // (on the gilt ball on the lantern)
     const [sx, sy] = toScreen(x, yy, z).map(Math.round);
     if (sx < v.x0 - 20 || sx > v.x1 + 20 || sy < v.y0 - 30 || sy > v.y1) continue;
     ctx.fillStyle = "#2a1e1f";
@@ -2122,10 +2122,10 @@ function drawBells(ctx, v, dt) {
     // (a bell in the open belfry of each tower, on the face the street sees. It once hung over the middle
     // of the church, in the air above the nave, where it was a gold mark on the roof.)
     for (const l of buildingLots(b)) {
-      if ((l.style !== "church" && !l.tower) || l.state !== "done" || (!l.tower && l.eave < 70)) continue;
-      // (a parish tower has two arches, 11.6 px apart, on the face of its belfry; the church's towers one bell)
+      if ((l.style !== "church" && !l.tower) || l.state !== "done" || (!l.tower && l.eave < 70) || l.front) continue;
+      // (a parish tower's bell hangs in the arch of its belfry, on the front that is flush with the house)
       const cx = (l.x0 + l.x1) / 2;
-      const spots = l.tower ? [[cx - 0.36, (l.y0 + l.y1) / 2 - BELFRY.hw, BELFRY.wall - 14], [cx + 0.36, (l.y0 + l.y1) / 2 - BELFRY.hw, BELFRY.wall - 14]] : [[cx, l.y0, l.eave - 17]];
+      const spots = l.tower ? [l.side === "E" ? [l.x1, (l.y0 + l.y1) / 2, BELFRY.wall - 14] : [cx, l.y0, BELFRY.wall - 14]] : [[cx, l.y0, l.eave - 17]];
       for (const at of spots) {
         const [sx, sy] = toScreen(...at).map(Math.round);
         // the bell swinging in the belfry: tipped one way, the other, the clapper striking
