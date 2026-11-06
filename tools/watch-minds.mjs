@@ -50,7 +50,7 @@ const server = createServer(async (q, s) => {
   if (p.startsWith("/api/")) return void s.writeHead(404).end();
   try {
     const file = resolve(join(root, p === "/" ? "index.html" : p));
-    if (!file.startsWith(root + sep) || file.includes(sep + ".git" + sep)) return void s.writeHead(404).end();
+    if (!file.startsWith(root + sep) || p.split("/").some((part) => part.startsWith(".") || part === "node_modules")) return void s.writeHead(404).end();
     const body = await readFile(file); // (first: a file that is not there still gets its 404)
     s.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" }).end(body);
   } catch { s.writeHead(404).end(); }

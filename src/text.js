@@ -224,6 +224,10 @@ const S = {
       launch: "Long live the {ship}!",
       launch2: "There she goes, the {ship}!",
       launch3: "Look at the {ship}, look at her go!",
+      launch4: "God keep the {ship}, and all who sail in her!",
+      launch5: "Down she goes into the Tagus, the {ship}!",
+      launch6: "A fair wind to the {ship}!",
+      launch7: "Blessed be the {ship}, and the hands that made her!",
       crier: "Hear ye! An edict of His Majesty!",
       // what weighs on them, for which there is no piece of speech elsewhere
       envy: "Our street wants new fronts too.",
@@ -599,7 +603,7 @@ const S = {
       handsShort: "the sites are short of hands", needsHome: "the house wants things", tired: "tired ({n}%)", lonely: "wants company", friend: "{who}: {why}", news: "has news to tell",
       edictNew: "there is a new edict on the board", worksNear: "{work} is going up nearby", scaffold: "scaffolding on a house nearby", fest: "the people are gathering",
       envy: "the house down the street got {look}", nothing: "nothing presses", hot: "the heat of the day", oldBones: "old bones feel it", shadeHere: "this shade will do",
-      scarStall: "{who} sent them there for nothing", scarWronged: "{who} did them wrong", scarKind: "{who} was good to them", lowMood: "heavy at heart today", lowMoodHome: "heavy at heart, wants to be home",
+      scarStall: "{who} sent them there for nothing", scarWronged: "{who} did them wrong", scarKind: "{who} was good to them", though: "though {why}", lowMood: "heavy at heart today", lowMoodHome: "heavy at heart, wants to be home",
       friendFood: "{who} has food in hand", sour: "; quarrelled there with {who} {ago}", gaveUp: "; gave up on a queue {ago}",
       hullStage: "the ship is at {stage} ({pct}%)",
       theatre: "there is a play this afternoon",
@@ -647,11 +651,11 @@ const S = {
       home: "a ir para casa, que é noite",
       asleep: "em casa, a dormir",
       morning: "saiu de casa para o dia",
-      pauseRest: "parou o trabalho para tomar fôlego, estafado",
+      pauseRest: "parou o trabalho para tomar fôlego, sem forças",
       pauseDrink: "parou o trabalho para beber um gole de água",
       pauseTalk: "parou o trabalho um momento para dois dedos de conversa",
       distractFriend: "viu {who} ao longe e foi até lá dizer olá",
-      distractBoat: "parou a ver o {ship} a chegar",
+      distractBoat: "parou a ver a {ship} a chegar",
       unload: "a {ship} está no {berth}; vai descarregar",
       carryMarket: "leva {res} da {ship} para a {stall}",
       carryDepot: "leva {res} da {ship} para o estaleiro",
@@ -822,6 +826,10 @@ const S = {
       launch: "Viva a {ship}!",
       launch2: "Lá vai {ship}!",
       launch3: "Olha {ship}, olha como desce!",
+      launch4: "Deus guarde a {ship}, e quem nela navegar!",
+      launch5: "Lá vai ela para o Tejo, a {ship}!",
+      launch6: "Bom vento para a {ship}!",
+      launch7: "Bendita seja a {ship}, e as mãos que a fizeram!",
       crier: "Ouvi, ouvi! Edital de Sua Majestade!",
       // what weighs on them, for which there is no piece of speech elsewhere
       envy: "A nossa rua também merece fachadas novas.",
@@ -1183,8 +1191,8 @@ const S = {
       listenPreacher: "ir ouvir {who} pregar", helpFriend: "levar {who} aos frades", toFriars: "ir aos frades ser tratado", steal: "deitar a mão ao {what} que {who} leva",
     },
     mind: {
-      invited: "{who} convidou-o: {place}", invitedWith: "vai com {who} ver {place}",
-      aim: { peace: "quer fazer as pazes com {who}", score: "tem contas a ajustar com {who}", job: "à procura de trabalho", friend: "à procura de um amigo", work: "quer ver {work}", house: "quer a casa arranjada", fear: "quer fugir ao perigo", leave: "está farto de Lisboa" },
+      invited: "convite de {who}: {place}", invitedWith: "vai com {who} ver {place}",
+      aim: { peace: "quer fazer as pazes com {who}", score: "tem contas a ajustar com {who}", job: "à procura de trabalho", friend: "à procura de um amigo", work: "quer ver {work}", house: "quer a casa arranjada", fear: "quer fugir ao perigo", leave: "quer deixar Lisboa" },
       hungry: "com fome ({n}%)", sawHas: "viu comida na {stall} {ago}", heardHas: "{who} disse que a {stall} tem comida", sawEmpty: "viu a {stall} vazia {ago}", heardEmpty: "{who} disse que a {stall} está vazia",
       noIdea: "não sabe o que há na {stall}", distrust: ", mas não confia nessa palavra", trusted: ", palavra de confiança", butShip: ", mas chegou um navio com isso",
       crying: "{who} anda a apregoar peixe perto", basket: "tem peixe no cesto", alms: "tem pão da esmola", convent: "o convento dá de comer aos seus",
@@ -1197,7 +1205,7 @@ const S = {
       handsShort: "falta gente nas obras", needsHome: "falta coisa em casa", tired: "cansaço ({n}%)", lonely: "quer companhia", friend: "{who}: {why}", news: "tem novidades para contar",
       edictNew: "há edital novo no quadro", worksNear: "está a ser feito perto: {work}", scaffold: "andaimes numa casa perto", fest: "o povo está a juntar-se",
       envy: "a casa ali ao lado ficou com {look}", nothing: "nada de urgente", hot: "o calor do dia", oldBones: "os ossos velhos sentem-no", shadeHere: "esta sombra serve",
-      scarStall: "a dica de {who} falhou lá", scarWronged: "a mágoa que {who} deixou", scarKind: "a bondade de {who}", lowMood: "o coração pesado hoje", lowMoodHome: "o coração pesado, quer estar em casa",
+      scarStall: "a dica de {who} falhou lá", scarWronged: "a mágoa que {who} deixou", scarKind: "a bondade de {who}", though: "mesmo com {why}", lowMood: "o coração pesado hoje", lowMoodHome: "o coração pesado, quer estar em casa",
       friendFood: "{who} tem comida na mão", sour: "; discutiu lá com {who} {ago}", gaveUp: "; desistiu de uma fila {ago}",
       hullStage: "a nau está em obra: {stage} ({pct}%)",
       theatre: "há comédia esta tarde",
@@ -1294,4 +1302,3 @@ export function femOf(kind, name) {
   const first = String(name || "").replace(/^(D\.|Dom|Sr\.|Sóror|Sister|Ti|Old|Frei)\s+/, "").split(" ")[0];
   return WOMEN.includes(first);
 }
-export const isFemale = (p) => /^(D\. )?(Maria|Ana|Joana|Teresa|Josefa|Catarina|Rosa|Isabel|Luísa|Mariana|Francisca|Inês|Antónia|Clara|Bárbara)\b/.test(p.name);

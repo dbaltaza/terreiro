@@ -12,7 +12,7 @@ const high = { mood: "high" };
 const OLD = { to: 1850 }; // the world of the first rebuilders and their children
 const WITNESS = { to: 1815 }; // someone who saw it with their own eyes could still be walking about
 const COUNT = { to: 1769 }; // made Marquis that year
-const MARQUIS = { from: 1769, to: 1850 };
+const MARQUIS = { from: 1769, to: 1782 }; // (he died in 1782)
 const LATE = { from: 1850, to: 1910 };
 const MID = { from: 1910, to: 1960 };
 const NOW = { from: 1960 };
@@ -116,7 +116,7 @@ d.hunger.push(...f(MID, "o racionamento não chega para a semana.", "bacalhau ou
 d.fear = [
   ...f({ h: [5, 16] }, "os cães voltaram a uivar antes de amanhecer."),
   ...f({ to: 1900 }, "cada carroça que passa, julgo que é a terra."),
-  ...f({}, "ainda me tremem as mãos.", "não consigo dormir com medo de que volte.", "sentiste? A praça toda mexeu.", "hoje não ponho os pés no cais.", "não tiro os olhos das paredes.", "agora durmo de sapatos calçados.", "não gosto da cor do rio.", "as chávenas chocalharam na prateleira. Eu vi.", "mais um assim e vem tudo abaixo.", "já não entro numa sala sem ver por onde se foge.", "longe das cornijas, é o que eu digo.", "ainda acordo a pensar que a cama mexeu.", "uma pessoa nunca mais se fia no chão."),
+  ...f({}, "ainda me tremem as mãos.", "não consigo dormir com medo de que volte.", "sentiste? A praça toda mexeu-se.", "hoje não ponho os pés no cais.", "não tiro os olhos das paredes.", "agora durmo de sapatos calçados.", "não gosto da cor do rio.", "as chávenas chocalharam na prateleira. Eu vi.", "mais um assim e vem tudo abaixo.", "já não entro numa sala sem ver por onde se foge.", "longe das cornijas, é o que eu digo.", "ainda acordo a pensar que a cama mexeu.", "uma pessoa nunca mais se fia no chão."),
   ...f(WITNESS, "se vier como em cinquenta e cinco, o rio leva-nos a todos.", "eu estava cá em cinquenta e cinco. O rio subiu acima das casas.", "o meu irmão morreu na Patriarcal quando o teto caiu.", "dizem que a terra tremeu o tempo de um Credo."),
   ...f({ ...WITNESS, ...blunt }, "vi cinquenta e cinco. Não quero ver outro."),
   ...f({ from: 1790, to: 1890 }, "a minha avó nunca mais dormiu debaixo de telha."),
