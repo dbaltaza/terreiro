@@ -22,7 +22,7 @@ import * as E from "./economy.js";
 import { T, res as resName, districtName, hullStage } from "./text.js";
 import { LANTERNS, CAFES, STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
 import { makeWork, districtRect, WORKS, possibleWorks, STATUES, renewable } from "./works.js";
-import { stageOf } from "./buildings.js";
+import { scaffoldTop } from "./buildings.js";
 
 export { path, cellAt, STATUE };
 
@@ -561,9 +561,7 @@ function wallScaffoldAt([face, x0, y0, x1, y1], H) {
 export function scaffold(s) {
   const b = s.b;
   s.scaffolds = [];
-  // (a house done up has its eaves; one going up, what stands, never under a storey and a half)
-  const st = stageOf(s.lot),
-    H = st && s.state !== "renovate" ? Math.max(24, (st.up ? 16 + st.up * st.sh : st.stone) + 8) : s.lot.eave + 8;
+  const H = scaffoldTop(s.lot);
   for (const sec of siteScaffold(b.bbox, onStreet)) {
     const [, x0, y0, x1, y1] = sec;
     const sc = withShadow(wallScaffoldAt(sec, H), (x0 + x1) / 2, (y0 + y1) / 2, 14);
@@ -1757,10 +1755,11 @@ export function stepLife(dt, t) {
   }
   const dust = (city.dust = city.dust || []);
   for (let k = dust.length - 1; k >= 0; k--) if ((dust[k].t += dt) > 1.4) dust.splice(k, 1);
-  // a puff a builder's hammer has just raised (somewhere over the house) comes off the timber he is at: from his hands,
-  // a little in front of him, at the nearest builder working within two tiles and a half
+  // a puff a builder's hammer has just raised (somewhere over the house) comes off the timber he is at: from his hands
+  // and a little towards the house, at the nearest builder working within two tiles and a half (the earthquake's dust
+  // stays where it rose)
   for (const d of dust) {
-    if (d.at || d.t > 0.3) continue;
+    if (d.at || d.quake || d.t > 0.3) continue;
     d.at = 1;
     let best = null,
       bd = 2.5;
@@ -1769,7 +1768,13 @@ export function stepLife(dt, t) {
       const e = Math.hypot(p.x - d.x, p.y - d.y);
       if (e < bd) (bd = e), (best = p);
     }
-    if (best) (d.x = best.x + (Math.random() - 0.5) * 0.5), (d.y = best.y - 0.15 - Math.random() * 0.3), (d.z = 7 + Math.random() * 4); // (not the run's chance: this is only drawn)
+    if (!best) continue;
+    const s = best.site,
+      to = Math.hypot(s.x - best.x, s.y - best.y) || 1,
+      k = (0.25 + Math.random() * 0.25) / to; // (not the run's chance: this is only drawn)
+    d.x = best.x + (s.x - best.x) * k + (Math.random() - 0.5) * 0.3;
+    d.y = best.y + (s.y - best.y) * k;
+    d.z = 7 + Math.random() * 4;
   }
 }
 

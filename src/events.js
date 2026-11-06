@@ -57,7 +57,7 @@ export function quake(strong = r() < 0.35) {
   hooks.onQuake?.(strong);
   hooks.alarm?.();
   // dust goes up from every ruin
-  for (const s of city.sites) if (s.b && !s.done && s.state === "ruin") for (let k = 0; k < 5; k++) (city.dust ||= []).push({ x: s.x + (r() - 0.5) * 3, y: s.y + (r() - 0.5) * 3, t: -r() * 0.8 });
+  for (const s of city.sites) if (s.b && !s.done && s.state === "ruin") for (let k = 0; k < 5; k++) (city.dust ||= []).push({ x: s.x + (r() - 0.5) * 3, y: s.y + (r() - 0.5) * 3, t: -r() * 0.8, quake: 1 });
   // a great one sends the river up over the quay, as in 1755: a few seconds later, and back again
   // (with the embankment built, it comes up to the parapet and no further)
   if (strong) (city.wave = { t: clock.t + 5, len: 26, reach: city.seawall ? 0.15 : 4.5, hit: false }), (city.waves = (city.waves || 0) + 1);

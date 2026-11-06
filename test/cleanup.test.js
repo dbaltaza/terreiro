@@ -9,7 +9,6 @@ import { complexes } from "../src/world.js";
 import { hex } from "../src/iso.js";
 
 const house = () => complexes.flatMap((c) => c.lots).find((l) => l.style === "pombal" && l.state === "done" && l.eave >= 48 && l.x1 - l.x0 >= 3);
-const complexOf = (l) => complexes.find((c) => c.lots.includes(l));
 const lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
 
 test("blue-and-yellow tiles are on at most one house in twenty", () => {
@@ -27,7 +26,8 @@ test("blue-and-yellow tiles are on at most one house in twenty", () => {
 
 test("a tiled front leaves plain plaster within 2 px of every window's frame", () => {
   const l = house();
-  prepareWalls(complexOf(l));
+  // (the house on its own: in its block its south side stands against a site, and is a bare party wall)
+  prepareWalls({ lots: [l], holes: [], bbox: [l.x0, l.y0, l.x1, l.y1], parts: [[l.x0, l.y0, l.x1, l.y1]] });
   const plain = { ...l, tiles: undefined },
     tiled = { ...l, tiles: "blue" };
   const glass = [hex("#34505c"), hex("#7fb2b5")];

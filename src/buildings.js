@@ -589,20 +589,28 @@ function solid(g, x, y, z) {
 // see limeOf), whether the rafters are on, and how far up them the tiles have come (a share of the roof). Null for a
 // lot not going up. The stages follow the work in hand (`l.build`): the walls of the ground floor, the frame rising
 // storey by storey with the lime filling its panels from the bottom a storey and a half behind, then the rafters and
-// the tiles from the eaves up. (`l.found`: what the lot was when the city was laid out, as the worker that draws it knows.)
+// the tiles from the eaves up. (`l.found`: what the lot was when the city was laid out, or "ruin" once it fell to one.)
 export function stageOf(l) {
   const B = l.build;
   const n = Math.max(1, Math.round((l.eave - 16) / 12)),
     st = { stone: 16, up: n, n, sh: (l.eave - 16) / n, lime: 0, rafters: false, tiles: 0 };
   if (l.state === "ruin") return B?.ph === "walls" ? { ...st, stone: Math.min(16, Math.ceil((16 * B.f) / 3) * 3), up: 0 } : null;
   if (l.state !== "cage") return null;
-  // (a cage found standing when the city was laid out has its frame up: its frame stage is the lime filling it)
-  if (B?.ph === "frame") return l.found === "cage" ? { ...st, lime: n * (0.3 + 0.9 * B.f) } : { ...st, up: Math.max(1, Math.ceil(n * B.f - 1e-6)), lime: n * B.f };
-  if (B?.ph === "roof") return { ...st, lime: 2 * n + 2, rafters: true, tiles: B.f };
   // a cage as the city found it, with no work in hand: framed to the eaves, its panels filled from a little of the
   // way up to all of it, and the rafters on most (each its own, so that the cages of 1765 show every stage there is)
-  const h = hash(Math.round(l.x0 * 8), Math.round(l.y0 * 8), 93);
-  return { ...st, lime: n * (0.45 + 0.8 * h), rafters: h > 0.3 };
+  const h = hash(Math.round(l.x0 * 8), Math.round(l.y0 * 8), 93),
+    found = { ...st, lime: n * (0.45 + 0.8 * h), rafters: h > 0.3 };
+  // (a cage found standing has its frame up: its frame stage is the lime filling it, going on from where it was found,
+  // never back; a house come up from a ruin raises its frame storey by storey)
+  if (B?.ph === "frame") return l.found === "cage" ? { ...found, lime: Math.max(found.lime, n * (0.3 + 0.9 * B.f)) } : { ...st, up: Math.max(1, Math.ceil(n * B.f - 1e-6)), lime: n * B.f };
+  if (B?.ph === "roof") return { ...st, lime: 2 * n + 2, rafters: true, tiles: B.f };
+  return found;
+}
+// How high a scaffold against a house stands: 8 px over what stands of a house going up (never under a storey and a
+// half), and so at last its eaves and 8 px more; a finished house being done up, its eaves and 8.
+export function scaffoldTop(l) {
+  const st = stageOf(l);
+  return st ? Math.max(24, (st.up ? 16 + st.up * st.sh : st.stone) + 8) : l.eave + 8;
 }
 // How full of lime the panels of storey k are (1 for the first above the stone), filled panel by panel: none until
 // the lime (counted in storeys, as the frame is) has come past the storey's top, all a storey and a half after.
@@ -672,8 +680,10 @@ function cage(l, st, x, y, z) {
     pC = C.TIMBER;
     if (ex < FRAME && ey < FRAME) return true; // the corner post
     if (near(a, PITCH, 1)) return true; // a post
+    // the cross (not on the far walls, seen through the near ones: two layers of crosses one over the other read as a
+    // mesh; their posts and beams are enough)
     const s = ((((a % PITCH) + PITCH) % PITCH) / PITCH) * st.sh;
-    if (Math.abs(s - v) < 0.6 || Math.abs(st.sh - s - v) < 0.6) return true; // the cross
+    if (!pIn && (Math.abs(s - v) < 0.75 || Math.abs(st.sh - s - v) < 0.75)) return true;
   }
   // the panel, filled or not (the lime set back a little behind the face of the timbers, and as deep again behind them)
   if (inner > 0.025 && hash(Math.floor(a / PITCH), k, ex < ey ? 94 : 95) < limeOf(st, k + 1)) return (pC = C.LIME), true;
@@ -709,10 +719,38 @@ function cageColor(l, face, x, y, z) {
     col = face === "top" ? CANT : stoneWall(u, z, frac(u), street);
   } else if (pC === C.LIME) col = shade(LIME, 0.96 + 0.06 * hash(Math.floor(x * 2), Math.floor(y * 2), Math.floor(z / 6)));
   else col = TIMBER;
-  col = shade(col, face !== "top" ? LIGHT[face] : pC === C.LIME ? 0.84 : 1.06); // (the lime's rough top, between the timbers, in their shade)
+  // (a wall's face from the lot's own lines, not from the probe: the side of a thin timber on a south wall is not an
+  // east wall; the lime's rough top, between the timbers, is in their shade)
+  const wallFace = Math.min(x - l.x0, l.x1 - x) < Math.min(y - l.y0, l.y1 - y) ? "E" : "S";
+  col = shade(col, face !== "top" ? LIGHT[wallFace] : pC === C.LIME ? 0.84 : 1.06);
   if (pIn) col = shade(col, 0.72);
   if (pC === C.JOIST) col = shade(col, 0.7 + 0.3 * Math.min(1, z / (16 + st.up * st.sh)));
   return col;
+}
+
+// Is (x, y) on a lot of the block being drawn that is not a finished house (a ruin, a cage, a cleared plot)? Then the
+// wall of the finished house beside it is a party wall, bare, not a front.
+function besideWorks(x, y) {
+  const g = curG;
+  if (!g) return false;
+  const i = Math.floor((x - g.bx0) * G),
+    j = Math.floor((y - g.by0) * G);
+  if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return false;
+  const k = g.id[j * g.nx + i];
+  return k >= 0 && g.c.lots[k].state !== "done";
+}
+// A party wall, bare until the house beside it is built against it: rubble in rough courses 3 px tall, in the dulled
+// tone of a blind gable, and at each floor a row of the dark pockets that will take the next house's joists.
+function partyWall(l, u, v) {
+  const base = gableEnd(l),
+    ground = l.style === "praca" ? 18 : 16,
+    fh = l.style === "praca" ? 14 : 12,
+    lv = v - ground - Math.floor((v - ground) / fh) * fh;
+  if (v > ground - 1 && lv < 2 && frac(u * 2) < 0.12) return DARK; // a joist pocket, every half tile
+  const row = Math.floor(v / 3),
+    stone = Math.floor(u * 5 + hash(row, 7, 97) * 3);
+  if (v % 3 < 0.8 || frac(u * 5 + hash(row, 7, 97) * 3) < 0.12) return shade(base, 0.82); // the joints
+  return shade(base, 0.95 + 0.1 * hash(stone, row, 98));
 }
 
 // Colour of a wall pixel. u runs along the wall in tiles, v is the height in pixels.
@@ -1056,6 +1094,7 @@ export function wall(l, k, face, x, y, v) {
   let col = l.color;
 
   if (l.state === "ruin") return ruinWall(l, u, v);
+  if (l.state === "done" && !street && besideWorks(face === "S" ? x : x + 0.3, face === "S" ? y - 0.3 : y)) return partyWall(l, u, v);
 
   // a parish tower's front, flush with the house's: from the cobbles up
   if (l.tower && face === l.side) {
@@ -1788,7 +1827,10 @@ function renderPart(g, rect) {
       const code = s & 31,
         isWall = code <= 2;
       let col = [rgb[n * 3], rgb[n * 3 + 1], rgb[n * 3 + 2]];
-      if (!up || !right || !left || !down) col = open[n] ? mix(OUT, col, 0.3) : OUT; // (a cage's thin timbers keep a little of their colour)
+      // (the ground seen through a cage, -2, has no outline round the cage's own timbers, but a house beside it keeps its
+      // edge against it; a cage's outer edge keeps more than half its colour, its timbers being a pixel or two)
+      const empty = (q) => !q || (q === -2 && !open[n]);
+      if (empty(up) || empty(right) || empty(left) || empty(down)) col = open[n] ? mix(OUT, col, 0.6) : OUT;
       else if (up > 0 && right > 0 && down > 0 && !open[n]) {
         if (isWall && up !== s && ((up & 31) > 2 || up >> 5 !== s >> 5)) f = 0.72; // shadow under the eave
         else if (code === 1 && (right & 31) === 2) f = 1.12; // lit corner

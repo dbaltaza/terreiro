@@ -124,7 +124,7 @@ function complex(groups, opts = {}) {
     const b = building(g.lots, g);
     g.lots.forEach((l, k) => {
       b.lis.push(lots.length);
-      lots.push({ ...l, b: b.id, group: g.lots.length > 1 ? b.id * 4 + k : b.id });
+      lots.push({ ...l, b: b.id, group: g.lots.length > 1 ? b.id * 4 + k : b.id, found: l.state }); // (`found`: what it was in 1765, for how it goes up)
     });
   }
   const bbox = lots.reduce((b, l) => [Math.min(b[0], l.x0), Math.min(b[1], l.y0), Math.max(b[2], l.x1), Math.max(b[3], l.y1)], [Infinity, Infinity, -Infinity, -Infinity]);
@@ -333,6 +333,7 @@ export function setBuilding(b, state) {
   b.state = state;
   for (const l of buildingLots(b)) {
     l.state = state;
+    if (state === "ruin") l.found = "ruin"; // (a house that falls is built up again from its ruin, not as the cage it was)
     paint(state === "plan" ? M.SITE : M.LOT, l.x0, l.y0, l.x1, l.y1);
   }
   archOpening(b);

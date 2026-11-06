@@ -23,8 +23,8 @@ globalThis.OffscreenCanvas ??= class {
   }
 };
 
-const { renderComplex, heightGrid, stageOf, limeOf } = await import("../src/buildings.js");
-const { W, R, M, matAt, buildings, buildingLots } = await import("../src/world.js");
+const { renderComplex, heightGrid, stageOf, limeOf, scaffoldTop } = await import("../src/buildings.js");
+const { W, R, M, matAt, buildings, buildingLots, complexes } = await import("../src/world.js");
 const { walk, cellAt } = await import("../src/grid.js");
 const { siteKit, siteDoors, siteScaffold } = await import("../src/solids.js");
 
@@ -71,6 +71,32 @@ test("the stages follow the work: the frame rises, the lime fills it from the bo
   const found = [1 / 3, 1].map((f) => at("cage", { ph: "frame", f }, "cage"));
   assert.ok(found.every((st) => st.up === st.n), "found standing: framed to the eaves");
   assert.ok(limeOf(found[1], 2) > limeOf(found[0], 2), "and filling");
+});
+
+test("a cage found standing only goes forward: its frame stage never takes off rafters or lime it was found with", () => {
+  let n = 0;
+  for (let x = 0; x < 40; x += 1.5) {
+    const l = { ...house("cage").lots[0], x0: x, x1: x + 3, found: "cage" };
+    const was = stageOf(l);
+    for (const f of [1 / 3, 2 / 3, 1]) {
+      const now = stageOf({ ...l, build: { ph: "frame", f } });
+      assert.ok(now.lime >= was.lime && now.rafters >= was.rafters && now.up === was.up, `at x ${x}, frame ${f.toFixed(2)}`);
+      n++;
+    }
+  }
+  assert.ok(n > 60);
+});
+
+test("the scaffold stands at least as high as the frame of a cage found standing, on either thread", () => {
+  // (the lots as the world lays them out: what the main thread has, where the scaffold is put up)
+  const cages = complexes.flatMap((c) => c.lots).filter((l) => l.state === "cage" && l.style === "pombal");
+  assert.ok(cages.length > 10 && cages.every((l) => l.found === "cage"), "laid out knowing they were found as cages");
+  for (const l of cages)
+    for (const f of [1 / 3, 1]) {
+      const at = { ...l, build: { ph: "frame", f } },
+        st = stageOf(at);
+      assert.ok(scaffoldTop(at) >= 16 + st.up * st.sh + 8, `lot at ${l.x0},${l.y0}: scaffold ${scaffoldTop(at)}, frame ${16 + st.up * st.sh}`);
+    }
 });
 
 test("a finished house is solid", () => {
