@@ -2,7 +2,7 @@
 // The people themselves live in agents.js.
 import { ghost } from "./seen.js";
 import { toScreen, rng, noise, hex, hash } from "./iso.js";
-import { W, M, matAt, complexes, buildings, buildingLots, setBuilding, WATER_Z, findBuilding, waterAt, paint } from "./world.js";
+import { W, M, matAt, complexes, buildings, buildingLots, setBuilding, WATER_Z, findBuilding, waterAt, paint, BELFRY } from "./world.js";
 import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rewalk } from "./grid.js";
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
@@ -1377,7 +1377,7 @@ function claimBlock(s, quiet) {
   const main = buildings[c.lots[0].b];
   c.lots.forEach((l, k) => {
     if (k) return Object.assign(l, { x1: l.x0, y1: l.y0, state: "plan" });
-    Object.assign(l, { x0, y0, x1, y1, state: "plan", style: W.style || "pombal", eave: W.eave || l.eave, color: W.color ? hex(W.color) : l.color, roof: W.roof || l.roof, slope: W.slope ?? l.slope, cap: W.cap ?? l.cap, tiles: undefined });
+    Object.assign(l, { x0, y0, x1, y1, state: "plan", pavilion: ["theatre", "palace", "praca", "warehouse"].includes(W.style), style: W.style || "pombal", eave: W.eave || l.eave, color: W.color ? hex(W.color) : l.color, roof: W.roof || l.roof, slope: W.slope ?? l.slope, cap: W.cap ?? l.cap, tiles: undefined });
   });
   for (const bid of bids) Object.assign(buildings[bid], { state: "plan", opened: true, gone: bid !== main.id });
   Object.assign(main, { name: T("work." + s.job), project: s.job, bbox: [x0, y0, x1, y1], x: (x0 + x1) / 2, y: (y0 + y1) / 2, style: W.style || "pombal" });
@@ -1497,7 +1497,7 @@ function finishFate(s) {
   } else if (s.job === "fatePalace") {
     // the King's palace rebuilt on the west side: taller, its front in the new manner, its tower higher
     lots(/Paço da Ribeira/, (l) => Object.assign(l, { style: "palace", eave: 64, color: hex("#dfae9c"), roof: "slate", cap: 24 }));
-    lots(/Torreão do Paço/, (l) => Object.assign(l, { eave: 78, cap: 66 }));
+    lots(/Torreão do Paço/, (l) => Object.assign(l, { eave: 100, cap: 46 }));
     city.squareFate = "palace";
   } else if (s.job === "fateGarden") {
     // a garden on the square: four lawns round the middle, planted with trees, the walks between them open
@@ -2039,22 +2039,23 @@ export function drawAir(ctx, v, t) {
 const towers = () => buildings.filter((b) => /Torreão/.test(b.name) && b.state === "done");
 function drawFlags(ctx, v, t) {
   const col = () => "#f2efe6";
-  for (const [x, yy, z] of towers().map((b) => [b.x, b.y, buildingLots(b)[0].eave + buildingLots(b)[0].cap + 16])) { // (on top of the lantern)
+  for (const [x, yy, z] of towers().map((b) => [b.x, b.y, buildingLots(b)[0].eave + buildingLots(b)[0].cap + 36])) { // (on the gilt ball on the lantern: 32 px of lantern, 4 of ball)
     const [sx, sy] = toScreen(x, yy, z).map(Math.round);
     if (sx < v.x0 - 20 || sx > v.x1 + 20 || sy < v.y0 - 30 || sy > v.y1) continue;
     ctx.fillStyle = "#2a1e1f";
-    ctx.fillRect(sx, sy - 16, 1, 16);
-    for (let i = 0; i < 9; i++) {
-      const wave = Math.round(Math.sin(t * 4 - i * 0.7) * 1.2);
-      ctx.fillStyle = col(i / 9);
-      ctx.fillRect(sx + 1 + i, sy - 16 + wave, 1, 6);
+    ctx.fillRect(sx, sy - 20, 1, 20);
+    for (let i = 0; i < 14; i++) {
+      // the flag, 14 px long and 7 high, streaming downwind
+      const wave = Math.round(Math.sin(t * 4 - i * 0.5) * 1.4 * Math.min(1, (i + 1) / 5));
+      ctx.fillStyle = col(i / 14);
+      ctx.fillRect(sx + 1 + i, sy - 20 + wave, 1, 7);
       ctx.fillStyle = "rgba(42,30,31,0.6)";
-      ctx.fillRect(sx + 1 + i, sy - 10 + wave, 1, 1);
+      ctx.fillRect(sx + 1 + i, sy - 13 + wave, 1, 1);
     }
     // the arms, in the middle (or on the line between the colours)
-    const mid = 4;
+    const mid = 6;
     ctx.fillStyle = "#d8b25a";
-    ctx.fillRect(sx + 1 + mid, sy - 14 + Math.round(Math.sin(t * 4 - mid * 0.7) * 1.2), 2, 2);
+    ctx.fillRect(sx + 1 + mid, sy - 18 + Math.round(Math.sin(t * 4 - mid * 0.5) * 1.4), 3, 3);
   }
 }
 // A fountain and the water falling from its spouts: drawn straight after it, in its turn among everything
@@ -2103,7 +2104,7 @@ function fountainWater(ctx, x, y, t) {
 }
 // The bells of São Julião ring the hours by day.
 let bells = null;
-const belfries = () => (bells ||= [findBuilding(/Igreja de São Julião/)].filter(Boolean));
+const belfries = () => (bells ||= [findBuilding(/Igreja de São Julião/), ...buildings.filter((b) => /^Torre /.test(b.name))].filter(Boolean)); // (the church and the three parish towers)
 // The church bells ring the hours by day.
 let lastHour = -1,
   bellT = 0;
@@ -2121,20 +2122,25 @@ function drawBells(ctx, v, dt) {
     // (a bell in the open belfry of each tower, on the face the street sees. It once hung over the middle
     // of the church, in the air above the nave, where it was a gold mark on the roof.)
     for (const l of buildingLots(b)) {
-      if (l.style !== "church" || l.state !== "done" || l.eave < 70) continue;
-      const [sx, sy] = toScreen((l.x0 + l.x1) / 2, l.y0, l.eave - 17).map(Math.round);
-      // the bell swinging in the belfry: tipped one way, the other, the clapper striking
-      const swing = Math.round(Math.sin(bellT * 7) * 1.2);
-      ctx.fillStyle = "#2a1e1f";
-      ctx.fillRect(sx - 3, sy - 7, 6, 1); // the headstock
-      ctx.fillStyle = "#c9a13c";
-      ctx.fillRect(sx - 2 + swing, sy - 6, 4, 4);
-      ctx.fillStyle = "#e8c46a";
-      ctx.fillRect(sx - 2 + swing, sy - 5, 1, 3);
-      ctx.fillStyle = "#8a6a2a";
-      ctx.fillRect(sx - 3 + swing * 2, sy - 2, 6, 1);
-      ctx.fillStyle = "#2a1e1f";
-      ctx.fillRect(sx - swing, sy - 1, 1, 1); // the clapper
+      if ((l.style !== "church" && !l.tower) || l.state !== "done" || (!l.tower && l.eave < 70)) continue;
+      // (a parish tower has two arches, 11.6 px apart, on the face of its belfry; the church's towers one bell)
+      const cx = (l.x0 + l.x1) / 2;
+      const spots = l.tower ? [[cx - 0.36, (l.y0 + l.y1) / 2 - BELFRY.hw, BELFRY.wall - 14], [cx + 0.36, (l.y0 + l.y1) / 2 - BELFRY.hw, BELFRY.wall - 14]] : [[cx, l.y0, l.eave - 17]];
+      for (const at of spots) {
+        const [sx, sy] = toScreen(...at).map(Math.round);
+        // the bell swinging in the belfry: tipped one way, the other, the clapper striking
+        const swing = Math.round(Math.sin(bellT * 7) * 1.2);
+        ctx.fillStyle = "#2a1e1f";
+        ctx.fillRect(sx - 3, sy - 7, 6, 1); // the headstock
+        ctx.fillStyle = "#c9a13c";
+        ctx.fillRect(sx - 2 + swing, sy - 6, 4, 4);
+        ctx.fillStyle = "#e8c46a";
+        ctx.fillRect(sx - 2 + swing, sy - 5, 1, 3);
+        ctx.fillStyle = "#8a6a2a";
+        ctx.fillRect(sx - 3 + swing * 2, sy - 2, 6, 1);
+        ctx.fillStyle = "#2a1e1f";
+        ctx.fillRect(sx - swing, sy - 1, 1, 1); // the clapper
+      }
     }
   }
 }

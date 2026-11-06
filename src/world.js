@@ -151,6 +151,19 @@ const STATE = {
   site: () => (r() < 0.3 ? "cage" : r() < 0.55 ? "ruin" : "plan"),
 };
 
+// The Rua Augusta is the street the Baixa is built to show: the fronts on both its sides stand 64 px to the eave, and
+// the lots at the corners of a block, which are seen from two streets, 8 px higher, each under a hip roof of its own
+// (a steeper pitch keeps it from joining the run of roof beside it). This changes heights only: no lot is added,
+// moved or dropped, and nothing here draws from `r`, so the city is laid out as it was.
+function frame(groups, x0, y0, x1, y1) {
+  for (const g of groups) {
+    const l = g.lots[0];
+    if (l.x1 === 75 || l.x0 === 78) l.eave = 64;
+    const sides = (l.x0 === x0 || l.x1 === x1) + (l.y0 === y0 || l.y1 === y1);
+    if (sides === 2) (l.eave += 8), (l.slope = 10);
+  }
+}
+
 // A Pombaline block: lots around an inner courtyard. Cleared plots in it are walked into, so a block
 // with plots is sorted lot by lot, not as one box.
 function block(x0, y0, x1, y1, o = {}) {
@@ -171,6 +184,7 @@ function block(x0, y0, x1, y1, o = {}) {
   } else if (x1 - x0 > y1 - y0) for (const [a, b] of cuts(x0, x1)) add(a, y0, b, y1);
   else for (const [a, b] of cuts(y0, y1)) add(x0, a, x1, b);
   paint(M.LOT, x0, y0, x1, y1);
+  if (y0 >= 47.5) frame(groups, x0, y0, x1, y1);
   const plots = groups.some((g) => g.lots[0].state === "plan");
   complex(groups, { parts: plots ? groups.map((g) => [g.lots[0].x0, g.lots[0].y0, g.lots[0].x1, g.lots[0].y1]) : undefined });
 }
@@ -217,7 +231,8 @@ paint(M.PIER, 112, -14, 114.5, 0);
     ],
   });
   // The two towers on the river front, with steep slate roofs.
-  const tower = { ...wing, eave: 64, slope: 13, cap: 60, roof: "slate" };
+  // (84 to the eave and a dome of 46 on it: about one and three quarter times the wing, so that they stand out over the roofs from far off)
+  const tower = { ...wing, eave: 84, slope: 13, cap: 46, roof: "slate" };
   complex([{ name: "Torreão do Paço", lots: [lot(50, 4, 59, 12.5, tower)] }]);
   complex([{ name: "Torreão Oriental", lots: [lot(93, 4, 102, 12.5, { ...tower, state: "cage" })] }]);
 }
@@ -258,13 +273,38 @@ complex([
     landmark: true,
     lots: [
       lot(79, 66, 85.5, 76, { style: "church", color: WHITE, eave: 56, slope: 10, cap: 22 }),
-      lot(79, 63.5, 81.5, 66, { style: "church", color: WHITE, eave: 104, slope: 16, cap: 58, roof: "slate" }),
-      lot(83, 63.5, 85.5, 66, { style: "church", color: WHITE, eave: 104, slope: 16, cap: 58, roof: "slate" }),
+      // the towers two tiles wide with a porch of two and a half tiles between them, so that the portal is seen
+      lot(79, 63.5, 81, 66, { style: "church", color: WHITE, eave: 112, slope: 16, cap: 58, roof: "slate" }),
+      lot(83.5, 63.5, 85.5, 66, { style: "church", color: WHITE, eave: 112, slope: 16, cap: 58, roof: "slate" }),
+      // The front of the nave between the towers stands one tile back from theirs. (The camera looks from the south-east: with the
+      // front flush with the nave the right tower hid all of it, as the porch is no wider than the towers are deep.) The portal is
+      // drawn in the part of this front that can be seen, left of its middle.
+      lot(81, 64.5, 83.5, 66, { style: "church", color: WHITE, eave: 56, slope: 10, cap: 22, front: true }),
     ],
   },
 ]);
 paint(M.LOT, 78, 63.5, 86.5, 77);
-paint(M.SQUARE, 81.5, 63.5, 83, 66); // the porch between the towers
+paint(M.SQUARE, 81, 63.5, 83.5, 64.5); // the porch between the towers, in front of the nave's portal
+
+// Three parish towers over the roofs of the Baixa, each in the place of one house (a house finished in 1765, the nearest
+// to the place given: one that was a ruin or a plot stays what it was, so no home, shop or building site is lost).
+// The house keeps its number, its door, its shop and its roof; a bell tower rises out of the middle of the roof (a campanário,
+// as on the parish houses of Lisbon), two tiles square, with its belfry, a clock and a spire. (Over the whole lot, which is
+// three or four tiles wide, a tower of this height came out as a squat block, not a tower.)
+export const BELFRY = { wall: 104, rise: 44, hw: 1 }; // where its walls end, how high its spire rises over them, half its width in tiles
+function parishTower(at, name) {
+  const [px, py] = at;
+  const best = buildings
+    .filter((b) => b.zone === "baixa" && b.style === "pombal" && b.state === "done" && !b.landmark && b.lis.length === 1)
+    .map((b) => ({ b, l: complexes[b.ci].lots[b.lis[0]] }))
+    .filter(({ l }) => Math.min(l.x1 - l.x0, l.y1 - l.y0) >= 3 && l.x1 !== 75 && l.x0 !== 78)
+    .sort((p, q) => Math.hypot(p.b.x - px, p.b.y - py) - Math.hypot(q.b.x - px, q.b.y - py))[0];
+  best.l.tower = true;
+  Object.assign(best.b, { name, landmark: true });
+}
+parishTower([65, 62], "Torre de Santa Justa");
+parishTower([112, 58], "Torre da Madalena");
+parishTower([92, 70], "Torre de São Nicolau");
 
 // ---- West: the Arsenal behind the shipyard ----
 for (const [y0, y1] of [[22.5, 33], [35.5, 45]])

@@ -75,3 +75,57 @@ test("nearly every building site has a door on a street that leads to the square
   assert.ok(sites.length > 30, `${sites.length} sites`);
   assert.ok(ok.length / sites.length > 0.85, `${ok.length} of ${sites.length}`);
 });
+
+// ---- the landmarks (visual pass, task 7) ----
+import { buildingLots } from "../src/world.js";
+import { initShops, shops } from "../src/shops.js";
+
+test("the Torreões stand 84 px to the eave, under a dome 46 px high", () => {
+  for (const re of [/Torreão do Paço/, /Torreão Oriental/]) {
+    const [l] = buildingLots(findBuilding(re));
+    assert.equal(l.eave, 84);
+    assert.equal(l.cap, 46);
+  }
+});
+
+test("the church's towers are two tiles wide, with a porch 2.5 wide between them that people can walk", () => {
+  const lots = buildingLots(findBuilding(/Igreja de São Julião/));
+  const towers = lots.filter((l) => l.eave >= 70).sort((a, b) => a.x0 - b.x0);
+  assert.equal(towers.length, 2);
+  for (const t of towers) assert.equal(t.x1 - t.x0, 2);
+  assert.equal(towers[1].x0 - towers[0].x1, 2.5);
+  const mid = (towers[0].x1 + towers[1].x0) / 2;
+  for (const dx of [-1, 0, 1]) assert.ok(walk[cellAt(mid + dx, towers[0].y0 + 0.5)], `porch at ${dx}`);
+  assert.ok(path(SQUARE, cellAt(mid, towers[0].y0 + 0.7)), "from the square to the church's door");
+});
+
+test("three parish towers stand in the Baixa, each on one house, and nobody's home or shop is lost with them", () => {
+  const towers = buildings.filter((b) => /^Torre /.test(b.name));
+  assert.equal(towers.length, 3);
+  for (const b of towers) {
+    const [l] = buildingLots(b);
+    assert.equal(b.landmark, true);
+    assert.equal(b.zone, "baixa");
+    assert.equal(b.state, "done");
+    assert.equal(l.tower, true, "a bell tower rises out of its roof");
+    assert.equal(b.style, "pombal", "still a house with a door on the street, for its people and its shop");
+  }
+  // Before the towers the map had 292 homes and 59 shops in houses (measured at the base commit).
+  let homes = 0;
+  for (const b of buildings) {
+    if (b.state !== "done" || !["pombal", "old", "eclectic", "praca"].includes(b.style)) continue;
+    const spots = [[b.x, b.bbox[1] - 0.55], [b.x, b.bbox[3] + 0.55], [b.bbox[0] - 0.55, b.y], [b.bbox[2] + 0.55, b.y]];
+    if (spots.some(([x, y]) => walk[cellAt(x, y)] && matAt(x, y) === M.STREET)) homes++;
+  }
+  initShops();
+  assert.equal(homes, 292);
+  assert.equal(shops.filter((s) => s.b).length, 59);
+  assert.equal(buildings.length, 456, "no building was added or taken away: old saves name houses by number");
+});
+
+test("fronts on the Rua Augusta stand 64 px to the eave, and the corner lots of its blocks 8 px higher, each under its own roof", () => {
+  const lots = complexes.flatMap((c) => c.lots).filter((l) => l.style === "pombal" && (l.x1 === 75 || l.x0 === 78) && l.y0 >= 47.5 && l.y1 <= 61 && l.x0 !== 78.5 && !l.tower);
+  assert.ok(lots.length > 6);
+  for (const l of lots) assert.ok(l.eave === 64 || l.eave === 72, `${l.x0},${l.y0}: ${l.eave}`);
+  assert.ok(lots.some((l) => l.eave === 72), "a corner lot");
+});

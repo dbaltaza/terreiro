@@ -43,6 +43,10 @@ const FRAMES = [
   ["baixa-night", 70, 55, 2, 22],
   ["tower", 58, 10, 3, 12],
   ["church", 82, 62, 2, 12],
+  ["church-front", 82, 63, 4, 12],
+  ["church-night", 82, 62, 2, 22],
+  ["torreao", 55, 6, 1, 12],
+  ["torre-parish", 91, 68, 4, 12],
   ["works", 112, 58, 3, 12],
   ["yards", 24, 38, 3, 12],
   ["edge-north", 76, 92, 1, 12],
@@ -131,6 +135,8 @@ const LOOKS = { year: 1862, tiles: 0.054, raised: 0, worn: 0.55, works: WORKS, p
 // is drawn growing in for half a second of the animation clock, which stands still while the city is paused: one frame
 // is let by, to see it, and that clock is moved on past it. The bubbles over people's heads are cleared (the forcing leaves them all alarmed).
 const done = (job, lot) => `(async()=>{const L=await import('/src/life.js');L.finishWork({job:'${job}',lot:${JSON.stringify(lot)}},true);return 1})()`;
+// A great building on the Baixa block that holds (x, y), finished as a whole.
+const block = (job, x, y) => `(async()=>{const L=await import('/src/life.js');const W=await import('/src/world.js');const ci=W.complexes.findIndex(c=>${x}>c.bbox[0]&&${x}<c.bbox[2]&&${y}>c.bbox[1]&&${y}<c.bbox[3]);const [x0,y0,x1,y1]=W.complexes[ci].bbox;L.finishWork({job:'${job}',block:true,ci,lot:{x0,y0,x1,y1}},true);return 1})()`;
 // name, x, y, zoom, hour, what to do once the city of 1862 is up
 const LATER = [
   ["later-city", 76, 30, 1, 12, null],
@@ -139,6 +145,8 @@ const LATER = [
   ["later-garden", 76, 22, 1, 12, done("fateGarden", { x0: 61, y0: 6, x1: 71, y1: 15 })],
   ["later-market", 86.5, 11, 2, 12, done("market", { x0: 82.5, y0: 6.8, x1: 90.5, y1: 15 })],
   ["later-palace", 58, 25, 2, 12, done("fatePalace", { x0: 55, y0: 20, x1: 55, y1: 20 })],
+  ["later-theatre", 95, 84, 2, 12, block("theatre", 95, 84)],
+  ["later-hospital", 128, 84, 2, 12, block("hospital", 125, 84)],
   ["later-lamps-night", 76, 58, 2, 22, null],
 ];
 

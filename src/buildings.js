@@ -2,7 +2,7 @@
 // A complex is a set of lots; its roof follows the L-infinity distance to the outside,
 // which gives hip roofs, courtyards and valleys for any shape made of rectangles.
 import { TW, TH, hash, noise, shade, mix, hex, frac } from "./iso.js";
-import { M, matAt } from "./world.js";
+import { M, matAt, BELFRY } from "./world.js";
 import { rowRuns } from "./light.js";
 
 const G = 8; // height-field cells per tile
@@ -299,6 +299,12 @@ function probe(g, x, y) {
 // What stands up from a roof, square in plan, walled to `wall` and rising `rise` above that to a point: a
 // mirante, the glazed lookout of a Lisbon house; the lantern on a dome; the spire on a church tower.
 const SPIRE = 54;
+const RAIL = 12; // the stone balustrade round a river tower's dome
+// A church tower ends in a spire with a gilt ball and a cross; so does the bell tower of a parish house (BELFRY, world.js).
+const hasSpire = (l) => (l.style === "church" || l.tower) && (l.tower || l.eave >= 70);
+const spireTop = (l) => (l.tower ? BELFRY.wall + BELFRY.rise : l.eave + SPIRE);
+// The lantern on a river tower's dome: twice as tall as it was (32 px over the dome), with a gilt ball on the point.
+const LANTERN = { wall: 22, rise: 10 };
 function boxH(b, x, y) {
   const a = Math.max(Math.abs(x - b.x) / b.hw, Math.abs(y - b.y) / b.hw);
   return a >= 1 ? -1 : b.wall + (1 - a) * b.rise;
@@ -396,7 +402,7 @@ function addFeatures(g) {
     const [i0, j0] = cellOf(l.x0, l.y0),
       [i1, j1] = cellOf(l.x1 - 0.01, l.y1 - 0.01);
     for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] === k && (isDome(l) ? Math.min(i - i0, i1 - i, j - j0, j1 - j) < 2 : (d[j * nx + i] * l.slope) / l.rs < 0.2)) set(i, j, l.eave + 4, 6);
+      for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] === k && (isDome(l) ? Math.min(i - i0, i1 - i, j - j0, j1 - j) < 2 : (d[j * nx + i] * l.slope) / l.rs < 0.2)) set(i, j, l.eave + (isDome(l) ? RAIL : 4), 6);
   });
   // Spires, lanterns and mirantes.
   g.boxes = [];
@@ -418,8 +424,10 @@ function addFeatures(g) {
     if (l.state !== "done" || l.x1 <= l.x0 || l.y1 <= l.y0) return;
     const mx = (l.x0 + l.x1) / 2,
       my = (l.y0 + l.y1) / 2;
-    if (l.style === "church" && l.eave >= 70) box(l, k, "spire", mx, my, Math.min(l.x1 - l.x0, l.y1 - l.y0) / 2 - 0.1, l.eave, SPIRE);
-    else if (isDome(l)) box(l, k, "lantern", mx, my, 0.6, l.eave + l.cap + 9, 7);
+    if (l.tower) box(l, k, "belfry", mx, my, BELFRY.hw, BELFRY.wall, BELFRY.rise);
+    else if (l.pavilion) box(l, k, "pavilion", mx, my, 2.2, l.eave + l.cap + 4, 14); // a public work's roof is broken by a pavilion in the middle, over its central bay
+    else if (hasSpire(l)) box(l, k, "spire", mx, my, Math.min(l.x1 - l.x0, l.y1 - l.y0) / 2 - 0.1, l.eave, SPIRE);
+    else if (isDome(l)) box(l, k, "lantern", mx, my, 1.1, l.eave + l.cap + LANTERN.wall, LANTERN.rise);
     else if (l.style === "pombal" && l.roof === "tile" && hash(l.b, 9, 80) < 0.2 && lotAt(mx, my) === k && dAtPt(mx, my) * (l.slope / l.rs) > 1.1) {
       const [i, j] = cellOf(mx, my);
       box(l, k, "mirante", mx, my, 0.55, roofAt(i, j) + 8, 5);
@@ -960,6 +968,12 @@ export function wall(l, k, face, x, y, v) {
     return su - sv * 1.33 < 0 ? BICOS : shade(col, 0.9); // each stone lit on the side towards the sun
   }
 
+  // a public work's central bay: a pediment, three tiles wide, under the cornice
+  if (l.pavilion && v >= l.eave - 15 && v < l.eave - 3.5) {
+    const dm = (u - (face === "S" ? l.x0 + l.x1 : l.y0 + l.y1) / 2) * 16,
+      pv = v - (l.eave - 15);
+    if (Math.abs(dm) < 28 * (1 - pv / 11.5)) return pv < 1.2 || Math.abs(dm) > 28 * (1 - pv / 11.5) - 1.6 ? CANT_D : shade(col, 0.78);
+  }
   if (l.style === "church") return church(l, u, v, fu, bay, street, col, face);
   if (l.style === "palace") {
     // a royal front: a stone ground floor with its portals, pink walls above with stone quoins every
@@ -1087,8 +1101,14 @@ export function wall(l, k, face, x, y, v) {
   if (l.style === "warehouse" && bay & 1) return col;
   if (s > 0 && lv < 0.8 && l.style !== "warehouse") return mix(plaster, CANT, 0.42); // a string course between the floors
   if (l.style === "praca" && l.roof === "slate") {
-    // the river towers: stone quoins at the corners, a band at each floor, an iron balcony to each window
-    if (edge < 0.3) return Math.floor(v / 4) % 2 ? (edge < 0.2 ? CANT : col) : CANT;
+    // the river towers: quoins 3 px wide at the corners, a band at each floor, an iron balcony to each window; in the
+    // middle bay, under the cornice, a pediment, and below it the royal arms in a stone panel
+    if (edge < 3 / 16) return Math.floor(v / 4) % 2 ? (edge < 2 / 16 ? CANT : col) : CANT;
+    const mid = (face === "S" ? l.x0 + l.x1 : l.y0 + l.y1) / 2,
+      dm = (u - mid) * 16,
+      pv = v - (l.eave - 15);
+    if (pv >= 0 && pv < 12.5 && Math.abs(dm) < 15 * (1 - pv / 12.5)) return pv < 1.2 || Math.abs(dm) > 15 * (1 - pv / 12.5) - 1.5 ? CANT : Math.hypot(dm, pv - 5.5) < 2.4 ? (Math.hypot(dm, pv - 5.5) < 1.5 ? GLASS : CANT_D) : mix(col, CANT, 0.55); // the pediment, its field a little darker than the wall
+    if (Math.abs(dm) < 7.4 && v >= l.eave - 31 && v < l.eave - 16.6) return royalArms(dm, v - (l.eave - 31));
     if (lv < 0.9) return CANT_D;
     if (s === 0 && lv < 2 && Math.abs(fu - 0.5) * 16 < 4.6) return lv < 1.2 ? CANT : Math.round(fu * 16) % 2 ? IRON : col;
   }
@@ -1163,12 +1183,12 @@ function tile(kind, u, v, col) {
 // in the towers.
 const LIMEWASH = hex("#d2c6a8");
 function church(l, u, v, fu, bay, street, col, face) {
-  const tower = l.eave >= 70;
+  const tower = l.eave >= 70 && !l.front;
   const wash = mix(col, LIMEWASH, 0.7);
   if (v < 3.5) return v < 1 ? CANT_D : shade(CANT, 0.94); // the plinth
   // the front: the middle of the south face of the nave, seen between the towers
   if (!tower && face === "S" && street) {
-    const dx = Math.abs(u - (l.x0 + l.x1) / 2) * 16;
+    const dx = (Math.abs(u - (l.front ? l.x0 + 0.75 : (l.x0 + l.x1) / 2)) * 16) / 1.2;
     if (dx < 5.4 && v < 16) {
       const r = Math.hypot(dx, v - 11);
       if (v < 11 ? dx < 3.2 : r < 3.2) return Math.round(dx) === 0 ? shade(DOOR, 0.7) : frac(v / 3) < 0.25 ? shade(DOOR, 1.12) : DOOR; // the doors
@@ -1178,6 +1198,13 @@ function church(l, u, v, fu, bay, street, col, face) {
     const rw = Math.hypot(dx, v - 31);
     if (rw < 2.8) return rw > 1.9 ? CANT : GLASS; // the round window over it
     if (dx < 11 && dx > 9.6) return CANT; // two pilasters framing the front
+  }
+  // a buttress at every other bay of the nave: 4 px wide on the line between two bays, stepping in as it rises
+  if (!tower && v < l.eave - 8) {
+    const dist = (fu < 0.5 ? fu : 1 - fu) * 16,
+      onLine = fu < 0.5 ? bay % 2 === 0 : bay % 2 === 1;
+    const w = v < 20 ? 3.4 : v < l.eave - 24 ? 2.6 : 1.6; // wide at the foot, then stepping in: three stages
+    if (onLine && dist < w) return Math.abs(v - 20) < 0.7 || Math.abs(v - (l.eave - 24)) < 0.7 ? CANT : fu < 0.5 ? shade(wash, 0.68) : CANT; // (its right side in shade, a stone shoulder at each step)
   }
   if (fu < 0.1 || fu > 0.9) return frac(v / 8) < 0.12 ? CANT_D : CANT; // pilasters
   if (Math.abs(v - 16) < 1 || (tower && Math.abs(v - 40) < 1)) return v > 16.2 && v < 39 ? CANT_D : CANT; // string courses
@@ -1202,7 +1229,8 @@ function church(l, u, v, fu, bay, street, col, face) {
     const r = Math.hypot((fu - 0.5) * 16, v - 9);
     return v < 9 ? (fu > 0.22 && fu < 0.78 ? (fu < 0.28 || fu > 0.72 ? CANT : DOOR) : wash) : r < 4.5 ? DOOR : r < 5.6 ? CANT : wash;
   }
-  // tall round-headed windows; a second row of them up a tower's shaft
+  // tall round-headed windows, in every other bay of the nave (the buttresses stand between them); a second row of them up a tower's shaft
+  if (!tower && bay % 2 === 0) return wash;
   const base = tower && v > 44 ? 48 : 20;
   if (tower && v > l.eave - 34) return wash;
   const r = Math.hypot((fu - 0.5) * 16, v - (base + 10));
@@ -1294,7 +1322,10 @@ function toneOf(l) {
   const b = l.worn ? mix(base, AGED, 0.28) : base;
   return (l.rt = tone(b, shade(b, 0.66), mix(b, hex("#d98a5c"), 0.6), AGED));
 }
+// (the river towers' slate is a deeper blue-grey than the church's, so that they read apart from the tile roofs round them)
+const TOWER_SLATE = { base: hex("#3f4a5c"), line: hex("#2b3341"), hi: hex("#62708a"), old: hex("#4f5a6c") };
 function slateOf(l) {
+  if (isDome(l)) return (l.rt ||= tone(TOWER_SLATE.base, TOWER_SLATE.line, TOWER_SLATE.hi, TOWER_SLATE.old));
   return (l.rt ||= tone(SLATE.base, SLATE.line, SLATE.hi, hex("#6f7168")));
 }
 // A blind gable end: a party wall that no one has painted, the plaster of the house dulled towards earth and
@@ -1311,6 +1342,38 @@ function floorGoingUp(x, y) {
     return frac(x * 4) < 0.14 ? shade(FLOOR, 0.56) : shade(FLOOR, 0.7 + n * 0.1);
   }
   return frac(y * 2) < 0.36 ? (frac(y * 2) < 0.08 ? shade(TIMBER, 0.6) : shade(TIMBER, 0.82)) : shade(CAGE_IN, 0.62);
+}
+
+// The spire of a parish bell tower is slate, over a house roofed in tile: a copy of the lot to read the roof's colours from.
+function spireRoof(l) {
+  return (l.sr ||= Object.assign(Object.create(l), { roof: "slate", rt: null, eave: BELFRY.wall, slope: 1, rs: 1, state: "done" }));
+}
+// The walls of a parish house's bell tower, seen from `p` px left or right of its middle (it is 32 px wide), `v` under where they end:
+// quoins in the corners, under the cornice the belfry with two open arches and a bell in each, a string course, a clock, a tall
+// window below it, and a plinth at the foot.
+const BELFRY_PLASTER = hex("#e6dcc2");
+function belfry(l, face, p, a, v) {
+  const wash = mix(l.color, BELFRY_PLASTER, 0.75);
+  if (v > -1.4) return CANT;
+  if (v > -2.8) return shade(wash, 0.8); // the shadow of the cornice
+  if (a > 13.2) return Math.floor(v / 4) % 2 ? CANT : shade(CANT, 0.9); // quoins in the corners, in long and short stones
+  // the belfry: two round-headed arches, each with its bell
+  const c = Math.abs(a - 5.8);
+  if (v > -18 && v < -4.5 && a > 1.6 && a < 10 && (v < -10.5 ? c < 3.1 : Math.hypot(c, v + 10.5) < 3.1)) return v < -12 && v > -16.5 && c < 1.3 ? BELL : v < -16.5 ? CANT_D : DARK;
+  if (v > -19.2 && v < -3.6 && a > 0.8 && a < 11 && (v < -10.5 ? c < 4.1 : Math.hypot(c, v + 10.5) < 4.1)) return CANT; // the stone round the arches
+  if (v > -21.5 && v < -19.2) return CANT; // a string course under the belfry
+  // a clock, on the middle of the face
+  const rc = Math.hypot(p, v + 31);
+  if (rc < 3.4) return (Math.abs(p) < 0.5 && v + 31 >= 0 && v + 31 < 2.8) || (Math.abs(v + 31) < 0.5 && p >= 0 && p < 2) ? IRON : PAPER;
+  if (rc < 4.5) return CANT_D;
+  // a tall round-headed window under it
+  if (v > -52 && v < -38.5) {
+    const r = Math.hypot(p, v + 44.5);
+    if (v < -44.5 ? a < 2.2 : r < 2.2) return v > -44.5 && p < 0 ? GLASS_HI : GLASS;
+    if (v < -44.5 ? a < 3.4 : r < 3.4) return CANT;
+  }
+  if (v < -61 && v > -63.2) return CANT; // a band, where the tower comes out of the roof
+  return wash;
 }
 
 function feature(l, t, face, x, y, z) {
@@ -1337,10 +1400,22 @@ function feature(l, t, face, x, y, z) {
       if (v < 2.5) return CANT_D;
       return frac(z / 3.5) < 0.28 ? SLATE.line : frac(z / 3.5) > 0.8 ? SLATE.hi : SLATE.base;
     }
+    if (b.kind === "pavilion") {
+      if (v > 0) return frac(z / 3.5) < 0.28 ? SLATE.line : frac(z / 3.5) > 0.8 ? SLATE.hi : SLATE.base;
+      if (v > -1.5) return CANT;
+      if (v > -3) return shade(l.color, 0.8);
+      if (a < b.hw * 16 - 4 && v > -15 && v < -5 && Math.abs((a % 10) - 5) < 2.2) return v > -7 ? CANT : v > -13 && Math.abs((a % 10) - 5) < 1.2 ? (p < 0 ? GLASS_HI : GLASS) : CANT;
+      return a > b.hw * 16 - 3 ? CANT : mix(l.color, CANT, 0.18); // (pilasters in the corners)
+    }
+    if (b.kind === "belfry") {
+      if (v > 0) return frac(z / 3.5) < 0.28 ? SLATE.line : frac(z / 3.5) > 0.8 ? SLATE.hi : SLATE.base; // the spire's slates, in courses
+      return belfry(l, face, p, a, v);
+    }
     if (b.kind === "lantern") {
       if (v > -1.5) return CANT;
-      if (a < 4.6 && a > 1 && v > -7.5 && v < -2.5) return a > 3.8 || a < 1.6 || v > -3.3 ? CANT : DARK; // its openings
-      return v < -8 ? CANT_D : CANT;
+      // its openings, two to a face, open to the sky behind them, between stone piers; a plinth under, a band over
+      if (a < 16 && v > -17 && v < -5.5 && Math.abs((a % 6.4) - 3.2) < 1.8) return v > -6.5 || v < -16 ? CANT_D : DARK;
+      return v < -20 ? CANT_D : v > -4 && v < -2.8 ? CANT_D : CANT;
     }
     // a mirante: glazed on every side, under a little roof of its own
     if (v > -1.2) return CANT;
@@ -1350,8 +1425,16 @@ function feature(l, t, face, x, y, z) {
   if (t === 5) return mix((l.roof === "slate" ? SLATE : toneOf(l)).base, CANT_D, face === "top" ? 0.38 : 0.2); // a firewall, its coping, weathered to the roof's tone
   if (t === 6) {
     // a balustrade: its rail, its balusters
-    if (face === "top" || z > l.eave + 2.8) return CANT;
     const u = face === "S" ? x : y;
+    if (isDome(l)) {
+      // a tall balustrade: a plinth, balusters 2 px wide with a pixel of dark between, a stone rail, and a pier at each tile
+      const v = z - l.eave;
+      if (face === "top" || v > RAIL - 2) return CANT;
+      if (v < 2) return CANT_D;
+      if (frac(u) < 0.07 || frac(u) > 0.93) return v > RAIL - 3 ? CANT : CANT_D; // the pier
+      return frac(u * 16 / 3) < 0.66 ? shade(CANT, 0.93) : shade(slateOf(l).base, 0.7);
+    }
+    if (face === "top" || z > l.eave + 2.8) return CANT;
     return frac(u * 5) < 0.45 ? CANT_D : shade(l.roof === "slate" ? SLATE.base : TILE.base, 0.8);
   }
   // dormer: a small gabled window standing on the slope, its frame and its pane
@@ -1372,7 +1455,7 @@ function renderPart(g, rect) {
   const c = g.c;
   const [px0, py0, px1, py1] = rect;
   const [bx0, by0, bx1, by1] = c.bbox;
-  const zmax = Math.max(...c.lots.map((l) => l.eave + l.cap + (isDome(l) ? 18 : 0))) + 18;
+  const zmax = Math.max(...c.lots.map((l) => Math.max(l.eave + l.cap + (isDome(l) ? 38 : 0), l.tower ? BELFRY.wall + BELFRY.rise : 0, l.pavilion ? l.eave + l.cap + 20 : 0))) + 18;
   const sx0 = Math.floor(TW * (px0 + py0)),
     sx1 = Math.ceil(TW * (px1 + py1));
   const sy0 = Math.floor(TH * (px0 - py1) - zmax),
@@ -1452,7 +1535,7 @@ function renderPart(g, rect) {
             dx = x - b.x,
             dy = y - b.y;
           const plane = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "rE" : "rW") : dy < 0 ? "rS" : "rN";
-          col = shade(roof(l, x, y, z, plane), LIGHT[plane]);
+          col = shade(roof(b.kind === "belfry" ? spireRoof(l) : l, x, y, z, plane), LIGHT[plane]);
         } else {
           if (t === 8 && col === GLASS) pane[j * w + i] = 1; // (a mirante is lit at night too)
           col = shade(col, face === "top" ? 1.05 : LIGHT[face]);
@@ -1621,13 +1704,22 @@ function renderPart(g, rect) {
 // The iron cross on the top of each church tower (too fine for the height field: drawn over the sprite).
 function crosses(ctx, c, rect, sx0, sy0) {
   for (const l of c.lots) {
-    if (l.style !== "church" || l.state !== "done" || l.eave < 70) continue;
+    const dome = isDome(l) && l.state === "done";
+    if (!dome && (!hasSpire(l) || l.state !== "done")) continue;
     const x = (l.x0 + l.x1) / 2,
       y = (l.y0 + l.y1) / 2;
     if (x < rect[0] || x >= rect[2] || y < rect[1] || y >= rect[3]) continue;
-    const top = l.eave + SPIRE;
+    const top = dome ? l.eave + l.cap + LANTERN.wall + LANTERN.rise : spireTop(l);
     const sx = Math.round(TW * (x + y)) - sx0,
       sy = Math.round(TH * (x - y) - top) - sy0;
+    if (dome) {
+      // the gilt ball on the lantern's point, 4 px across, outlined; the flag's staff stands on it (life.js)
+      ctx.fillStyle = `rgb(${OUT.join(",")})`;
+      ctx.fillRect(sx - 2, sy - 3, 4, 4);
+      ctx.fillStyle = `rgb(${BELL.join(",")})`;
+      ctx.fillRect(sx - 1, sy - 2, 2, 2);
+      continue;
+    }
     ctx.fillStyle = `rgb(${OUT.join(",")})`;
     ctx.fillRect(sx, sy - 8, 1, 9);
     ctx.fillRect(sx - 2, sy - 6, 5, 1);

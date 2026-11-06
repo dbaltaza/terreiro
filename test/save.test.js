@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../src/economy.js";
 import { initPeople, people, spawnPreacher } from "../src/agents.js";
-import { writeSave, loadSave } from "../src/save.js";
+import { writeSave, loadSave, restoreSites } from "../src/save.js";
 import { clock, DAY } from "../src/time.js";
 
 const store = new Map();
@@ -99,4 +99,15 @@ test("views are saved, only the ones that are not nothing; an old save opens wit
   const back = people.find((q) => q.id === p.id);
   assert.deepEqual(back.views, { gov: 0, works: {}, trades: {} });
   assert.deepEqual(back.views && Object.keys(back.views.works), []);
+});
+
+test("an old save that knows the house a parish tower stands on still opens: its site and its look come back, the tower stays", async () => {
+  const W = await import("../src/world.js");
+  const tower = W.buildings.find((b) => /^Torre /.test(b.name));
+  const sites = [];
+  // as an old save would have it: a site on that house, and the house's own look from its years (a storey more, tiles)
+  restoreSites(sites, [[tower.id, "ruin", 0, {}, 0, null]], [[tower.id, { tiles: "blue" }]], [], []);
+  assert.equal(sites.length, 1);
+  assert.equal(W.buildingLots(tower)[0].tower, true);
+  assert.equal(tower.landmark, true);
 });
