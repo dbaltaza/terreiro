@@ -8,7 +8,8 @@ showAll();
 onmessage = ({ data }) => {
   const { ids, lots = {}, parts: partsOf = {}, tag } = data;
   // what has changed since the map was laid out: a ruin caged, a house finished, a front tiled, a storey added
-  for (const [id, list] of Object.entries(lots)) list.forEach((patch, k) => Object.assign(complexes[id].lots[k], patch));
+  // (and what each lot was when the city was laid out: a cage found standing in 1765 has its frame up already)
+  for (const [id, list] of Object.entries(lots)) list.forEach((patch, k) => Object.assign(complexes[id].lots[k], { found: complexes[id].lots[k].found ?? complexes[id].lots[k].state }, patch));
   for (const [id, p] of Object.entries(partsOf)) complexes[id].parts = p; // a block rebuilt as one is drawn as one
   const parts = [],
     heights = [],

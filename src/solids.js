@@ -23,7 +23,8 @@ const OLD = ["#b4a68c", "#c9bea4", "#9c917a"].map(hex);
 // A colour may carry a fourth value, an id: where two ids meet, the edge is darkened so pieces read apart.
 // Each surface is lit as the statues are: which way it faces, worked out from the solid round it; the
 // light kept out of its hollows; the shadow the thing throws on itself; then brought to a few tones of
-// its own colour. (`o.flat`: drawn as it comes, unlit.)
+// its own colour. (`o.flat`: drawn as it comes, unlit. `o.edge`: the outline's colour, for things made of thin poles,
+// which a black one would turn black.)
 const SUN = (() => {
   const v = [-0.38, -0.72, 0.95],
     n = Math.hypot(...v);
@@ -97,7 +98,7 @@ export function renderSolid([x0, ya, x1, yb], zmax, at, o = {}) {
   for (let j = 1; j < h - 1; j++)
     for (let i = 1; i < w - 1; i++) {
       const n = j * w + i;
-      let c = rgb[n] || (rgb[n - 1] || rgb[n + 1] || rgb[n - w] || rgb[n + w] ? OUT : null);
+      let c = rgb[n] || (rgb[n - 1] || rgb[n + 1] || rgb[n - w] || rgb[n + w] ? o.edge || OUT : null);
       // where one piece meets another, or stands well in front of what is behind it: a darker line
       const behind = (m) => pos[m] && pos[n] && pos[m][2] - (pos[m][0] - pos[m][1]) * 8 - (pos[n][2] - (pos[n][0] - pos[n][1]) * 8) > 4;
       if (c && rgb[n] && ((c[3] !== undefined && [rgb[n - 1], rgb[n - w]].some((d) => d && d[3] !== c[3])) || behind(n - 1) || behind(n - w))) c = shade(c, 0.72);
@@ -289,6 +290,187 @@ export function renderScaffold(cx, cy, H = 40) {
   });
 }
 
+// ---- A house going up: its scaffold and the builders' kit at its door ----
+// The fronts of a building's box [x0, y0, x1, y1], those the viewer sees first (south, east) before the others:
+// for each, a point `out` tiles from the wall at `along` tiles along it, and how far along it runs.
+const FRONTS = [
+  ["S", (b, a, o) => [a, b[1] - o], (b) => [b[0], b[2]]],
+  ["E", (b, a, o) => [b[2] + o, a], (b) => [b[1], b[3]]],
+  ["W", (b, a, o) => [b[0] - o, a], (b) => [b[1], b[3]]],
+  ["N", (b, a, o) => [a, b[3] + o], (b) => [b[0], b[2]]],
+];
+// Where a site's scaffold stands: against its south front, at the east end, and round the corner against the east
+// front, a section 1.5 tiles long on each that is on the street, 0.42 out from the wall. `free(x, y)`: whether the
+// ground there can take it. Each section is [face, x0, y0, x1, y1].
+export const SCAFFOLD = { len: 1.5, out: 0.42 };
+export function siteScaffold(bbox, free) {
+  const [x0, y0, x1, y1] = bbox,
+    { len, out } = SCAFFOLD,
+    secs = [];
+  const ok = (pts) => pts.every(([x, y]) => free(x, y));
+  if (x1 - x0 >= len + 0.5) {
+    const r = [x1 - len, y0 - out, x1, y0];
+    if (ok([[r[0] + 0.1, r[1] + 0.1], [r[2] - 0.1, r[1] + 0.1], [(r[0] + r[2]) / 2, r[1] + 0.1]])) secs.push(["S", ...r]);
+  }
+  if (y1 - y0 >= len + 0.5) {
+    const r = [x1, y0, x1 + out, y0 + len];
+    if (ok([[r[2] - 0.1, r[1] + 0.1], [r[2] - 0.1, r[3] - 0.1], [r[2] - 0.1, (r[1] + r[3]) / 2]])) secs.push(["E", ...r]);
+  }
+  return secs;
+}
+// The doors a site's kit must keep clear of: the middle of each front of the site's own lots and of every building
+// near it, as far out as a person stands at a door. (`buildings`: each with its box, `bbox`.)
+export function siteDoors(b, lots, buildings) {
+  const doors = [];
+  const mids = (bb) => FRONTS.map(([, at, run]) => at(bb, (run(bb)[0] + run(bb)[1]) / 2, 0.6));
+  for (const l of lots) doors.push(...mids([l.x0, l.y0, l.x1, l.y1]));
+  for (const o of buildings) if (Math.abs(o.x - b.x) < 12 && Math.abs(o.y - b.y) < 12) doors.push(...mids(o.bbox));
+  return doors;
+}
+// What the builders keep at the door, one of each, in this order: a ladder against the wall, the sheerlegs that
+// hoist the timbers, a heap of lime, a stack of tiles, and squared timbers. Each [kind, tiles out from the wall, its
+// radius in tiles].
+const KIT = [
+  ["ladder", 0.2, 0.16],
+  ["sheerlegs", 0.42, 0.28],
+  ["lime", 0.36, 0.2],
+  ["tiles", 0.36, 0.2],
+  ["timber", 0.46, 0.34],
+];
+// Where each thing of the kit stands: along the fronts on the street, the seen ones first, on ground `free` says can
+// take it, clear of the doors (a person's width and a little) and of the scaffold's sections, and not on each other.
+// Those that find no room are left out. Each { kind, face, x, y, rad, foot }, `foot` the points of ground it covers.
+export function siteKit(bbox, free, doors, scaffold = []) {
+  const placed = [];
+  const inRect = ([x, y], r, [, a, b, c, d]) => x > a - r && x < c + r && y > b - r && y < d + r;
+  for (const [kind, out, rad] of KIT) {
+    let spot = null;
+    for (const [face, at, run] of FRONTS) {
+      const [a0, a1] = run(bbox);
+      for (let a = a0 + rad + 0.1; a <= a1 - rad - 0.1 && !spot; a += 0.125) {
+        const c = at(bbox, a, out),
+          foot = [c, at(bbox, a - rad, out), at(bbox, a + rad, out), at(bbox, a, out + rad), at(bbox, a, Math.max(0.05, out - rad))];
+        if (!foot.every(([x, y]) => free(x, y))) continue;
+        if (doors.some(([x, y]) => Math.hypot(c[0] - x, c[1] - y) < rad + 0.4)) continue;
+        if (placed.some((p) => Math.hypot(c[0] - p.x, c[1] - p.y) < rad + p.rad + 0.04)) continue;
+        if (kind !== "ladder" && scaffold.some((r) => inRect(c, rad, r))) continue; // (the ladder may stand in the scaffold)
+        spot = { kind, face, x: c[0], y: c[1], rad, foot };
+      }
+      if (spot) break;
+    }
+    if (spot) placed.push(spot);
+  }
+  return placed;
+}
+
+// The builders' own timber: poles and planks of new pine, paler than the yard's oak, and the soft brown edge they
+// are drawn with.
+const PINE = hex("#c2a273"),
+  PINE_D = hex("#a88a62"),
+  BOARDS = hex("#d4b888"),
+  SOFT = hex("#5e4a36");
+// A scaffold against a wall, over the box [x0, y0, x1, y1] (the wall on its north side for `face` "S", its west for
+// "E"): a row of poles at the wall and a row out from it every three quarters of a tile, a ledger along the outer row
+// at each deck, two decks of planks (one at half height, one 8 px below the top, where the eaves are worked), a rail
+// over the top deck and a brace across the outer face.
+export function renderWallScaffold(x0, y0, x1, y1, face, H) {
+  const S = face === "S",
+    len = S ? x1 - x0 : y1 - y0,
+    along = (x, y) => (S ? x - x0 : y - y0),
+    outOf = (x, y) => (S ? y1 - y : x - x0), // how far from the wall
+    depth = S ? y1 - y0 : x1 - x0;
+  const decks = [Math.round((H - 8) / 2), H - 8];
+  const n = Math.max(2, Math.round(len / 0.75));
+  return renderSolid([x0 - 0.06, y0 - 0.06, x1 + 0.06, y1 + 0.06], H + 1, (x, y, z) => {
+    const a = along(x, y),
+      o = outOf(x, y);
+    if (a < -0.05 || a > len + 0.05 || o < 0 || o > depth + 0.05 || z > H) return null;
+    const outer = Math.abs(o - (depth - 0.05)) < 0.04,
+      inner = Math.abs(o - 0.07) < 0.04;
+    const post = Math.abs(a - Math.round((a / len) * n) * (len / n)) < 0.04;
+    if (post && (outer || inner)) return [...(inner ? PINE_D : PINE), 1]; // the poles
+    for (const d of decks) {
+      if (z > d - 1 && z <= d && o > 0.04 && o < depth - 0.02) return [...(frac(o * 6) < 0.16 ? PINE_D : BOARDS), 2]; // a deck
+      if (outer && z > d - 2.2 && z <= d - 1) return [...PINE_D, 3]; // its ledger
+    }
+    if (outer && z > H - 1.2) return [...PINE, 3]; // the rail
+    // the brace, corner to corner across the outer face
+    if (outer && Math.abs(a / len - z / (H - 8)) * len < 0.04) return [...PINE_D, 4];
+    return null;
+  }, { edge: SOFT });
+}
+
+// A ladder leaning on the wall: its foot `out` tiles from it, its head `H` px up against it.
+export function renderLadder(cx, cy, face, H = 22) {
+  const S = face === "S";
+  const foot = (s) => (S ? [cx + s, cy, 0] : [cx, cy + s, 0]),
+    head = (s) => (S ? [cx + s, cy + 0.2, H] : [cx - 0.2, cy + s, H]);
+  const rails = [[foot(-0.09), head(-0.09)], [foot(0.09), head(0.09)]];
+  return renderSolid([cx - 0.3, cy - 0.3, cx + 0.3, cy + 0.3], H + 1, (x, y, z) => {
+    const p = [x, y, z];
+    for (const [a, b] of rails) if (segDist(p, a, b) < 0.028) return [...PINE, 1];
+    // a rung every 3 px
+    if (z % 3 < 0.9 && z > 1.5) {
+      const t = z / H,
+        c = S ? [cx, cy + 0.2 * t] : [cx - 0.2 * t, cy];
+      if (Math.abs((S ? y : x) - c[S ? 1 : 0]) < 0.03 && Math.abs((S ? x : y) - c[S ? 0 : 1]) < 0.09) return [...PINE_D, 2];
+    }
+    return null;
+  }, { flat: true, edge: SOFT });
+}
+
+// Sheerlegs: two poles spread along the wall, leaning in to meet 22 px up over its foot, a pulley there, the rope
+// down to a beam it is hoisting and a stay back to a stake in the street.
+export function renderSheerlegs(cx, cy, face, H = 22) {
+  const S = face === "S";
+  const P = (a, o, z) => (S ? [cx + a, cy + 0.42 - o, z] : [cx - 0.42 + o, cy + a, z]); // (along the wall, out from it)
+  const top = P(0, 0.12, H),
+    load = 11;
+  const parts = [
+    [P(-0.28, 0.42, 0), top, 0.04, PINE],
+    [P(0.28, 0.42, 0), top, 0.04, PINE],
+    [top, P(0, 0.85, 0), 0.02, ROPE], // the stay
+    [top, P(0, 0.12, load + 2), 0.018, ROPE], // the fall
+    [P(-0.22, 0.12, load), P(0.22, 0.12, load), 0.05, OAK], // a beam on its way up
+  ];
+  return renderSolid([cx - 0.5, cy - 0.5, cx + 0.5, cy + 0.5], H + 3, (x, y, z) => {
+    const p = [x, y, z];
+    if (Math.hypot(x - top[0], y - top[1], (z - H) / 16) < 0.07) return [...IRON, 9]; // the pulley
+    for (let k = 0; k < parts.length; k++) {
+      const [a, b, rad, c] = parts[k];
+      if (segDist(p, a, b) < rad) return [...c, k];
+    }
+    return null;
+  }, { edge: SOFT });
+}
+
+// A heap of slaked lime, white, 8 px across and 5 tall, with a shovel stuck in it.
+const LIME = hex("#ece6d6");
+export function renderLime(cx, cy) {
+  return renderSolid([cx - 0.24, cy - 0.24, cx + 0.24, cy + 0.24], 9, (x, y, z) => {
+    const r = Math.hypot(x - cx, y - cy);
+    if (Math.abs(x - cx - 0.06) < 0.025 && Math.abs(y - cy) < 0.025 && z < 8.5) return [...POLE, 2]; // the shovel's handle
+    if (r < 0.19 && z <= 5 * Math.sqrt(Math.max(0, 1 - (r / 0.19) ** 2))) return [...shade(LIME, 0.96 + 0.06 * hash(Math.floor(x * 30), Math.floor(y * 30), Math.floor(z))), 1];
+    return null;
+  });
+}
+
+// A stack of roof tiles, the curved ends of their courses towards the street, on a board.
+const TILE_RED = hex("#b2573a");
+export function renderTiles(cx, cy, face) {
+  const S = face === "S";
+  const [hx, hy] = S ? [0.2, 0.13] : [0.13, 0.2];
+  return renderSolid([cx - hx - 0.04, cy - hy - 0.04, cx + hx + 0.04, cy + hy + 0.04], 7, (x, y, z) => {
+    if (Math.abs(x - cx) > hx || Math.abs(y - cy) > hy) return null;
+    if (z <= 1) return [...PLANK, 1]; // the board
+    if (z > 6) return null;
+    const across = S ? x - cx + hx : y - cy + hy;
+    const k = frac(across * 12); // each tile a curve 1/12 of a tile across
+    if (z > 5 + Math.sin(k * Math.PI) * 0.8) return null;
+    return [...shade(TILE_RED, k < 0.18 ? 0.78 : (Math.floor(z) % 2 ? 0.94 : 1)), 2];
+  });
+}
+
 // A chafariz: a square stone basin with a column and a spout, where the water carriers fill their barrels.
 export function renderFountain(cx, cy) {
   const r = 0.6;
@@ -402,18 +584,19 @@ function boxes(list) {
   };
 }
 
-// A stack of squared oak timbers, three, two and one, with their light end grain towards the viewer.
+// A stack of squared oak timbers, three, two and one, with their light end grain towards the viewer. (`half`: how
+// long they are, half of it, in tiles; a site's own stack is shorter than the yard's, and two high.)
 const BEAM = hex("#a8743f"),
   GRAIN = hex("#e0bd86");
-export function renderTimber(cx, cy) {
+export function renderTimber(cx, cy, half = 0.65, rows = [[3, 0], [2, 4.5], [1, 9]]) {
   const list = [];
-  [[3, 0], [2, 4.5], [1, 9]].forEach(([n, z]) => {
+  rows.forEach(([n, z]) => {
     for (let i = 0; i < n; i++) {
       const y = cy - (n * 0.27) / 2 + i * 0.27;
-      list.push([cx - 0.65, y, cx + 0.65, y + 0.24, z, z + 4.2, BEAM, GRAIN]);
+      list.push([cx - half, y, cx + half, y + 0.24, z, z + 4.2, BEAM, GRAIN]);
     }
   });
-  return renderSolid([cx - 0.7, cy - 0.45, cx + 0.7, cy + 0.45], 14, boxes(list));
+  return renderSolid([cx - half - 0.05, cy - 0.45, cx + half + 0.05, cy + 0.45], 14, boxes(list));
 }
 
 // A pile of cut limestone blocks waiting for the masons.

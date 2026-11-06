@@ -1,0 +1,121 @@
+// The timber cages: a house going up is a frame you can see through, not a box; it casts the shadow of what
+// stands of it; the builders' kit at its door stands on ground that can be walked or built on, and keeps
+// clear of every door.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { hex } from "../src/iso.js";
+
+// The sprites are drawn on an OffscreenCanvas: here, the least of one that keeps its pixels.
+globalThis.OffscreenCanvas ??= class {
+  constructor(w, h) {
+    this.width = w;
+    this.height = h;
+    this.img = null;
+  }
+  getContext() {
+    const c = this;
+    return {
+      createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+      putImageData: (img) => (c.img = img),
+      fillRect() {},
+      fillStyle: "",
+    };
+  }
+};
+
+const { renderComplex, heightGrid, stageOf, limeOf } = await import("../src/buildings.js");
+const { W, R, M, matAt, buildings, buildingLots } = await import("../src/world.js");
+const { walk, cellAt } = await import("../src/grid.js");
+const { siteKit, siteDoors, siteScaffold } = await import("../src/solids.js");
+
+// One house of three storeys and a tiled hip roof, alone, in whatever state of building is asked.
+function house(state, build) {
+  const l = { x0: 0, y0: 0, x1: 3, y1: 3.5, eave: 52, slope: 9, cap: 17, roof: "tile", style: "pombal", state, group: 0, b: 0, color: hex("#e8dcbf"), build };
+  return { lots: [l], holes: [], bbox: [0, 0, 3, 3.5], parts: [[0, 0, 3, 3.5]], shown: true };
+}
+// Pixels left empty between the first and last drawn pixel of each row: the ground seen through it.
+function seenThrough(c) {
+  const p = renderComplex(c)[0],
+    { width: w, height: h, data } = p.canvas.img;
+  let drawn = 0,
+    through = 0;
+  for (let j = 0; j < h; j++) {
+    let a = -1,
+      b = -1;
+    for (let i = 0; i < w; i++) if (data[(j * w + i) * 4 + 3]) (a < 0 && (a = i), (b = i));
+    if (a < 0) continue;
+    for (let i = a; i <= b; i++) data[(j * w + i) * 4 + 3] ? drawn++ : through++;
+  }
+  return through / (drawn + through);
+}
+
+test("a cage being framed shows the ground through it", () => {
+  for (const f of [1 / 3, 2 / 3, 1]) {
+    const share = seenThrough(house("cage", { ph: "frame", f }));
+    assert.ok(share > 0.05, `frame at ${f.toFixed(2)}: ${(share * 100).toFixed(1)}% seen through`);
+  }
+});
+
+test("so does its stone ground floor going up", () => {
+  for (const f of [1 / 3, 2 / 3, 1]) assert.ok(seenThrough(house("ruin", { ph: "walls", f })) > 0.05, `the walls at ${f.toFixed(2)}`);
+});
+
+test("the stages follow the work: the frame rises, the lime fills it from the bottom, then the rafters and tiles", () => {
+  const at = (state, build, found) => stageOf({ ...house(state, build).lots[0], found });
+  assert.deepEqual([1 / 3, 2 / 3, 1].map((f) => at("cage", { ph: "frame", f }).up), [1, 2, 3], "storey by storey");
+  const half = at("cage", { ph: "frame", f: 2 / 3 });
+  assert.ok(limeOf(half, 1) > 0 && limeOf(half, 2) === 0, "the lime a storey behind the frame");
+  assert.ok(!half.rafters && at("cage", { ph: "roof", f: 0 }).rafters, "the rafters once it is framed");
+  assert.equal(at("ruin", { ph: "walls", f: 1 / 3 }).up, 0, "no timber on stone walls going up");
+  // a cage found standing in 1765 keeps its frame up while its frame stage goes on: the lime fills it
+  const found = [1 / 3, 1].map((f) => at("cage", { ph: "frame", f }, "cage"));
+  assert.ok(found.every((st) => st.up === st.n), "found standing: framed to the eaves");
+  assert.ok(limeOf(found[1], 2) > limeOf(found[0], 2), "and filling");
+});
+
+test("a finished house is solid", () => {
+  assert.equal(seenThrough(house("done")), 0);
+});
+
+// The heights a block casts its shadow from, on the shadow grid (8 cells to a tile).
+function casts(c) {
+  renderComplex(c);
+  const g = heightGrid(c, W, R * 2);
+  const v = [...g.data];
+  return { most: Math.max(...v), standing: v.filter((h) => h > 0).length / v.length, v };
+}
+
+test("a cage casts the shadow of what stands of it, and a broken one", () => {
+  const low = casts(house("cage", { ph: "frame", f: 1 / 3 })),
+    high = casts(house("cage", { ph: "frame", f: 1 }));
+  assert.ok(low.most >= 28 && low.most < 40, `one storey up: as tall as ${low.most}`);
+  assert.ok(high.most >= 52, `all its storeys up: as tall as ${high.most}`);
+  assert.ok(high.standing < 0.6, `its frame is open: ${(high.standing * 100).toFixed(0)}% of its cells stand`);
+  const done = casts(house("done"));
+  assert.equal(done.standing, 1, "a finished house stands on all its ground");
+});
+
+test("the kit at a site's door stands on ground that can be walked or built on, and clear of every door", () => {
+  let sites = 0,
+    placed = 0;
+  for (const b of buildings) {
+    if ((b.state !== "ruin" && b.state !== "cage") || b.landmark || b.style !== "pombal") continue;
+    const free = (x, y) => matAt(x, y) === M.STREET; // (as life.js puts it down)
+    const doors = siteDoors(b, buildingLots(b), buildings);
+    const kit = siteKit(b.bbox, free, doors, siteScaffold(b.bbox, free));
+    sites++;
+    placed += kit.length > 0;
+    for (const k of kit) {
+      for (const [x, y] of k.foot) {
+        const m = matAt(x, y);
+        assert.ok(walk[cellAt(x, y)] || m === M.LOT, `${k.kind} of building ${b.id} at ${x.toFixed(2)},${y.toFixed(2)} on ground ${m}`);
+      }
+      for (const [dx, dy] of doors) {
+        const d = Math.hypot(k.x - dx, k.y - dy) - k.rad;
+        assert.ok(d >= 0.35, `${k.kind} of building ${b.id} ${d.toFixed(2)} from a door at ${dx},${dy}`);
+      }
+    }
+  }
+  assert.ok(sites > 20, `${sites} sites`);
+  assert.ok(placed / sites > 0.8, `a kit at ${placed} of ${sites} sites`);
+});

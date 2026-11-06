@@ -1764,6 +1764,7 @@ requestAnimationFrame(() =>
         following = true;
       };
       window.fast = (k = 32) => ((TL.speed = k), startFast());
+      window.redraw = (ci) => rebuild(ci, false, true); // a block drawn again, as when its building moves on a stage
       window.light = () => ({ slots: overs.size, stale: [...overs.values()].filter((s) => Math.abs(s.h - hour()) >= 0.02).length, none: [...overs.values()].filter((s) => !s.bmp).length });
     } catch (e) {
       const why = document.querySelector("#ldtext"); // (said on the loading screen, which stays up)

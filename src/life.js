@@ -7,7 +7,7 @@ import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rew
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
-import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
+import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderWallScaffold, renderLadder, renderSheerlegs, renderLime, renderTiles, siteScaffold, siteKit, siteDoors, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year, sunAt, darkness } from "./time.js";
@@ -22,6 +22,7 @@ import * as E from "./economy.js";
 import { T, res as resName, districtName, hullStage } from "./text.js";
 import { LANTERNS, CAFES, STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
 import { makeWork, districtRect, WORKS, possibleWorks, STATUES, renewable } from "./works.js";
+import { stageOf } from "./buildings.js";
 
 export { path, cellAt, STATUE };
 
@@ -542,14 +543,30 @@ function openPlots(dt) {
   E.note(city, "plot", T("ev.plot", { district: districtName(s.district) }), { at: [s.x, s.y] });
 }
 
-// Scaffolds against the street side of a building being worked on; they come down when it is finished.
+// Scaffolding against the street fronts of a building being worked on (siteScaffold), 8 px higher than what stands of
+// it, and so at last its eaves and 8 px more; it goes up with the house and comes down when the house is finished.
+// Drawn once for each length, side, height and way it falls on the pixel grid.
+const onStreet = (x, y) => matAt(x, y) === M.STREET;
+const wallScafs = new Map();
+function wallScaffoldAt([face, x0, y0, x1, y1], H) {
+  const fx = (((16 * (x0 + y0)) % 1) + 1) % 1,
+    fy = (((8 * (x0 - y0)) % 1) + 1) % 1;
+  const k = `${face},${(x1 - x0).toFixed(3)},${(y1 - y0).toFixed(3)},${H},${fx.toFixed(3)},${fy.toFixed(3)}`;
+  let base = wallScafs.get(k);
+  if (!base) wallScafs.set(k, (base = { d: renderWallScaffold(x0, y0, x1, y1, face, H), x: x0, y: y0 }));
+  const ox = x0 - base.x,
+    oy = y0 - base.y;
+  return { ...base.d, sx: base.d.sx + Math.round(16 * (ox + oy)), sy: base.d.sy + Math.round(8 * (ox - oy)), rect: [base.d.rect[0] + ox, base.d.rect[1] + oy, base.d.rect[2] + ox, base.d.rect[3] + oy] };
+}
 export function scaffold(s) {
   const b = s.b;
   s.scaffolds = [];
-  const H = s.lot.eave + 8;
-  for (const [x, y] of [[(b.bbox[0] * 2 + b.bbox[2]) / 3, b.bbox[1] - 0.55], [(b.bbox[0] + b.bbox[2] * 2) / 3, b.bbox[1] - 0.55], [b.bbox[2] + 0.55, b.y]]) {
-    if (matAt(x, y) !== M.STREET) continue;
-    const sc = withShadow(scaffoldAt(x, y, H), x, y, 14);
+  // (a house done up has its eaves; one going up, what stands, never under a storey and a half)
+  const st = stageOf(s.lot),
+    H = st && s.state !== "renovate" ? Math.max(24, (st.up ? 16 + st.up * st.sh : st.stone) + 8) : s.lot.eave + 8;
+  for (const sec of siteScaffold(b.bbox, onStreet)) {
+    const [, x0, y0, x1, y1] = sec;
+    const sc = withShadow(wallScaffoldAt(sec, H), (x0 + x1) / 2, (y0 + y1) / 2, 14);
     s.scaffolds.push(sc);
     eraProps.push(sc);
   }
@@ -558,17 +575,29 @@ function unscaffold(s) {
   for (const sc of s.scaffolds || []) eraProps.includes(sc) && eraProps.splice(eraProps.indexOf(sc), 1);
   s.scaffolds = [];
 }
-// The site of a building in the works has a small pile of what it is waiting for at its door.
+// The site of a building in the works: while the ruin is cleared, a heap of its rubble at the door; from then on the
+// builders' kit, one of each, along its fronts (siteKit): a ladder against the wall, the sheerlegs, lime, tiles and
+// timber. Each drawn once for the site.
 const sitePiles = new Map();
 function sitePile(s) {
-  if (!sitePiles.has(s.bid)) {
-    const [x, y] = [s.b.x, s.b.bbox[1] - 0.7];
-    if (matAt(x, y) !== M.STREET) return sitePiles.set(s.bid, null), null;
-    const seed = Math.floor(hash(s.bid, 3, 3) * 1e9);
-    const kind = s.state === "ruin" ? (s.phase ? "stones" : "rubble") : "timber";
-    sitePiles.set(s.bid, withShadow(kind === "timber" ? renderTimber(x, y) : kind === "stones" ? renderStones(x, y, seed) : renderRubble(x, y, seed), x, y, 18));
+  const clearing = s.state === "ruin" && !s.phase;
+  const key = s.bid * 2 + (clearing ? 0 : 1);
+  if (!sitePiles.has(key)) {
+    const out = [];
+    if (clearing) {
+      const [x, y] = [s.b.x, s.b.bbox[1] - 0.7];
+      if (onStreet(x, y)) out.push(withShadow(renderRubble(x, y, Math.floor(hash(s.bid, 3, 3) * 1e9)), x, y, 18));
+    } else {
+      const kit = siteKit(s.b.bbox, onStreet, siteDoors(s.b, buildingLots(s.b), buildings), siteScaffold(s.b.bbox, onStreet));
+      for (const { kind, face, x, y } of kit) {
+        const d = kind === "ladder" ? renderLadder(x, y, face) : kind === "sheerlegs" ? renderSheerlegs(x, y, face) : kind === "lime" ? renderLime(x, y) : kind === "tiles" ? renderTiles(x, y, face) : renderTimber(x, y, 0.3, [[2, 0], [1, 4.5]]);
+        out.push(withShadow(d, x, y, kind === "ladder" || kind === "sheerlegs" ? 0 : 10));
+      }
+    }
+    sitePiles.delete(s.bid * 2 + (clearing ? 1 : 0)); // (the other's, if it was made)
+    sitePiles.set(key, out);
   }
-  return sitePiles.get(s.bid);
+  return sitePiles.get(key);
 }
 
 // ---- boats ----
@@ -958,6 +987,7 @@ function stepBuilding() {
     // how far this stage stands: for the walls and the frame their height, for the roof its tiles
     const f = ph.name === "clear" || ph.name === "roof" ? q / 3 : (q + 1) / 3;
     for (const l of buildingLots(s.b)) l.build = { ph: ph.name, f };
+    if (s.scaffolds?.length) unscaffold(s), scaffold(s); // (the scaffold goes up with the house)
     hooksRef?.onBuild?.(s.b.ci);
   }
 }
@@ -1688,6 +1718,20 @@ export function stepLife(dt, t) {
   }
   const dust = (city.dust = city.dust || []);
   for (let k = dust.length - 1; k >= 0; k--) if ((dust[k].t += dt) > 1.4) dust.splice(k, 1);
+  // a puff a builder's hammer has just raised (somewhere over the house) comes off the timber he is at: from his hands,
+  // a little in front of him, at the nearest builder working within two tiles and a half
+  for (const d of dust) {
+    if (d.at || d.t > 0.3) continue;
+    d.at = 1;
+    let best = null,
+      bd = 2.5;
+    for (const p of people) {
+      if (!p.site || (p.act?.anim !== "hammer" && p.act?.anim !== "saw")) continue;
+      const e = Math.hypot(p.x - d.x, p.y - d.y);
+      if (e < bd) (bd = e), (best = p);
+    }
+    if (best) (d.x = best.x + (Math.random() - 0.5) * 0.5), (d.y = best.y - 0.15 - Math.random() * 0.3), (d.z = 7 + Math.random() * 4); // (not the run's chance: this is only drawn)
+  }
 }
 
 // Something put up in the scene (a scaffold, a pile of goods, a statue, a stall) fades in over half a
@@ -1735,10 +1779,7 @@ export function drawables(t) {
   // the works yard's piles
   for (const p of piles) if (city.stock[p.res] >= p.mark) out.push(fresh(p.s));
   // what a building site is waiting for lies at its door until the work is done
-  for (const s of city.sites) if (!s.done && s.state !== "renovate" && s.b) {
-    const pl = sitePile(s);
-    if (pl) out.push(fresh(pl));
-  }
+  for (const s of city.sites) if (!s.done && s.state !== "renovate" && s.b) for (const pl of sitePile(s)) out.push(fresh(pl));
   firstDrawn = true;
   out.push(...personDrawables());
   for (const f of city.fires || []) out.push(fireDrawable(f, t));
@@ -1796,7 +1837,7 @@ function dustDrawables() {
   }
   const out = [];
   for (const list of groups.values()) {
-    const pts = list.map((d) => [...toScreen(d.x, d.y, 6 + d.t * 14).map(Math.round), d.t]);
+    const pts = list.map((d) => [...toScreen(d.x, d.y, (d.z ?? 6) + d.t * 14).map(Math.round), d.t]);
     const x0 = Math.min(...pts.map((p) => p[0])) - 1,
       y0 = Math.min(...pts.map((p) => p[1])) - 1,
       w = Math.max(...pts.map((p) => p[0])) - x0 + 5,

@@ -48,6 +48,7 @@ const FRAMES = [
   ["torreao", 55, 6, 1, 12],
   ["torre-parish", 91, 68, 4, 12],
   ["works", 112, 58, 3, 12],
+  ["cage-tower", 98, 8, 2, 12], // the Torreão Oriental in its cage, as the city is found
   ["yards", 24, 38, 3, 12],
   ["edge-north", 76, 92, 1, 12],
   ["edge-east", 150, 30, 1, 12],
@@ -151,6 +152,48 @@ const LATER = [
   ["later-lamps-night", 76, 58, 2, 22, null],
 ];
 
+// The houses going up near (x, y), put through the stages of building in turn, nearest the viewer last: the stone walls
+// rising, the cage framed a third, two thirds and all the way, the rafters bare, the tiles a third and two thirds up.
+// Each is given its site, the scaffold and kit of one, and its block is drawn again; the clock stays stopped.
+const STAGE_LIST = [["ruin", "walls", 1 / 3], ["ruin", "walls", 1], ["cage", "frame", 1 / 3], ["cage", "frame", 2 / 3], ["cage", "frame", 1], ["cage", "roof", 0], ["cage", "roof", 1 / 3], ["cage", "roof", 2 / 3]];
+const stages = (x, y) => `(async()=>{
+  const W=await import('/src/world.js'),L=await import('/src/life.js'),E=await import('/src/economy.js');
+  const list=${JSON.stringify(STAGE_LIST)};
+  const near=W.buildings.filter(b=>!b.landmark&&b.style==='pombal'&&(b.state==='cage'||b.state==='ruin')&&Math.abs(b.x-${x})<10&&Math.abs(b.y-${y})<8).sort((a,b)=>(b.x-b.y)-(a.x-a.y));
+  const cis=new Set();
+  near.forEach((b,i)=>{
+    const [state,ph,f]=list[i%list.length];
+    W.setBuilding(b,state);
+    for(const l of W.buildingLots(b)) l.build={ph,f};
+    let s=city.sites.find(q=>q.bid===b.id&&!q.done);
+    if(!s){s=E.makeSite(b.id,state);city.sites.push(s);}
+    s.state=state;s.phase=E.PHASES[state].findIndex(p=>p.name===ph);
+    const q=ph==='roof'?f*3:f*3-1;s.work=E.PHASES[state][s.phase].work*(q+0.5)/3;s.buildKey=state+':'+ph+':'+Math.round(q);
+    L.scaffold(s);
+    cis.add(b.ci);
+  });
+  for(const ci of cis) redraw(ci);
+  await new Promise(r=>setTimeout(r,4000));
+  const T=await import('/src/time.js');T.anim.t+=5; // (what was put up fades in on the animation clock, stopped with the city)
+  return near.length;
+})()`;
+// name, x, y, zoom, hour: the sites near the middle of the view in their stages
+const STAGED = [
+  ["stages", 112, 58, 3, 12],
+  ["stages-one", 112, 58, 1, 12],
+  ["stages-half", 112, 58, 0.5, 16.5],
+  ["stages-late", 112, 58, 2, 17],
+  ["stages-night", 112, 58, 2, 22],
+];
+
+// The city as it is played: let run for five seconds at speed 1, so that every site has the stage its work has reached
+// (the other framings stop the clock before the first frame, when the cages stand as the city was laid out).
+const PLAYED = [
+  ["played-noon", 76, 28, 0.5, 12.5],
+  ["played-works", 112, 58, 3, 12],
+  ["played-tower", 98, 8, 2, 12],
+];
+
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8" };
 const server = createServer(async (q, s) => {
   const p = decodeURIComponent(q.url.split("?")[0]);
@@ -241,7 +284,7 @@ const frame = async (name, x, y, z, h, calm = false) => {
 };
 const fps = (secs) => ev(`new Promise(r=>{let n=0,t0=performance.now();const f=(t)=>{n++;if(t-t0>=${secs * 1000})r(Math.round(n/((t-t0)/1000)*10)/10);else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
 const want = (n) => !only || only.includes(n);
-const names = [...FRAMES.map((f) => f[0]), "follow", "follow-night", "glide-night", "cost", ...LATER.map((f) => f[0])];
+const names = [...FRAMES.map((f) => f[0]), "follow", "follow-night", "glide-night", "cost", ...LATER.map((f) => f[0]), ...STAGED.map((f) => f[0]), ...PLAYED.map((f) => f[0])];
 const unknown = (only || []).filter((n) => !names.includes(n));
 if (unknown.length) (console.error(`unknown name: ${unknown.join(", ")}\nthe names are: ${names.join(", ")}`), process.exit(2));
 
@@ -363,6 +406,21 @@ try {
       await sleep(1500); // the camera eases to them
       await shoot(fname);
     }
+  }
+
+  if (PLAYED.some(([n]) => want(n))) {
+    await open();
+    await setHour(12);
+    await ev("clock.speed=1;clock.paused=false;1");
+    await sleep(5000);
+    await ev("clock.paused=true;1");
+    await sleep(3000); // (the blocks drawn again for their stages)
+    for (const [name, x, y, z, h] of PLAYED) if (want(name)) await frame(name, x, y, z, h);
+  }
+  if (STAGED.some(([n]) => want(n))) {
+    await open();
+    console.log("staged", await ev(stages(112, 58)));
+    for (const [name, x, y, z, h] of STAGED) if (want(name)) await frame(name, x, y, z, h);
   }
 
   // each later look from a fresh city of 1862, so that none shows what another set going
