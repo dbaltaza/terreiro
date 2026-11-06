@@ -103,8 +103,15 @@ test("the kit at a site's door stands on ground that can be walked or built on, 
     const free = (x, y) => matAt(x, y) === M.STREET; // (as life.js puts it down)
     const doors = siteDoors(b, buildingLots(b), buildings);
     const kit = siteKit(b.bbox, free, doors, siteScaffold(b.bbox, free));
-    sites++;
-    placed += kit.length > 0;
+    // (the kit goes on the fronts the viewer sees: a site with neither on the street has none)
+    const [x0, y0, x1, y1] = b.bbox;
+    let seen = false;
+    for (const a of [0.3, 0.4, 0.5, 0.6, 0.7]) {
+      const [sx, ey] = [x0 + (x1 - x0) * a, y0 + (y1 - y0) * a];
+      seen ||= (free(sx, y0 - 0.05) && free(sx, y0 - 0.7)) || (free(x1 + 0.05, ey) && free(x1 + 0.7, ey));
+    }
+    sites += seen;
+    placed += seen && kit.length > 0;
     for (const k of kit) {
       for (const [x, y] of k.foot) {
         const m = matAt(x, y);
@@ -116,6 +123,6 @@ test("the kit at a site's door stands on ground that can be walked or built on, 
       }
     }
   }
-  assert.ok(sites > 20, `${sites} sites`);
-  assert.ok(placed / sites > 0.8, `a kit at ${placed} of ${sites} sites`);
+  assert.ok(sites > 20, `${sites} sites with a front on the street the viewer sees`);
+  assert.ok(placed / sites > 0.8, `a kit at ${placed} of ${sites} of them`);
 });

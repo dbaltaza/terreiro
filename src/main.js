@@ -5,7 +5,7 @@ import { buildShore, CHUNK, paving, SHADE_R } from "./ground.js";
 import { drawBoatShadow } from "./boatshadow.js";
 import { drawBoatReflection, goldenHour } from "./reflect.js";
 import { BACKDROP, SKY, airCss, skyLight, drawAerial, darkenLand, drawFarLights, farClearness, eveningLight, landDim } from "./backdrop.js";
-import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
+import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, siteKitsOf, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
 import { venue } from "./places.js";
 import { possibleWorks, makeWork } from "./works.js";
 import { people, selected, select, personAt, proclaim, inspection, marketMoved, marketToArcades, moreShipwrights, migrate, room, moveOut, onSession, ballots, voted, vetoed, interesting } from "./agents.js";
@@ -511,7 +511,7 @@ function castShadows(list, v) {
       continue;
     }
     const foot = d.shadow;
-    if (!foot || d.noCast) continue; // (a site's kit: a little thing, many of them, its shadow not worth the frame)
+    if (!foot) continue;
     const open = 1 - shadeAtScreen(foot[0], foot[1]);
     if (open <= 0.05) continue;
     const H = Math.min(foot[1] - d.sy, d.clipH ?? d.h, d.h);
@@ -1373,6 +1373,7 @@ function draw(d) {
   if (d.overId !== undefined) shadeOverSprite(d);
   else if (d.shadow && d.h < 60) shadeSmall(d);
   d.after?.(ctx, anim.t);
+  if (d.cid !== undefined && d.reveal === undefined) for (const k of siteKitsOf(d)) draw(k); // (the builders' kit at a house's door, with the house)
 }
 // Someone or something small standing in the shade of a building is in the shade too: its own picture, darkened
 // (made once for each, kept), laid over it as far as the shade at its foot goes.

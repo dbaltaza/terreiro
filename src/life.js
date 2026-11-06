@@ -592,8 +592,7 @@ function kitArt({ kind, face, x, y }) {
   return { ...base.d, sx: base.d.sx + Math.round(16 * (ox + oy)), sy: base.d.sy + Math.round(8 * (ox - oy)), rect: [base.d.rect[0] + ox, base.d.rect[1] + oy, base.d.rect[2] + ox, base.d.rect[3] + oy] };
 }
 // A site's kit (along one front), as one picture: the pieces from the back to the front, the box of their ground
-// together for its place among the houses (a site's kit costs the frame one thing to sort, as its pile did), and the
-// foot of its bulkiest piece for the shade it stands in. It casts no shadow of its own: there are a hundred of them.
+// together, and the foot of its bulkiest piece for the shade it stands in.
 function kitSprite(pieces) {
   const arts = pieces.map((k) => ({ k, a: kitArt(k) })).sort((p, q) => p.k.x - p.k.y - (q.k.x - q.k.y));
   const sx = Math.min(...arts.map(({ a }) => a.sx)),
@@ -606,7 +605,17 @@ function kitSprite(pieces) {
   const rect = [Math.min(...arts.map(({ a }) => a.rect[0])), Math.min(...arts.map(({ a }) => a.rect[1])), Math.max(...arts.map(({ a }) => a.rect[2])), Math.max(...arts.map(({ a }) => a.rect[3]))];
   const big = pieces.find((k) => k.kind !== "ladder" && k.kind !== "sheerlegs") || pieces[0];
   const [fx, fy] = toScreen(big.x, big.y);
-  return { canvas, sx, sy, w, h, rect, shadow: [Math.round(fx), Math.round(fy), 4], noCast: true };
+  return { canvas, sx, sy, w, h, rect, shadow: [Math.round(fx), Math.round(fy), 4] };
+}
+// The kit at the doors of the sites in a block, to be drawn straight after the piece of the block (`part`, its sprite)
+// that holds each site's house: a hundred little things among the houses cost the frame too dear to sort one by one,
+// and what stands at a house's foot is drawn with it. (Made again each frame by drawables.)
+const kitsByCi = new Map();
+export function siteKitsOf(part) {
+  const list = kitsByCi.get(part.cid);
+  if (!list) return [];
+  const [x0, y0, x1, y1] = part.rect;
+  return list.filter(([s]) => s.lot.x0 < x1 && s.lot.x1 > x0 && s.lot.y0 < y1 && s.lot.y1 > y0 && (s.lot.x0 + s.lot.x1) / 2 >= x0 && (s.lot.x0 + s.lot.x1) / 2 < x1 && (s.lot.y0 + s.lot.y1) / 2 >= y0 && (s.lot.y0 + s.lot.y1) / 2 < y1).map(([, k]) => k);
 }
 // The site of a building in the works: while the ruin is cleared, a heap of its rubble at the door; from then on the
 // builders' kit, one of each, along its fronts (siteKit): a ladder against the wall, the sheerlegs, lime, tiles and
@@ -1808,8 +1817,10 @@ export function drawables(t) {
   if (venue.kind === "arcades") for (const st of arcadeStalls) out.push(level(st));
   // the works yard's piles
   for (const p of piles) if (city.stock[p.res] >= p.mark) out.push(fresh(p.s));
-  // what a building site is waiting for lies at its door until the work is done
-  for (const s of city.sites) if (!s.done && s.state !== "renovate" && s.b) for (const pl of sitePile(s)) out.push(fresh(pl));
+  // what a building site is waiting for lies at its door until the work is done: drawn with its house (siteKitsOf)
+  kitsByCi.clear();
+  for (const s of city.sites)
+    if (!s.done && s.state !== "renovate" && s.b) for (const pl of sitePile(s)) (kitsByCi.get(s.b.ci) || (kitsByCi.set(s.b.ci, []), kitsByCi.get(s.b.ci))).push([s, fresh(pl)]);
   firstDrawn = true;
   out.push(...personDrawables());
   for (const f of city.fires || []) out.push(fireDrawable(f, t));

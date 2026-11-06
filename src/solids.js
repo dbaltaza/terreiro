@@ -337,14 +337,15 @@ const KIT = [
   ["tiles", 0.36, 0.2],
   ["timber", 0.46, 0.34],
 ];
-// Where each thing of the kit stands: along one front on the street, the seen ones first (the first that takes more
-// of it than any after), on ground `free` says can take it, clear of the doors (a person's width and a little) and of
-// the scaffold's sections, and not on each other. What finds no room is left out. Each { kind, face, x, y, rad, foot },
-// `foot` the points of ground it covers. (One front, so that a site's kit is one thing among the houses.)
+// Where each thing of the kit stands: along one of the two fronts the viewer sees (south, then east, whichever takes
+// more of it) where it is on the street, on ground `free` says can take it, clear of the doors (a person's width and a
+// little) and of each other, the sheerlegs clear of the scaffold too (the rest may be kept in under it). What finds no
+// room is left out. Each { kind, face, x, y, rad, foot }, `foot` the points of ground it covers. (One front, in front of
+// the house: the kit is drawn with it.)
 export function siteKit(bbox, free, doors, scaffold = []) {
   const inRect = ([x, y], r, [, a, b, c, d]) => x > a - r && x < c + r && y > b - r && y < d + r;
   let best = [];
-  for (const [face, at, run] of FRONTS) {
+  for (const [face, at, run] of FRONTS.slice(0, 2)) {
     const placed = [];
     const [a0, a1] = run(bbox);
     for (const [kind, out, rad] of KIT) {
@@ -354,7 +355,7 @@ export function siteKit(bbox, free, doors, scaffold = []) {
         if (!foot.every(([x, y]) => free(x, y))) continue;
         if (doors.some(([x, y]) => Math.hypot(c[0] - x, c[1] - y) < rad + 0.4)) continue;
         if (placed.some((p) => Math.hypot(c[0] - p.x, c[1] - p.y) < rad + p.rad + 0.04)) continue;
-        if (kind !== "ladder" && scaffold.some((r) => inRect(c, rad, r))) continue; // (the ladder may stand in the scaffold)
+        if (kind === "sheerlegs" && scaffold.some((r) => inRect(c, rad, r))) continue; // (the rest may stand in under the scaffold)
         placed.push({ kind, face, x: c[0], y: c[1], rad, foot });
         break;
       }
