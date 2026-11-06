@@ -56,8 +56,8 @@ test("a cage being framed shows the ground through it", () => {
   }
 });
 
-test("so does its stone ground floor going up", () => {
-  for (const f of [1 / 3, 2 / 3, 1]) assert.ok(seenThrough(house("ruin", { ph: "walls", f })) > 0.05, `the walls at ${f.toFixed(2)}`);
+test("so does its stone ground floor going up, between its rooms and its first joists", () => {
+  for (const f of [1 / 3, 2 / 3, 1]) assert.ok(seenThrough(house("ruin", { ph: "walls", f })) > 0.02, `the walls at ${f.toFixed(2)}`);
 });
 
 test("the stages follow the work: the frame rises, the lime fills it from the bottom, then the rafters and tiles", () => {

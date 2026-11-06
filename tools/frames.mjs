@@ -192,6 +192,7 @@ const PLAYED = [
   ["played-noon", 76, 28, 0.5, 12.5],
   ["played-works", 112, 58, 3, 12],
   ["played-tower", 98, 8, 2, 12],
+  ["played-close", 115, 53.5, 4, 12],
 ];
 
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8" };

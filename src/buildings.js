@@ -632,7 +632,13 @@ function cage(l, st, x, y, z) {
   pIn = (l.y1 - y < d || x - l.x0 < d) && y - l.y0 >= d && l.x1 - x >= d;
   if (z <= st.stone) {
     pC = C.STONE;
-    if (Math.min(ex, ey) <= 0.22) return true;
+    if (Math.min(ex, ey) <= 0.22) {
+      if (st.stone >= 16) return true;
+      // the walls still rising: the corners laid a course ahead, a block here and there still to come on the top course
+      const along = ex < ey ? y : x;
+      return z <= st.stone - 3 + (Math.max(ex, ey) < 0.5 ? 3 : hash(Math.floor(along * 4), Math.floor(st.stone), 96) < 0.6 ? 3 : 0);
+    }
+    if (partition(l, x, y)) return (pIn = true), true;
     pAir++;
     return false;
   }
@@ -673,6 +679,22 @@ function cage(l, st, x, y, z) {
   if (inner > 0.025 && hash(Math.floor(a / PITCH), k, ex < ey ? 94 : 95) < limeOf(st, k + 1)) return (pC = C.LIME), true;
   pAir++;
   return false;
+}
+
+// The inner walls of a house's stone ground floor: a spine wall down its length and cross walls about every 1.6 tiles,
+// a doorway through the spine into each room. Laid with the outer walls, so that a ground floor going up reads as a
+// house's plan, not a yard.
+function partition(l, x, y) {
+  const wide = l.x1 - l.x0 >= l.y1 - l.y0,
+    along = wide ? x - l.x0 : y - l.y0,
+    across = wide ? y - l.y0 : x - l.x0,
+    len = wide ? l.x1 - l.x0 : l.y1 - l.y0,
+    dep = wide ? l.y1 - l.y0 : l.x1 - l.x0;
+  const n = Math.max(1, Math.round(len / 1.6)),
+    room = len / n,
+    u = along / room;
+  if (Math.abs(across - dep / 2) < 0.1) return Math.abs(frac(u) - 0.5) * room > 0.22; // the spine, and its doorways
+  return dep > 2 && Math.abs(u - Math.round(u)) * room < 0.1 && Math.round(u) > 0 && Math.round(u) < n;
 }
 
 // The colour of a cage at the point last found solid, seen from `face`, in the light it is drawn in. The far walls,
