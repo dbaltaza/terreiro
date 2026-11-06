@@ -99,6 +99,20 @@ test("the scaffold stands at least as high as the frame of a cage found standing
     }
 });
 
+test("a cage with a courtyard cut out of it is framed along the courtyard too, not walled in timber", () => {
+  // the east wing of the square: its south lot, in its cage, round the end of the courtyard (96.5 to 98.5, from 16)
+  const c = complexes.find((q) => q.lots.some((l) => l.x0 === 93 && l.y0 === 12.5 && l.state === "cage"));
+  const l = c.lots.find((q) => q.x0 === 93 && q.y0 === 12.5);
+  renderComplex(c);
+  const g = heightGrid(c, W, R * 2),
+    at = (x, y) => g.data[(Math.floor((y - W.y0) * R * 2) - g.j0) * g.nx + Math.floor((x - W.x0) * R * 2) - g.i0];
+  // the cells along the courtyard's west wall, inside the lot: a post one in four, not a wall of timber
+  const along = [];
+  for (let y = 16.0625; y < l.y1; y += 0.125) along.push(at(96.4375, y));
+  const tall = along.filter((h) => h >= l.eave).length;
+  assert.ok(tall > 0 && tall <= along.length / 2, `${tall} of ${along.length} cells stand to the eaves`);
+});
+
 test("a finished house is solid", () => {
   assert.equal(seenThrough(house("done")), 0);
 });

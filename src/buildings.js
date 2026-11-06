@@ -555,7 +555,7 @@ function solid(g, x, y, z) {
   if (probe(g, x, y) < 0) return false;
   const l = g.c.lots[pK];
   if (pT && z <= pH) return true;
-  if (l.cs) return cage(l, l.cs, x, y, z);
+  if (l.cs) return cage(g, l, l.cs, x, y, z);
   if (z > pH) return false;
   if (l.state === "done") return true;
   const ex = Math.min(x - l.x0, l.x1 - x),
@@ -621,29 +621,43 @@ export const limeOf = (st, k) => Math.min(1, Math.max(0, (st.lime - k) / 1.5));
 const C = { TIMBER: 1, LIME: 2, JOIST: 3, RAFTER: 4, STONE: 5, TILE: 6 };
 let pC = 0,
   pIn = false,
+  pSide = "S",
   pAir = 0;
 const FRAME = 0.06, // the depth of a cage's timbers, in tiles
   INFILL = 0.11; // and of the lime between them, from a little behind their face
 const PITCH = 8; // posts, joists and rafters every half tile (8 px)
 const near = (v, pitch, half) => Math.abs(v - Math.round(v / pitch) * pitch) < half; // within `half` of a multiple of `pitch`
 
+// Which way the wall of lot l at (x, y) faces ("S", "E", "N" or "W"), from the slope of the distance to the outside:
+// a lot's own edges would not know of a courtyard cut out of it, and would run its walls the wrong way.
+function sideAt(g, l, x, y) {
+  const i = Math.floor((x - g.bx0) * G),
+    j = Math.floor((y - g.by0) * G),
+    gr = l.rg;
+  const gx = dAt(g, i + 1, j, gr) - dAt(g, i - 1, j, gr),
+    gy = dAt(g, i, j + 1, gr) - dAt(g, i, j - 1, gr);
+  return Math.abs(gx) > Math.abs(gy) ? (gx > 0 ? "W" : "E") : gy > 0 ? "S" : "N";
+}
 // A house going up, at (x, y, z) in lot l, at stage st. The stone ground floor, walled round; on it the gaiola,
 // the Pombaline cage: on each face posts every half tile, a beam at each floor, and a St Andrew's cross in every panel
 // between them, the panels filled with lime as the work goes on; inside, the joists of the first floor and of the
 // last across the shorter span, half a tile apart, and nothing else, so that the ground shows through; on
 // top, the rafters every half tile with a purlin every 9 px up the slope, and the tiles laid from the eaves.
-function cage(l, st, x, y, z) {
+function cage(g, l, st, x, y, z) {
   const ex = Math.min(x - l.x0, l.x1 - x),
     ey = Math.min(y - l.y0, l.y1 - y);
-  // (seen from inside: the north and west walls, whose outer faces look away from the viewer)
-  const d = z <= 16 ? 0.22 : INFILL;
-  pIn = (l.y1 - y < d || x - l.x0 < d) && y - l.y0 >= d && l.x1 - x >= d;
+  // which way the wall at hand faces, and so which way it runs; seen from inside, the north and west walls, whose outer
+  // faces look away from the viewer
+  pSide = sideAt(g, l, x, y);
+  const runsY = pSide === "E" || pSide === "W",
+    inner = inFrom(l);
+  pIn = (pSide === "N" || pSide === "W") && inner < (z <= 16 ? 0.22 : INFILL);
   if (z <= st.stone) {
     pC = C.STONE;
-    if (Math.min(ex, ey) <= 0.22) {
+    if (inner <= 0.22) {
       if (st.stone >= 16) return true;
       // the walls still rising: the corners laid a course ahead, a block here and there still to come on the top course
-      const along = ex < ey ? y : x;
+      const along = runsY ? y : x;
       return z <= st.stone - 3 + (Math.max(ex, ey) < 0.5 ? 3 : hash(Math.floor(along * 4), Math.floor(st.stone), 96) < 0.6 ? 3 : 0);
     }
     if (partition(l, x, y)) return (pIn = true), true;
@@ -651,14 +665,13 @@ function cage(l, st, x, y, z) {
     return false;
   }
   const top = st.up ? 16 + st.up * st.sh : st.stone;
-  const inner = inFrom(l);
   if (z > top + 1.5) {
     // the roof
     if (!st.rafters || pH - z >= 1.5) return false;
     if (z - l.eave < st.tiles * (l.cap || 12)) return (pC = C.TILE), true;
     pC = C.RAFTER;
     if (Math.abs(ex - ey) < 0.06) return true; // a hip
-    if (near((ex < ey ? y : x) * 16, PITCH, 0.85)) return true; // a rafter
+    if (near((runsY ? y : x) * 16, PITCH, 0.85)) return true; // a rafter
     return (z - l.eave) % 9 < 1; // a purlin
   }
   if (z <= 16) return (pAir++, false); // (the ground floor not yet floored over)
@@ -675,7 +688,7 @@ function cage(l, st, x, y, z) {
     return false;
   }
   if (k >= st.up || inner >= INFILL) return (pAir++, false);
-  const a = (ex < ey ? y : x) * 16;
+  const a = (runsY ? y : x) * 16;
   if (inner < FRAME) {
     pC = C.TIMBER;
     if (ex < FRAME && ey < FRAME) return true; // the corner post
@@ -686,7 +699,7 @@ function cage(l, st, x, y, z) {
     if (!pIn && (Math.abs(s - v) < 0.75 || Math.abs(st.sh - s - v) < 0.75)) return true;
   }
   // the panel, filled or not (the lime set back a little behind the face of the timbers, and as deep again behind them)
-  if (inner > 0.025 && hash(Math.floor(a / PITCH), k, ex < ey ? 94 : 95) < limeOf(st, k + 1)) return (pC = C.LIME), true;
+  if (inner > 0.025 && hash(Math.floor(a / PITCH), k, runsY ? 94 : 95) < limeOf(st, k + 1)) return (pC = C.LIME), true;
   pAir++;
   return false;
 }
@@ -721,7 +734,7 @@ function cageColor(l, face, x, y, z) {
   else col = TIMBER;
   // (a wall's face from the lot's own lines, not from the probe: the side of a thin timber on a south wall is not an
   // east wall; the lime's rough top, between the timbers, is in their shade)
-  const wallFace = Math.min(x - l.x0, l.x1 - x) < Math.min(y - l.y0, l.y1 - y) ? "E" : "S";
+  const wallFace = pSide === "E" || pSide === "W" ? "E" : "S";
   col = shade(col, face !== "top" ? LIGHT[wallFace] : pC === C.LIME ? 0.84 : 1.06);
   if (pIn) col = shade(col, 0.72);
   if (pC === C.JOIST) col = shade(col, 0.7 + 0.3 * Math.min(1, z / (16 + st.up * st.sh)));
@@ -1968,11 +1981,13 @@ function castOf(g, l, x, y) {
     ey = Math.min(y - l.y0, l.y1 - y);
   const top = st.up ? 16 + st.up * st.sh + 1.5 : st.stone;
   probe(g, x, y);
-  if (st.rafters && pH > top && (pH - l.eave < st.tiles * (l.cap || 12) || Math.abs(ex - ey) < 0.07 || frac(((ex < ey ? y : x) * 16) / PITCH) < 0.25)) return pH;
-  const edge = Math.min(ex, ey);
+  const side = sideAt(g, l, x, y),
+    a = (side === "E" || side === "W" ? y : x) * 16;
+  if (st.rafters && pH > top && (pH - l.eave < st.tiles * (l.cap || 12) || Math.abs(ex - ey) < 0.07 || frac(a / PITCH) < 0.25)) return pH;
+  const edge = inFrom(l);
   if (edge > 0.22) return 0;
   if (edge > 0.125 || !st.up) return st.stone;
-  if ((ex < 0.125 && ey < 0.125) || frac(((ex < ey ? y : x) * 16) / PITCH) < 0.25) return top;
+  if ((ex < 0.125 && ey < 0.125) || frac(a / PITCH) < 0.25) return top;
   let filled = 0;
   while (filled < st.up && limeOf(st, filled + 1) >= 1) filled++;
   return filled ? 16 + filled * st.sh : st.stone;
