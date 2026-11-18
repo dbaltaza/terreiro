@@ -1,6 +1,6 @@
 // Ground, quay walls and water surface, rendered into screen chunks.
 import { TW, TH, hash, noise, shade, mix, hex, frac, BAYER } from "./iso.js";
-import { W, M, R, NX, NY, matAt, groundH, WATER_Z, shoreY, waterAt } from "./world.js";
+import { W, M, R, NX, NY, mat, matAt, groundH, WATER_Z, shoreY, waterAt } from "./world.js";
 
 export const CHUNK = 256;
 const BELOW = 40; // how far below the map a ray may go: a step runs down under the water
@@ -259,7 +259,7 @@ function patches(x, y, k, base, dark, light) {
 //   the "Mar Largo", the first calçada portuguesa.
 // (`laid`: while the city is paving the Praça, how far the calçada has spread from where the masons
 // began, PAVE_AT, from 0 to 1)
-export const paving = { praca: "earth", rossio: "earth", squares: "earth", laid: 0, ribeira: "yard" };
+export const paving = { praca: "earth", rossio: "earth", squares: "earth", laid: 0, ribeira: "yard", footways: "lioz" };
 export const PAVE_AT = [68, 14];
 // the ground of the Ribeira das Naus: the yard, its slipways and its beach (a lawn and stone steps once it
 // is given back to the city: paving.ribeira, set by life.js)
@@ -411,6 +411,136 @@ function riverside(m, x, y) {
   if (y < 1.6) return frac(x * 1.5) < 0.05 ? P.liozLine : stone(43); // the walk along the river
   return patches(x, y, 44, LAWN[0], LAWN[1], LAWN[2]);
 }
+// ---- Footways ----
+// The Pombaline plan gave the streets of the Baixa raised footways along the house fronts, among the first in Europe: here, a
+// strip of pale lioz slabs along every front on a street, 0.6 to 0.8 tile wide as the street is narrow or broad, ending in a
+// 1 px dark kerb line, with a 1 px lit edge on it where its kerb faces the light (and the eye), south or east. They turn round
+// the corners of the blocks, rounded. From about 1850 those of the Rua Augusta and of the streets round the Terreiro's arcaded
+// wings are laid in calçada, white setts with a black wave along them. Drawn only: the street is walked as it was. Not on a
+// square (the Terreiro's ground is its own), nor along the river front, nor in the arch's opening.
+export const KERB = 1 / 16; // a pixel: a band a sixteenth of a tile across is a pixel tall on the screen, along x as along y
+export const footwayWidth = (street) => (!street || (street > 2.25 && street < 2.75) ? 0.7 : street <= 2.25 ? 0.6 : 0.8);
+export const CALCADA_WAYS = [
+  [75, 36, 78, 92], // the Rua Augusta, from the arch
+  [47, 12.5, 50, 47.5], // beside the Paço's wing
+  [47, 45, 105, 47.5], // behind the north wing
+  [102, 12.5, 105, 47.5], // beside the east wing
+];
+export const footwaysFor = (year) => (year >= 1850 ? "calcada" : "lioz");
+export const waysHere = (x, y) => y >= 11 && !(x >= 74 && x < 79 && y >= 34.5 && y < 36.5);
+const isFront = (m) => m === M.LOT || m === M.SITE;
+// Worked out from the ground's materials once, and again whenever they change (groundChanged): for each cell of the street, how
+// many cells to the nearest front west, east, south and north of it (0: none within 15), and the nearest outer corner of a block,
+// with the footway widths of the two streets that meet at it.
+let wayGrid = null;
+export const groundChanged = () => (wayGrid = null);
+function ways() {
+  if (wayGrid) return wayGrid;
+  const N = NX * NY,
+    dW = new Uint8Array(N),
+    dE = new Uint8Array(N),
+    dS = new Uint8Array(N),
+    dN = new Uint8Array(N),
+    corner = new Int32Array(N),
+    front = (i, j) => i >= 0 && j >= 0 && i < NX && j < NY && isFront(mat[j * NX + i]);
+  for (let j = 0; j < NY; j++) {
+    for (let i = 0, last = -99; i < NX; i++) front(i, j) ? (last = i) : i - last <= 15 && (dW[j * NX + i] = i - last);
+    for (let i = NX - 1, next = 1e9; i >= 0; i--) front(i, j) ? (next = i) : next - i <= 15 && (dE[j * NX + i] = next - i);
+  }
+  for (let i = 0; i < NX; i++) {
+    for (let j = 0, last = -99; j < NY; j++) front(i, j) ? (last = j) : j - last <= 15 && (dS[j * NX + i] = j - last);
+    for (let j = NY - 1, next = 1e9; j >= 0; j--) front(i, j) ? (next = j) : next - j <= 15 && (dN[j * NX + i] = next - j);
+  }
+  const across = (d0, d1, n) => (d0[n] && d1[n] ? (d0[n] + d1[n] - 1) / R : 0); // how wide the street is there, in tiles
+  const vx = [],
+    vy = [],
+    wx = [],
+    wy = [],
+    q = [],
+    best = new Float32Array(N).fill(1e9);
+  for (let J = 1; J < NY; J++)
+    for (let I = 1; I < NX; I++) {
+      // a vertex of the grid with a front in exactly one of the four cells round it: the outer corner of a block
+      const f = [front(I - 1, J - 1), front(I, J - 1), front(I - 1, J), front(I, J)];
+      if (f.filter(Boolean).length !== 1) continue;
+      const k = f.indexOf(true),
+        fx = k & 1 ? 1 : -1,
+        fy = k & 2 ? 1 : -1; // (the block's side of it)
+      const ci = (s) => (s < 0 ? I - 1 : I),
+        cj = (t) => (t < 0 ? J - 1 : J);
+      const v = vx.length;
+      vx.push(W.x0 + I / R);
+      vy.push(W.y0 + J / R);
+      wx.push(footwayWidth(across(dW, dE, cj(fy) * NX + ci(-fx)))); // the footway along the block's side that runs along y, and its street
+      wy.push(footwayWidth(across(dS, dN, cj(-fy) * NX + ci(fx))));
+      q.push([-fx, -fy]);
+      for (let j = J - 4; j < J + 4; j++)
+        for (let i = I - 4; i < I + 4; i++) {
+          if (i < 0 || j < 0 || i >= NX || j >= NY) continue;
+          const d = (i + 0.5 - I) ** 2 + (j + 0.5 - J) ** 2;
+          if (d < best[j * NX + i]) (best[j * NX + i] = d), (corner[j * NX + i] = v + 1);
+        }
+    }
+  return (wayGrid = { dW, dE, dS, dN, corner, vx, vy, wx, wy, q, across });
+}
+// The footway at (x, y), or null: how far from the front (`d`, tiles) and how wide it is there (`w`), which way its kerb faces
+// (nx, ny: from the front out into the street), and how far along it (`along`, tiles; NaN round a corner).
+export function footwayAt(x, y) {
+  if (matAt(x, y) !== M.STREET || !waysHere(x, y)) return null;
+  const g = ways(),
+    i = Math.floor((x - W.x0) * R),
+    j = Math.floor((y - W.y0) * R),
+    n = j * NX + i;
+  let best = null;
+  const take = (d, w, nx, ny, along) => {
+    if (d >= 0 && d < w && (!best || d < best.d)) best = { d, w, nx, ny, along };
+  };
+  const sx = footwayWidth(g.across(g.dW, g.dE, n)),
+    sy = footwayWidth(g.across(g.dS, g.dN, n));
+  if (g.dW[n]) take(x - (W.x0 + (i - g.dW[n] + 1) / R), sx, 1, 0, y);
+  if (g.dE[n]) take(W.x0 + (i + g.dE[n]) / R - x, sx, -1, 0, y);
+  const south = W.y0 + (j - g.dS[n] + 1) / R; // (a front on the river side of y 11 has none: the Casa dos Bicos' back)
+  if (g.dS[n] && south >= 11) take(y - south, sy, 0, 1, x);
+  if (g.dN[n]) take(W.y0 + (j + g.dN[n]) / R - y, sy, 0, -1, x);
+  const v = g.corner[n] - 1;
+  if (v >= 0) {
+    const rx = x - g.vx[v],
+      ry = y - g.vy[v],
+      r = Math.hypot(rx, ry);
+    // round the corner, in the quarter away from the block: its width going from one street's footway to the other's
+    if (r > 0 && rx * g.q[v][0] > 0 && ry * g.q[v][1] > 0) take(r, (g.wx[v] * rx * rx + g.wy[v] * ry * ry) / (r * r), rx / r, ry / r, NaN);
+  }
+  return best;
+}
+const FOOT = {
+  lioz: [hex("#dcd6c7"), hex("#d5cebe"), hex("#e1dbcd")],
+  joint: hex("#c4bcaa"),
+  lit: hex("#f1ece0"),
+  kerb: hex("#6f675a"),
+  white: [hex("#e9e3d4"), hex("#e1dac8"), hex("#efeadf")],
+  black: hex("#4d4842"),
+};
+const inCalcada = (x, y) => paving.footways === "calcada" && CALCADA_WAYS.some((a) => within(a, x, y));
+function footway(fw, x, y) {
+  const { d, w, nx, ny, along } = fw;
+  if (d >= w - KERB) return FOOT.kerb;
+  if (d >= w - 2 * KERB && nx - ny > 0.5) return FOOT.lit; // (its kerb towards the south or the east: lit, and seen)
+  if (inCalcada(x, y)) {
+    // small setts, white, and a black wave along the middle of the footway
+    if (!Number.isNaN(along)) {
+      const c = w / 2 + (w / 2 - 0.17) * Math.sin((along * 2 * Math.PI) / 1.6);
+      if (Math.abs(d - c) < KERB) return FOOT.black;
+    }
+    const h = hash(Math.floor(x * 12), Math.floor(y * 12), 47);
+    return FOOT.white[h < 0.7 ? 0 : h < 0.92 ? 1 : 2];
+  }
+  // lioz slabs laid across it, half a tile long, a fine joint between them
+  if (Number.isNaN(along)) return FOOT.lioz[0];
+  if (frac(along * 2) < KERB * 2) return FOOT.joint;
+  const front = Math.round(nx ? (x - d * nx) * 4 : (y - d * ny) * 4); // (which front it runs along: the slabs of the two sides differ)
+  return FOOT.lioz[Math.floor(hash(Math.floor(along * 2), front, 46) * 3)];
+}
+
 function top(m, x, y) {
   if (paving.ribeira === "public" && (m === M.YARD || m === M.SLIP || m === M.BEACH) && within(RIBEIRA_GROUND, x, y)) return riverside(m, x, y);
   switch (m) {
@@ -421,13 +551,16 @@ function top(m, x, y) {
       if (paving.squares === "calcada") return stones(x, y, CALCADA.white);
       return patches(x, y, 1, C.sand[0], C.sand[1], C.sand[2]);
     case M.STREET: {
-      // irregular cobbles: offset rows of stones about 1 m wide
+      const fw = footwayAt(x, y);
+      if (fw) return footway(fw, x, y);
+      // irregular cobbles: offset rows of stones about 1 m wide (between the footways a little darker and rougher, worn by the wheels)
       const row = Math.floor(y * 3),
         cx = x * 3 + (row % 2) * 0.5 + hash(row, 4) * 0.4;
       const fx = cx - Math.floor(cx),
         fy = y * 3 - row;
-      if (fx < 0.14 || fy < 0.2) return C.gap;
-      return tri(C.cobble, hash(Math.floor(cx), row, 3));
+      const road = waysHere(x, y) ? (hash(Math.floor(cx), row, 39) < 0.2 ? 0.86 : 0.93) : 1;
+      if (fx < 0.14 || fy < 0.2) return road < 1 ? shade(C.gap, 0.9) : C.gap;
+      return shade(tri(C.cobble, hash(Math.floor(cx), row, 3)), road);
     }
     case M.QUAY: {
       const row = Math.floor(y * 1.5),

@@ -5,7 +5,7 @@ import { buildShore, CHUNK, paving, SHADE_R } from "./ground.js";
 import { drawBoatShadow } from "./boatshadow.js";
 import { drawBoatReflection, goldenHour } from "./reflect.js";
 import { BACKDROP, SKY, airCss, skyLight, drawAerial, darkenLand, drawFarLights, farClearness, eveningLight, landDim } from "./backdrop.js";
-import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, siteKitsOf, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
+import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, siteKitsOf, washOf, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
 import { venue } from "./places.js";
 import { possibleWorks, makeWork } from "./works.js";
 import { people, selected, select, personAt, proclaim, inspection, marketMoved, marketToArcades, moreShipwrights, migrate, room, moveOut, onSession, ballots, voted, vetoed, interesting } from "./agents.js";
@@ -158,7 +158,7 @@ function addParts({ ids, parts, heights: hs, chimneys }, reveal) {
       const a = [Math.max(l.x0, p.rect[0]), Math.max(l.y0, p.rect[1]), Math.min(l.x1, p.rect[2]), Math.min(l.y1, p.rect[3])];
       if (a[0] < a[2] && a[1] < a[3] && l.state !== "plan") lots.push(a);
     }
-    const sprite = { canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect, cid: p.id, windows: p.windows, paneSizes: p.paneSizes, paneInfo: p.paneInfo, paneRuns: p.paneRuns, lamps: p.lamps, reveal, lots };
+    const sprite = { canvas: p.bmp, sx: p.sx, sy: p.sy, w: p.bmp.width, h: p.bmp.height, rect: p.rect, cid: p.id, windows: p.windows, paneSizes: p.paneSizes, paneInfo: p.paneInfo, paneRuns: p.paneRuns, lamps: p.lamps, wash: p.wash, reveal, lots };
     sprites.push(sprite);
     receives(sprite, p.zs, p.kinds, p.unders);
   }
@@ -1373,7 +1373,10 @@ function draw(d) {
   if (d.overId !== undefined) shadeOverSprite(d);
   else if (d.shadow && d.h < 60) shadeSmall(d);
   d.after?.(ctx, anim.t);
-  if (d.cid !== undefined && d.reveal === undefined) for (const k of siteKitsOf(d)) draw(k); // (the builders' kit at a house's door, with the house)
+  if (d.cid !== undefined && d.reveal === undefined) {
+    for (const k of siteKitsOf(d)) draw(k); // (the builders' kit at a house's door, with the house)
+    for (const k of washOf(d, anim.t)) (blit(k), shadeWash(d, k)); // the washing in its courtyards
+  }
 }
 // Someone or something small standing in the shade of a building is in the shade too: its own picture, darkened
 // (made once for each, kept), laid over it as far as the shade at its foot goes.
@@ -1401,6 +1404,37 @@ function shadeSmall(d) {
   ctx.globalAlpha = shade * 0.8; // (about four fifths of the ground's: people stay legible in it)
   blit({ ...d, canvas: darkCopy(d.canvas) });
   ctx.globalAlpha = 1;
+}
+// The washing over a courtyard, 32 px up, in its block's shade or out of it: the sun looked for from the middle of its line over the
+// heights of its own block, whose houses round the courtyard are what may stand in the way. (The floor under it is in their shade
+// far more often than it is.) Worked out again as the hour moves.
+function shadeWash(d, k) {
+  const h = hour(),
+    sun = sunAt(h);
+  if (!sun.strength) return;
+  if (!k.lit || Math.abs(k.lit.h - h) > 0.02) k.lit = { h, s: sunBlocked(heightOf.get(d.cid), k.at, sun) };
+  if (k.lit.s < 0.08) return;
+  ctx.globalAlpha = k.lit.s * sun.strength * 0.8;
+  blit({ ...k, canvas: darkCopy(k.canvas) });
+  ctx.globalAlpha = 1;
+}
+function sunBlocked(g, [x, y, z], sun) {
+  if (!g) return 0;
+  let hits = 0;
+  for (const a of [0, 0.06, -0.06]) {
+    const dx = sun.dx * Math.cos(a) - sun.dy * Math.sin(a),
+      dy = sun.dx * Math.sin(a) + sun.dy * Math.cos(a);
+    for (let t = 0.125; t < 14; t += 0.125) {
+      const i = Math.floor((x + dx * t - W.x0) * SHADE_R) - g.i0,
+        j = Math.floor((y + dy * t - W.y0) * SHADE_R) - g.j0;
+      if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) break; // (out of the block: nothing of it in the way)
+      if (g.data[j * g.nx + i] > z + t * sun.rise) {
+        hits++;
+        break;
+      }
+    }
+  }
+  return hits / 3;
 }
 function blit(d, c = ctx, ox = 0, oy = 0) {
   const src = d.src ?? 0,

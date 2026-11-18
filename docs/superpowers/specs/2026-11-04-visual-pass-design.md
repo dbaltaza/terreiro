@@ -76,6 +76,12 @@ Values are starting points tuned by eye on screen; a change of value needs only 
 - Life at height, since about two-thirds of courtyard floors cannot be seen: in one yard in three, 1-2 clotheslines at z = 32 px across 4-8 tiles, with swaying rags, and a vine or orange crown on the far wall. Floor scenes only in yards of at least 8 x 8 tiles.
 - Each street draws from three neighbouring colours, so quarters show at zoom 0.5, with the same eight plasters.
 - Three templates: noble corner (a stone balcony across the first floor), narrow tall house (iron on every floor), plain back-street house.
+- Pavements (passeios), added at the owner's request (2026-11-05):
+  - **Pavements along the Baixa's streets**, as the Pombaline plan made them, among the first in Europe. A raised footway along each house front, about 0.6 to 0.8 tile wide, of pale limestone slabs (lioz) with a 1 px darker kerb line and a 1 px lit edge where the light falls. The carriageway between them is the existing cobbles, a little darker and rougher, so that each street reads as pavement, road, pavement at zoom 1 and as pale lines along the blocks at zoom 0.5.
+  - **After about 1850**, the footways of the main streets and squares (Rua Augusta, the Rossio side, the Terreiro's arcades) turn to calçada portuguesa, the black-and-white stone mosaic Lisbon began laying in the 1840s: small 1 to 2 px setts in a simple wave or band pattern, never noisy. Before 1850, none.
+  - Drawing only. Pavements change no walkable cell, no route and no count. Doors and kits still sit on them. Shadows fall on them, and night ground light (Task 6N) still works on them.
+  - Not on the Terreiro's open square, nor the quay. The square stays empty.
+  - Frames: `street-close` (zoom 3 on a Baixa street at noon), `street-1860` (the same in 1860), read with `baixa`, `city-noon`, `terreiro-late` and `baixa-night`.
 
 ## Left for later
 

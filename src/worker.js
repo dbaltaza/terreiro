@@ -14,7 +14,7 @@ onmessage = ({ data }) => {
     heights = [],
     chimneys = [];
   for (const id of ids) {
-    for (const p of renderComplex(complexes[id])) parts.push({ id, bmp: p.canvas.transferToImageBitmap(), sx: p.sx, sy: p.sy, rect: p.rect, windows: p.windows, paneSizes: p.paneSizes, paneInfo: p.paneInfo, paneRuns: p.paneRuns, lamps: p.lamps, zs: p.zs, kinds: p.kinds, unders: p.unders });
+    for (const p of renderComplex(complexes[id])) parts.push({ id, bmp: p.canvas.transferToImageBitmap(), sx: p.sx, sy: p.sy, rect: p.rect, windows: p.windows, paneSizes: p.paneSizes, paneInfo: p.paneInfo, paneRuns: p.paneRuns, lamps: p.lamps, wash: p.wash, zs: p.zs, kinds: p.kinds, unders: p.unders });
     heights.push({ id, ...heightGrid(complexes[id], W, R * 2) });
     chimneys.push(complexes[id].chimneys || []);
   }

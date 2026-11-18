@@ -3,7 +3,7 @@
 // and the arch begun at the head of the Rua Augusta, the royal shipyard of the Ribeira das Naus to the
 // west, the customs warehouses and the Casa dos Bicos to the east, and the new grid of the Baixa going
 // up to the north, house by house, among ruins and timber cages.
-import { rng, hex } from "./iso.js";
+import { rng, hex, hash } from "./iso.js";
 
 export const R = 4; // ground cells per tile
 export const W = { x0: 0, x1: 152, y0: -36, y1: 92 };
@@ -71,6 +71,47 @@ export const FACADES = ["#d9b878", "#e8dcbf", "#d38d7c", "#efe9db", "#aebd9a", "
 const OCHRE = hex("#dcae5c");
 const WHITE = hex("#e2dccb");
 const STONE = hex("#cfc6ae");
+
+// The blocks of the grid, west to east; the streets that run north from the river between them.
+const COLS = [[0, 11], [13, 24], [26, 37], [39, 47], [50, 63.5], [66, 75], [78, 86.5], [89, 102], [105, 116], [118, 129], [131, 142], [144, 150]];
+// Each of those streets has its own three plasters, neighbours among the eight (as FACADES' places: the first is the
+// street's own, on about two houses in three), and its houses draw from those alone, so that from afar the quarters show as bands
+// of colour along their streets: golds, reds, sea-greens and blues, whites. The Rua Augusta keeps the one plaster of its
+// fronts (frame, below); the houses of its quarter that are not on it take the pale straws and whites round that plaster.
+const GOLDS = [0, 6, 1], // ochre, yellow, cream
+  REDS = [7, 2, 0], // terracotta, rose, ochre
+  COOLS = [4, 5, 3], // sea-green, blue, white
+  WHITES = [3, 1, 5], // white, cream, blue
+  STRAWS = [1, 6, 3]; // cream, yellow, white
+export const STREETS = COLS.slice(1).map(([a], k) => {
+  const x0 = COLS[k][1];
+  return { x0, x1: a, x: (x0 + a) / 2, pal: [GOLDS, COOLS, REDS, GOLDS, REDS, STRAWS, COOLS, GOLDS, REDS, WHITES, GOLDS][k] };
+});
+// The street a house belongs to: the nearest of those to its middle (the houses on the short streets across, between
+// them, go with the nearer end). A house's colour and its front's template depend on where it stands and nothing else.
+export function streetOf(l) {
+  const mx = (l.x0 + l.x1) / 2;
+  return STREETS.reduce((a, s) => (Math.abs(s.x - mx) < Math.abs(a.x - mx) ? s : a));
+}
+const lotHash = (l, k) => hash(Math.round(l.x0 * 8), Math.round(l.y0 * 8), k);
+export function streetColor(l) {
+  const h = lotHash(l, 90),
+    pal = streetOf(l).pal;
+  return FACADES[pal[h < 0.65 ? 0 : h < 0.9 ? 1 : 2]];
+}
+// Which of three fronts a house of a block has, by where it stands in its block: on a corner, seen from two streets,
+// the noble house with a stone balcony across its first floor; on a lot of two and a half tiles of front or less,
+// the narrow tall house with an iron balcony on every floor; on a back street (two tiles wide), most often the plain
+// house with no balcony at all. The rest keep the Pombaline front as it was. (`bbox`: the block.)
+export function templateOf(l, [x0, y0, x1, y1]) {
+  const row = l.y0 === y0 || l.y1 === y1,
+    col = l.x0 === x0 || l.x1 === x1;
+  if (row && col) return "corner";
+  if ((row ? l.x1 - l.x0 : l.y1 - l.y0) <= 2.5) return "narrow";
+  const s = streetOf(l);
+  if (s.x1 - s.x0 <= 2 && lotHash(l, 92) < 0.6) return "plain";
+  return null;
+}
 
 export const complexes = [];
 export const empties = []; // (kept for old callers: cleared plots are buildings in the "plan" state)
@@ -185,6 +226,13 @@ function block(x0, y0, x1, y1, o = {}) {
   } else if (x1 - x0 > y1 - y0) for (const [a, b] of cuts(x0, x1)) add(a, y0, b, y1);
   else for (const [a, b] of cuts(y0, y1)) add(x0, a, x1, b);
   paint(M.LOT, x0, y0, x1, y1);
+  // Each house takes its street's plaster, and its front's template. (A colour is still drawn from `r` in `add`, so that the
+  // rest of the city is laid out as it was; the street's is the one used.)
+  for (const g of groups) {
+    const l = g.lots[0];
+    if (!o.color) l.color = streetColor(l);
+    l.tpl = templateOf(l, [x0, y0, x1, y1]);
+  }
   if (y0 >= 47.5) frame(groups, x0, y0, x1, y1);
   const plots = groups.some((g) => g.lots[0].state === "plan");
   complex(groups, { parts: plots ? groups.map((g) => [g.lots[0].x0, g.lots[0].y0, g.lots[0].x1, g.lots[0].y1]) : undefined });
@@ -258,7 +306,7 @@ function archOpening(b) {
 archOpening(buildings[buildings.length - 1]);
 
 // ---- Baixa: the new grid north of the square ----
-const cols = [[0, 11], [13, 24], [26, 37], [39, 47], [50, 63.5], [66, 75], [78, 86.5], [89, 102], [105, 116], [118, 129], [131, 142], [144, 150]];
+const cols = COLS;
 const rows = [[47.5, 61], [63.5, 77], [79.5, 90]];
 for (const [y0, y1] of rows)
   for (const [x0, x1] of cols) {

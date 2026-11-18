@@ -1,7 +1,7 @@
 // Draws each building complex as pixel-art sprites by ray-marching a height field.
 // A complex is a set of lots; its roof follows the L-infinity distance to the outside,
 // which gives hip roofs, courtyards and valleys for any shape made of rectangles.
-import { TW, TH, hash, noise, shade, mix, hex, frac } from "./iso.js";
+import { TW, TH, hash, noise, shade, mix, hex, frac, toScreen } from "./iso.js";
 import { M, matAt, BELFRY, LANTERN } from "./world.js";
 import { rowRuns } from "./light.js";
 
@@ -31,6 +31,7 @@ const POTS = ["#c4553f", "#5f8a3e", "#d8b25a"].map(hex);
 const SHUTTERS = ["#3f6b4a", "#6e4a33"].map(hex); // (green on one floor, brown on the next)
 const AWNINGS = ["#a8452f", "#3f6b4a", "#3d5a80", "#c9a13c"].map(hex);
 const LAUNDRY = ["#efe9da", "#9ab8d0", "#c4553f", "#efe9da"].map(hex);
+const ORANGES = ["#e8902e", "#d9761f"].map(hex);
 
 // The light each surface is drawn in, with the sun full on it: what the sun does at each hour is laid over the
 // sprites as they are drawn (shadeOver in ground.js), for the sun moves and they do not.
@@ -324,6 +325,62 @@ function dormerH(dm, x, y) {
   return dm.wall + ((DORMER.w - Math.abs(p)) / DORMER.w) * DORMER.gable;
 }
 
+// The courtyard of a Pombaline block, the ground inside its four ranges of houses ([x0, y0, x1, y1]), or null.
+export function yardOf(c) {
+  if (c.lots.length < 4 || !c.lots.every((l) => l.style === "pombal")) return null;
+  const yd = [c.bbox[0] + 3.5, c.bbox[1] + 3.5, c.bbox[2] - 3.5, c.bbox[3] - 3.5];
+  if (yd[2] - yd[0] < 1 || yd[3] - yd[1] < 1) return null;
+  if (c.lots.some((l) => l.x0 < yd[2] && l.x1 > yd[0] && l.y0 < yd[3] && l.y1 > yd[1])) return null;
+  return yd;
+}
+const pinesIn = (c) => hash(c.bbox[0], c.bbox[1], 81) < 0.5; // (a courtyard with pines in it, about half: see addFeatures)
+export const LINE_Z = 32; // how high the washing lines are strung, px
+export const ORANGE_TOP = 22; // and the top of an orange tree's crown, under them
+// Which courtyards have washing strung across them, and where (chosen by where the block stands, so always the same ones):
+// about one in three (half of those with no pines, where a line of 4 to 8 tiles fits). One or two lines 32 px up, near the far side of the yard,
+// where they are seen over the houses in front; and a vine or an orange tree at the far corner.
+export function yardLines(c) {
+  const yd = yardOf(c);
+  const [bx, by] = c.bbox;
+  if (!yd || pinesIn(c) || hash(bx, by, 84) >= 0.5) return null;
+  const [x0, y0, x1, y1] = yd,
+    okX = x1 - x0 >= 4 && x1 - x0 <= 8,
+    okY = y1 - y0 >= 4 && y1 - y0 <= 8;
+  if (!okX && !okY) return null;
+  const alongX = okX && (!okY || hash(bx, by, 85) < 0.5),
+    two = hash(bx, by, 86) < 0.5 && (alongX ? y1 - y0 : x1 - x0) >= 3;
+  const lines = [];
+  for (let k = 0; k < (two ? 2 : 1); k++) {
+    const off = 0.8 + k * 1.05,
+      sag = 2 + Math.round(hash(bx, by, 90 + k));
+    lines.push(alongX ? { a: [x0, y1 - off], b: [x1, y1 - off], z: LINE_Z, sag } : { a: [x0 + off, y0], b: [x0 + off, y1], z: LINE_Z, sag });
+  }
+  return { yard: yd, lines, green: hash(bx, by, 104) < 0.5 ? "vine" : "orange" };
+}
+
+// A vine up the far wall of a courtyard (`vines`: the wall's line y, from u0 to u1 along it, `top` px high): leaves climbing from
+// a root near the corner, highest over the root and ragged at the top and the sides, the plaster showing through here and there,
+// lit leaves on the outside and a bougainvillea's magenta among them. Null where the wall is bare.
+const VINE = ["#3f5a2c", "#4f6b33", "#5f7f38", "#7a9a48"].map(hex);
+const BLOOM = hex("#b0407a");
+function vineAt(vines, x, y, v, eave) {
+  for (const vn of vines) {
+    if (Math.abs(y - vn.y) > 0.05 || x < vn.u0 || x > vn.u1) continue;
+    const px = Math.floor(x * 16),
+      root = vn.u0 + 0.35,
+      reach = Math.abs(x - root) / Math.max(0.3, x < root ? root - vn.u0 : vn.u1 - root),
+      top = Math.min(eave - 5, vn.top) * (1 - 0.55 * reach * reach) - hash(px, 3, 86) * 4;
+    if (v > top) continue;
+    if (Math.abs(x - root) < 0.07 && v < 7) return hex("#6e4a33"); // its old stem, out of the ground
+    if (v < 5) continue; // (bare below the leaves)
+    const n = hash(px, Math.floor(v), 87);
+    if (n < 0.1 || (v > top - 2 && n < 0.45)) continue; // gaps, and a ragged edge
+    if (n > 0.965) return BLOOM;
+    return VINE[v > top - 3 || n > 0.85 ? 3 : n < 0.35 ? 0 : n < 0.65 ? 1 : 2];
+  }
+  return null;
+}
+
 function addFeatures(g) {
   const { c, nx, ny, id, d, ext, extT } = g;
   c.chimneys = [];
@@ -472,7 +529,7 @@ function addFeatures(g) {
   // A tree or two in the courtyards of the finished blocks, at the far end, where they show over the roofs.
   if (c.parts.length === 1 && c.lots[0]?.style === "pombal" && c.lots.length >= 4 && c.lots.every((l) => l.style === "pombal")) {
     const [x0, y0, x1, y1] = [c.bbox[0] + 3.5, c.bbox[1] + 3.5, c.bbox[2] - 3.5, c.bbox[3] - 3.5];
-    if (x1 - x0 >= 1.6 && y1 - y0 >= 1.6 && lotAt((x0 + x1) / 2, (y0 + y1) / 2) < 0 && hash(c.bbox[0], c.bbox[1], 81) < 0.5) {
+    if (x1 - x0 >= 1.6 && y1 - y0 >= 1.6 && lotAt((x0 + x1) / 2, (y0 + y1) / 2) < 0 && pinesIn(c)) {
       const many = x1 - x0 > 3 && hash(c.bbox[0], c.bbox[1], 82) < 0.25 ? 2 : 1;
       for (let t = 0; t < many; t++) {
         const x = x0 + 0.7 + t * 1.8,
@@ -483,6 +540,38 @@ function addFeatures(g) {
           [i1, j1] = cellOf(x + 0.8, y + 0.8);
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] < 0) (ext[j * nx + i] = top), (extT[j * nx + i] = 3);
       }
+    }
+  }
+  // Life at height in one courtyard in three, since most of a courtyard's floor is hidden by the houses in front of it:
+  // washing on a line or two across it, each tied between two finished houses, and at its far corner a vine up the
+  // wall or a little orange tree. (No courtyard of the map is 8 x 8 tiles or more, so none has a scene on its floor.)
+  g.lines = [];
+  g.vines = [];
+  const yl = c.parts.length === 1 ? yardLines(c) : null;
+  if (yl) {
+    const [x0, , , y1] = yl.yard;
+    const done = (x, y) => {
+      const k = lotAt(x, y);
+      return k >= 0 && c.lots[k].state === "done";
+    };
+    for (const ln of yl.lines) {
+      const [ax, ay] = ln.a,
+        [bx, by] = ln.b,
+        len = Math.hypot(bx - ax, by - ay),
+        [dx, dy] = [(bx - ax) / len, (by - ay) / len];
+      if (done(ax - dx * 0.2, ay - dy * 0.2) && done(bx + dx * 0.2, by + dy * 0.2)) g.lines.push(ln);
+    }
+    if (yl.green === "orange") {
+      const x = x0 + 0.65,
+        y = y1 - 0.65;
+      g.trees.push([x, y, ORANGE_TOP, "orange"]);
+      const [i0, j0] = cellOf(x - 0.7, y - 0.7),
+        [i1, j1] = cellOf(x + 0.7, y + 0.7);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] < 0) (ext[j * nx + i] = ORANGE_TOP), (extT[j * nx + i] = 3);
+    } else if (done(x0 + 0.5, y1 + 0.2)) {
+      // up the far wall (the inside of the range at the back, which faces the viewer) from the corner: a tile or two of it,
+      // to a ragged top two or three storeys up
+      g.vines.push({ y: y1, u0: x0, u1: x0 + 1.1 + hash(x0, y1, 88) * 0.9, top: 28 + Math.round(hash(y1, x0, 89) * 10) });
     }
   }
   // A lift room on the flat roof of a modern block.
@@ -881,9 +970,16 @@ function castle(l, x, y, z) {
 // A stone pine on the castle's hilltop: a bare trunk and a broad flat crown of needles.
 let treePart = "crown";
 function tree(g, x, y, z) {
-  for (const [tx, ty, top] of g.trees) {
+  for (const [tx, ty, top, kind] of g.trees) {
     const r = Math.hypot(x - tx, y - ty);
     if (r > 0.8) continue;
+    if (kind === "orange") {
+      // an orange tree in a courtyard: a round crown 12 px tall on a short trunk
+      const k = (z - (top - 6)) / 6;
+      if (Math.abs(k) <= 1 && r < 0.5 * Math.sqrt(1 - k * k) * (0.9 + 0.1 * hash(Math.floor(Math.atan2(y - ty, x - tx) * 3), Math.floor(z / 2), 57))) return (treePart = "orange"), true;
+      if (z < top - 11 && r < 0.07) return (treePart = "trunk"), true;
+      continue;
+    }
     if (z > top - 9) {
       const k = (z - (top - 4.5)) / 4.5;
       if (r < 0.75 * Math.sqrt(Math.max(0, 1 - k * k)) * (0.85 + 0.15 * hash(Math.floor(Math.atan2(y - ty, x - tx) * 3), Math.floor(z), 59))) return (treePart = "crown"), true;
@@ -1116,6 +1212,10 @@ export function wall(l, k, face, x, y, v) {
     if (Math.abs(u - mc) < BELFRY.hw) return belfry(l, face, p, Math.abs(p), v, true);
   }
 
+  if (!street && face === "S" && l.state === "done" && curG?.vines?.length) {
+    const leaf = vineAt(curG.vines, x, y, Math.min(v, l.eave), l.eave);
+    if (leaf) return leaf;
+  }
   if (v > l.eave - 2.5 && l.style !== "modern") return v > l.eave - 1 ? CANT : CANT_D; // cornice
   if (v > l.eave - 3.5 && l.style !== "modern" && l.style !== "shed" && l.style !== "church") return shade(l.color, 0.82); // and the shadow it throws
   if (l.style !== "shed" && l.style !== "modern" && edge < 0.14 && cornerDist(l, face, x, y) < 0.14) return CANT; // corner pilasters
@@ -1268,7 +1368,11 @@ export function wall(l, k, face, x, y, v) {
     lv = v - ground - s * fh;
   const top = fh - 3;
   if (l.style === "warehouse" && bay & 1) return col;
-  if (s > 0 && lv < 0.8 && l.style !== "warehouse") return mix(plaster, CANT, 0.42); // a string course between the floors
+  // Which of the three fronts a house of a block has (templateOf, world.js), on its street sides: on a corner, a stone balcony across
+  // the whole of its first floor; a narrow house, an iron balcony to every window on every floor; a plain one, none at all and no
+  // string courses. (Its back, on the courtyard, is as any other's.)
+  const tpl = l.style === "pombal" && street ? l.tpl : null;
+  if (s > 0 && lv < 0.8 && l.style !== "warehouse" && tpl !== "plain") return mix(plaster, CANT, 0.42); // a string course between the floors
   if (l.style === "praca" && l.roof === "slate") {
     // the river towers: quoins 3 px wide at the corners, a band at each floor, an iron balcony to each window. A frontispiece three bays
     // wide in the middle of each front: stone pilasters from the arcade to the cornice, the windows of the noble floor in hoods, and in
@@ -1289,10 +1393,17 @@ export function wall(l, k, face, x, y, v) {
       noble = s === 0 && floors > 1,
       attic = floors > 1 && s >= floors - 1;
     const px = Math.abs(fu - 0.5) * 16,
-      half = noble ? 3.6 : attic ? 2.9 : 3.3,
-      lo = noble ? (street ? 1.2 : 2.2) : attic ? 2.8 : 2.2,
+      narrow = tpl === "narrow",
+      half = (noble ? 3.6 : attic ? 2.9 : 3.3) - (narrow ? 0.6 : 0), // (a narrow house's windows narrower, and so taller to the eye)
+      lo = noble || narrow ? (street ? 1.2 : 2.2) : attic ? 2.8 : 2.2,
       hi = noble ? 10.4 : attic ? 8.4 : 9.4;
-    if (noble && street && l.style === "pombal" && px < half + 1.4 && lv < 3.4) {
+    if (noble && tpl === "corner" && lv < 4) {
+      // the noble house's balcony: a stone slab the length of the front, balusters on it, a stone rail over them
+      if (lv < 1) return CANT_D;
+      if (lv >= 3) return CANT;
+      return Math.floor(u * 16) % 2 ? CANT : px < half && lv >= lo ? shade(GLASS, 0.8) : shade(plaster, 0.6);
+    }
+    if ((noble || narrow) && street && tpl !== "plain" && l.style === "pombal" && px < half + 1.4 && lv < 3.4) {
       if (lv < 1) return CANT_D; // the balcony's stone slab
       if (lv >= 2.6) return px > half + 0.3 && hash(bay, k, 15) < 0.3 ? POTS[Math.floor(hash(bay, k, 16) * 3)] : IRON; // its rail, a pot on the end of it
       if (Math.round(px) % 2 === 0) return IRON; // its bars
@@ -1577,6 +1688,12 @@ function feature(l, t, face, x, y, z) {
     // a pine: dark green needles, lighter where the sun catches the top
     const n = hash(Math.floor(x * 10), Math.floor(y * 10 + z / 2), 58);
     if (treePart === "trunk") return hex("#6e4a33"); // its trunk, under the crown
+    if (treePart === "orange") {
+      // glossy dark leaves, lighter on top, and the fruit here and there
+      const f = hash(Math.floor(x * 16), Math.floor(y * 16 + z), 56);
+      if (f < 0.07) return ORANGES[f < 0.035 ? 0 : 1];
+      return face === "top" ? (n < 0.35 ? hex("#6f9a48") : hex("#4f7a3a")) : n < 0.45 ? hex("#3d6630") : hex("#4f7a3a");
+    }
     return face === "top" ? (n < 0.3 ? LEAF[1] : n < 0.4 ? hex("#6f8a3e") : LEAF[0]) : n < 0.5 ? LEAF[2] : LEAF[0];
   }
   if (t === 4) return face === "top" ? FLAT.base : shade(hex("#d9d4ca"), 0.95); // a lift room on a flat roof
@@ -1922,7 +2039,50 @@ function renderPart(g, rect) {
     for (const [i, [j0, j1]] of o.cols) cols.push(sx0 + i, sy0 + j0, j1 - j0 + 1);
     lamps.push({ foot: Math.round(sy0 + o.foot), face: o.face, x: sx0 + Math.round([...o.cols.keys()].reduce((a, b) => a + b, 0) / o.cols.size), cols });
   }
-  return { canvas, sx: sx0, sy: sy0, rect, windows, paneSizes, paneInfo, paneRuns, lamps, zs, kinds, unders };
+  const wash = washMasks(g, rect, zs, w, h, sx0, sy0);
+  return { canvas, sx: sx0, sy: sy0, rect, windows, paneSizes, paneInfo, paneRuns, lamps, zs, kinds, unders, wash };
+}
+
+// The washing lines of a courtyard, to be hung and swayed over the block's picture as it is drawn (life.js, washOf): for each, its
+// two ends on the screen (map pixels, at the line's height), how far it sags, its middle on the map, and which pixels of the
+// sheet it hangs in are seen: those where the line's upright plane lies in front of whatever of the block the sprite shows there.
+// So the houses in front of a line cut it, and a line is never drawn over them.
+export const HANG = 9; // the longest a piece of washing hangs below its line, px (with a pixel of sway to either side)
+function washMasks(g, rect, zs, w, h, sx0, sy0) {
+  const out = [];
+  for (const ln of g.lines || []) {
+    const [ax, ay] = ln.a,
+      [bx, by] = ln.b,
+      along = ay === by; // (a line runs along x or along y)
+    if ((ax + bx) / 2 < rect[0] || (ax + bx) / 2 >= rect[2] || (ay + by) / 2 < rect[1] || (ay + by) / 2 >= rect[3]) continue;
+    const pa = toScreen(ax, ay, ln.z),
+      pb = toScreen(bx, by, ln.z);
+    const i0 = Math.floor(Math.min(pa[0], pb[0])),
+      i1 = Math.ceil(Math.max(pa[0], pb[0])),
+      j0 = Math.floor(Math.min(pa[1], pb[1])) - 2,
+      j1 = Math.ceil(Math.max(pa[1], pb[1])) + ln.sag + HANG + 2;
+    const mw = i1 - i0,
+      mh = j1 - j0,
+      mask = new Uint8Array(mw * mh);
+    for (let j = 0; j < mh; j++)
+      for (let i = 0; i < mw; i++) {
+        const sx = i0 + i + 0.5,
+          sy = j0 + j + 0.5,
+          A = sx / TW;
+        // the point of the line's plane on this pixel's ray: its height there, which is how near the eye it lies
+        const x = along ? A - ay : ax,
+          y = along ? ay : A - ax;
+        if (along ? x < Math.min(ax, bx) || x > Math.max(ax, bx) : y < Math.min(ay, by) || y > Math.max(ay, by)) continue;
+        const z = TH * (x - y) - sy;
+        if (z <= 0) continue;
+        const si = Math.floor(sx) - sx0,
+          sj = Math.floor(sy) - sy0;
+        const seen = si < 0 || sj < 0 || si >= w || sj >= h || zs[sj * w + si] < z - 0.5;
+        if (seen) mask[j * mw + i] = 1;
+      }
+    out.push({ sx: i0, sy: j0, w: mw, h: mh, a: [pa[0] - i0, pa[1] - j0], b: [pb[0] - i0, pb[1] - j0], sag: ln.sag, at: [(ax + bx) / 2, (ay + by) / 2, ln.z], seed: Math.round(hash(ax * 8, ay * 8, 95) * 1e6), mask });
+  }
+  return out;
 }
 
 // The iron cross on the top of each church tower (too fine for the height field: drawn over the sprite).

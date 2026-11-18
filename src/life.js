@@ -1,7 +1,7 @@
 // Everything that moves or stands on the ground: props, the markets, the harbour, gulls, smoke and glints.
 // The people themselves live in agents.js.
 import { ghost } from "./seen.js";
-import { toScreen, rng, noise, hex, hash } from "./iso.js";
+import { toScreen, rng, noise, hex, hash, shade } from "./iso.js";
 import { W, M, matAt, complexes, buildings, buildingLots, setBuilding, WATER_Z, findBuilding, waterAt, paint, BELFRY, LANTERN } from "./world.js";
 import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rewalk } from "./grid.js";
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
@@ -14,7 +14,7 @@ import { hour, clock, DAY, anim, year, sunAt, darkness } from "./time.js";
 import { drawRiverLight, drawRiverDark, drawRiverBeyond, drawSunPath, waterGrade, glintWeight, glintsMost, goldenHour } from "./reflect.js";
 import { beyondRiver, riverPaths } from "./backdrop.js";
 import { hiddenWater } from "./boatshadow.js";
-import { paving, pavingFor, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
+import { paving, pavingFor, footwaysFor, CALCADA_WAYS, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
 import { YARD_WORKS, YARD_ERAS, yardEra, hullKind, shipName, ENGINE_SHOP, FOUNDRY, GANTRY_X, fleetFor, riverEra, VESSELS, SMOKES, FITTED } from "./ribeira.js";
 import { seeded } from "./run.js";
 import { threadFor, rumour, believers, inFact } from "./thread.js";
@@ -22,7 +22,7 @@ import * as E from "./economy.js";
 import { T, res as resName, districtName, hullStage } from "./text.js";
 import { LANTERNS, CAFES, STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
 import { makeWork, districtRect, WORKS, possibleWorks, STATUES, renewable } from "./works.js";
-import { scaffoldTop } from "./buildings.js";
+import { scaffoldTop, HANG } from "./buildings.js";
 
 export { path, cellAt, STATUE };
 
@@ -615,6 +615,72 @@ export function siteKitsOf(part) {
   const [x0, y0, x1, y1] = part.rect;
   return list.filter(([s]) => s.lot.x0 < x1 && s.lot.x1 > x0 && s.lot.y0 < y1 && s.lot.y1 > y0 && (s.lot.x0 + s.lot.x1) / 2 >= x0 && (s.lot.x0 + s.lot.x1) / 2 < x1 && (s.lot.y0 + s.lot.y1) / 2 >= y0 && (s.lot.y0 + s.lot.y1) / 2 < y1).map(([, k]) => k);
 }
+// The washing on the lines across a courtyard, drawn straight after the piece of the block that holds it, over it and under whatever
+// stands in front (the block's own houses cut it already: `wash` on the sprite, buildings.js). Each line is hung once in four
+// pictures, each rag in its own step of a slow sway: its lower half a pixel to one side, then back, then to the other; the
+// pictures are taken in turn, each line in its own time.
+const RAGS = ["#efe9da", "#e6dfcd", "#9ab8d0", "#c4553f", "#efe9da", "#d8b25a", "#6f8fb5", "#e9e4d6"].map(hex);
+const ROPE = hex("#6f6254");
+const SWAY = [0, 1, 0, -1];
+const washFrames = new WeakMap();
+export function washOf(part, t) {
+  if (!part.wash?.length) return [];
+  return part.wash.map((w) => {
+    let frames = washFrames.get(w);
+    if (!frames) washFrames.set(w, (frames = hang(w)));
+    return frames[Math.floor(t * 1.6 + (w.seed % 97) / 24) & 3];
+  });
+}
+function hang(w) {
+  const rand = rng(w.seed),
+    [ax, ay] = w.a,
+    [bx, by] = w.b,
+    lo = Math.round(Math.min(ax, bx)),
+    hi = Math.round(Math.max(ax, bx));
+  const ropeY = (i) => {
+    const s = (i - ax) / (bx - ax || 1);
+    return Math.round(ay + (by - ay) * s + w.sag * 4 * s * (1 - s));
+  };
+  // the pieces along the line: a gap of one to four pixels, then a shirt, a sheet or a cloth, three to seven wide, four to eight long
+  const rags = [];
+  for (let i = lo + 3 + Math.floor(rand() * 3); i < hi - 4; ) {
+    const wd = 3 + Math.floor(rand() * 5),
+      len = Math.min(HANG - 1, 4 + Math.floor(rand() * 5));
+    if (i + wd > hi - 3) break;
+    rags.push({ i, wd, len, col: RAGS[Math.floor(rand() * RAGS.length)], phase: Math.floor(rand() * 4) });
+    i += wd + 1 + Math.floor(rand() * 4);
+  }
+  return SWAY.map((_, f) => {
+    const canvas = new OffscreenCanvas(w.w, w.h),
+      g = canvas.getContext("2d"),
+      img = g.createImageData(w.w, w.h),
+      px = img.data;
+    const put = (i, j, c) => {
+      if (i < 0 || j < 0 || i >= w.w || j >= w.h || !w.mask[j * w.w + i]) return;
+      const n = (j * w.w + i) * 4;
+      px[n] = c[0];
+      px[n + 1] = c[1];
+      px[n + 2] = c[2];
+      px[n + 3] = 255;
+    };
+    for (let i = lo; i <= hi; i++) put(i, ropeY(i), ROPE);
+    for (const r of rags) {
+      const dx = SWAY[(f + r.phase) & 3];
+      for (let c = 0; c < r.wd; c++) {
+        const top = ropeY(r.i + c) + 1;
+        for (let k = 0; k < r.len; k++) {
+          const sway = k >= r.len >> 1 ? dx : 0;
+          // lit on its left, the far edge and the hem in shade; a peg at the top of each end
+          const tone = k === 0 && (c === 0 || c === r.wd - 1) ? ROPE : c === 0 ? shade(r.col, 1.04) : c === r.wd - 1 || k === r.len - 1 ? shade(r.col, 0.84) : r.col;
+          put(r.i + c + sway, top + k, tone);
+        }
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return { canvas, sx: w.sx, sy: w.sy, w: w.w, h: w.h, at: w.at };
+  });
+}
+
 // The site of a building in the works: while the ruin is cleared, a heap of its rubble at the door; from then on the
 // builders' kit, one of each, along its fronts (siteKit): a ladder against the wall, the sheerlegs, lime, tiles and
 // timber. Each drawn once for the site.
@@ -1397,6 +1463,12 @@ function applyArcades() {
 // The Terreiro's ground, as the years and the city's own work have it (see pavingFor); the square drawn
 // again when it changes. Paved by the years rather than by the city, it is said in the ledger.
 function pave(said = true) {
+  // the footways of the Augusta and round the arcades in calçada from 1850 (footwaysFor)
+  const f = footwaysFor(year());
+  if (f !== paving.footways) {
+    paving.footways = f;
+    for (const r of CALCADA_WAYS) hooksRef?.onGround?.(r);
+  }
   const v = pavingFor(year(), city.paved);
   if (v === paving.praca) return;
   if (said && v === "calcada" && !city.paved) E.note(city, "phase", T("ev.pavedByYears"));
