@@ -4,6 +4,8 @@ The art style takes its cues from the isometric pixel art of the game Thronglets
 
 The buildings, the arch under construction, ground, water, people, ships on the slipways, the Arsenal's later workshops, cranes and gantry, the river's ships of the nineteenth and twentieth centuries (paddle and screw steamers, warships, cacilheiros, tugs, cargo and container ships, ferries, a cruise ship), scaffolds, fountains, flames, gulls and smoke are drawn by the code in `src/`.
 
+The small effects on the people (a builder's chips and dust, dust from a runner's heels, water thrown from a bucket, a light at prayer) are pixelfx effects written for this game, in `src/vendor/pixelfx/fx/terreiro/`, drawn with the pixelfx core in `src/vendor/pixelfx/core/` (https://github.com/patch-gg/pixelfx, MIT License, Copyright (c) 2026 Patch and Copyright (c) 2026 Hugo Duprez; its licence is in `src/vendor/pixelfx/LICENSE`).
+
 The sprites added for the market, the works yard and the governor's works (`edital`, `sacks`, `lime`, `crates`, `iron`, `tiles`, `icons`, `statue`, `lamp-oil`) are drawn pixel by pixel by `tools/make-sprites.mjs`, which writes the PNG files with no dependencies. Run `node tools/make-sprites.mjs` to draw them again.
 
 The other boats and props in `assets/sprites/` were generated for this project with the image tool of the OpenAI Codex CLI. Each sheet was reduced to the map's pixel grid by a palette vote per pixel, loose pixels and broken rigging were removed, and every boat was given the Portuguese flag of 1765: a white field with the royal arms, painted pixel by pixel.
