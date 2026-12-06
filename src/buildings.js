@@ -65,7 +65,8 @@ function roofGroups(c) {
 
 function prepare(c) {
   roofGroups(c);
-  for (const l of c.lots) l.cs = stageOf(l);
+  const blk = [CLAY[Math.floor(hash(c.bbox[0] * 4, c.bbox[1] * 4, 76) * CLAY.length)], hash(c.bbox[0] * 4, c.bbox[1] * 4, 75)];
+  for (const l of c.lots) (l.cs = stageOf(l)), (l.blk = blk);
   const [bx0, by0, bx1, by1] = c.bbox;
   const nx = Math.round((bx1 - bx0) * G),
     ny = Math.round((by1 - by0) * G);
@@ -175,6 +176,7 @@ function prepare(c) {
 
 // A roof that would top out at its cap before reaching its ridge would end in a flat plateau: it is laid at
 // a lower pitch instead, so that its slopes meet. And the river towers get their domes.
+const DOME_IN = 0.33; // (tiles)
 function lowerWideRoofs(c, id, d) {
   const most = new Map();
   for (let n = 0; n < d.length; n++) if (id[n] >= 0) most.set(c.lots[id[n]].rg, Math.max(most.get(c.lots[id[n]].rg) || 0, d[n]));
@@ -196,8 +198,12 @@ function lowerWideRoofs(c, id, d) {
     if (f === undefined || d[n] <= 0) continue;
     d[n] *= f;
     if (isDome(l) && l.state === "done") {
-      const m = most.get(l.rg) * f; // a quarter circle: rising sheer from the eaves, rounding over to the top
-      d[n] = m * Math.sqrt(Math.max(0, 1 - (1 - d[n] / m) ** 2));
+      // a quarter circle: rising sheer from a walk of lead a third of a tile inside the balustrade (from the eaves themselves, its
+      // shoulder stood on the rail and read as a soft ramp), rounding over to the top
+      const m = most.get(l.rg) * f,
+        ins = Math.min(DOME_IN * G * f, m * 0.3),
+        e = Math.max(0, d[n] - ins) / (m - ins);
+      d[n] = m * Math.sqrt(Math.max(0, 1 - (1 - e) ** 2));
     }
   }
 }
@@ -307,15 +313,27 @@ const spireTop = (l) => (l.tower ? BELFRY.wall + BELFRY.rise : l.eave + SPIRE);
 // What stands on the cornice at the middle of a front, over its balustrade: a pediment, as a wedge of stone two cells thick that is
 // `rise` px higher in the middle than at its ends, `half` tiles each way. On the river towers 3 bays wide (48 px) and 12 px high over the
 // 12 px balustrade; on a public work a little broader, 10 px over the 4 px one.
-const pedimentOf = (l) => (isDome(l) ? { half: 1.5, rise: 12, base: RAIL } : { half: 2, rise: 10, base: 4 });
+// And on the church's front, between its towers, a stone gable against its roof, so that it reads as a Lisbon church and not a
+// northern one: 1.2 tiles each way, 12 px high on a base of 2.
+const churchFront = (l) => l.style === "church" && l.front;
+const pedimentOf = (l) => (isDome(l) ? { half: 1.5, rise: 12, base: RAIL } : churchFront(l) ? { half: 1.2, rise: 12, base: 2 } : { half: 2, rise: 10, base: 4 });
+const hasPediment = (l) => isDome(l) || l.pavilion || churchFront(l);
 function boxH(b, x, y) {
   const a = Math.max(Math.abs(x - b.x) / b.hw, Math.abs(y - b.y) / b.hw);
   if (a >= 1) return -1;
   // a bell tower's cupola: a low dome, on it a small lantern with a cap
-  if (b.kind === "belfry") return a < 0.4 ? b.wall + 28 + ((0.4 - a) / 0.4) * 6 : b.wall + 18 * Math.sqrt(Math.max(0, 1 - ((a - 0.4) / 0.6) ** 2));
+  if (b.kind === "belfry") return b.wall + capProfile(b.cap, a);
   // the lantern of a river tower: an onion cap, steep at its foot and drawn out to a point
   if (b.kind === "lantern") return b.wall + b.rise * Math.pow(1 - a, 0.6);
   return b.wall + (1 - a) * b.rise;
+}
+// The cap of a parish bell tower, px over its cornice at `a` of the way from its middle to its edge: a lead cupola, a low dome with a
+// small lantern on it; a stone pyramid on a low drum, a gilt ball at its point; or an open lantern, a square stage of stone arches on a
+// ledge, under a small dome and its ball.
+export function capProfile(kind, a) {
+  if (kind === "pyramid") return a < 0.1 ? 34 : 3 + (1 - a) * 29;
+  if (kind === "lantern") return a < 0.12 ? 34 : a < 0.72 ? 23 + 7 * Math.sqrt(Math.max(0, 1 - (a / 0.72) ** 2)) : 3;
+  return a < 0.4 ? 28 + ((0.4 - a) / 0.4) * 6 : 18 * Math.sqrt(Math.max(0, 1 - ((a - 0.4) / 0.6) ** 2));
 }
 const DORMER = { w: 0.27, q: 0.3, wall: 5.6, gable: 2.6 };
 function dormerH(dm, x, y) {
@@ -333,6 +351,8 @@ export function yardOf(c) {
   if (c.lots.some((l) => l.x0 < yd[2] && l.x1 > yd[0] && l.y0 < yd[3] && l.y1 > yd[1])) return null;
   return yd;
 }
+// A stone pine's crown: a flat umbrella `r` tiles across its middle and `crown` px thick; a short pine's top, `short` px up.
+export const PINE = { r: 0.9, crown: 6, short: 26, cover: 8 }; // (`cover`: how much of the trunk under it its own front rim hides, px)
 const pinesIn = (c) => hash(c.bbox[0], c.bbox[1], 81) < 0.5; // (a courtyard with pines in it, about half: see addFeatures)
 export const LINE_Z = 32; // how high the washing lines are strung, px
 export const ORANGE_TOP = 22; // and the top of an orange tree's crown, under them
@@ -461,14 +481,21 @@ function addFeatures(g) {
     }
   // A stone balustrade along the eaves of the grand roofs: the river towers, the palace, the theatre.
   c.lots.forEach((l, k) => {
-    const grand = l.state === "done" && ((l.style === "praca" && l.roof === "slate") || l.style === "palace" || l.style === "theatre" || l.pavilion);
+    const grand = l.state === "done" && ((l.style === "praca" && l.roof === "slate") || l.style === "palace" || l.style === "theatre" || l.pavilion || churchFront(l));
     if (!grand) return;
     const [i0, j0] = cellOf(l.x0, l.y0),
       [i1, j1] = cellOf(l.x1 - 0.01, l.y1 - 0.01);
-    const ped = isDome(l) || l.pavilion ? pedimentOf(l) : null;
+    const ped = hasPediment(l) ? pedimentOf(l) : null;
     for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++) {
         if (i < 0 || j < 0 || i >= nx || j >= ny || id[j * nx + i] !== k) continue;
+        if (churchFront(l)) {
+          // the church: its pediment only, on its south front (no balustrade round it)
+          const x = g.bx0 + (i + 0.5) / G,
+            r = ped.rise * (1 - Math.abs(x - (l.x0 + l.x1) / 2) / ped.half);
+          if (j - j0 < 2 && r > 0) set(i, j, l.eave + ped.base + r, 6);
+          continue;
+        }
         if (!(isDome(l) ? Math.min(i - i0, i1 - i, j - j0, j1 - j) < 2 : (d[j * nx + i] * l.slope) / l.rs < 0.2)) continue;
         let h = l.eave + (isDome(l) ? RAIL : 4);
         if (ped) {
@@ -485,7 +512,7 @@ function addFeatures(g) {
   g.boxes = [];
   g.boxAt = new Int16Array(nx * ny);
   const box = (l, k, kind, x, y, hw, wall, rise) => {
-    g.boxes.push({ kind, x, y, hw, wall, rise });
+    g.boxes.push({ kind, x, y, hw, wall, rise, cap: l.capKind });
     const [i0, j0] = cellOf(x - hw, y - hw),
       [i1, j1] = cellOf(x + hw, y + hw);
     for (let j = j0; j <= j1; j++)
@@ -522,23 +549,39 @@ function addFeatures(g) {
       if (g.trees.some(([a, b]) => Math.hypot(a - x, b - y) < 1.6)) continue;
       const top = l.eave + 19 + Math.round(hash(x, y, 63) * 6); // (trunks of 10 to 15 px)
       g.trees.push([x, y, top]);
-      for (let j = Math.floor((y - 0.8 - g.by0) * G); j <= Math.floor((y + 0.8 - g.by0) * G); j++)
-        for (let i = Math.floor((x - 0.8 - g.bx0) * G); i <= Math.floor((x + 0.8 - g.bx0) * G); i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] === k) set(i, j, top, 3);
+      for (let j = Math.floor((y - PINE.r - g.by0) * G); j <= Math.floor((y + PINE.r - g.by0) * G); j++)
+        for (let i = Math.floor((x - PINE.r - g.bx0) * G); i <= Math.floor((x + PINE.r - g.bx0) * G); i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] === k) set(i, j, top, 3);
     }
   });
-  // A tree or two in the courtyards of the finished blocks, at the far end, where they show over the roofs.
+  // A stone pine or two in the courtyards, at the far end. Where the houses in front stand finished and hide its trunk, its crown
+  // just clears them (worked out along the line down the screen from the trunk: what stands t tiles nearer hides it up to its height
+  // less 16 px a tile); where its foot is seen, over a cage, a ruin, a cleared plot or a yard big enough to see into, it is a short
+  // pine on the yard's floor. (A crown 60 px up on a bare pole over the open ground in front read as a lollipop.)
   const yard = c.parts.length === 1 && yardOf(c);
   if (yard) {
     const [x0, y0, x1, y1] = yard;
+    const hidden = (x, y) => {
+      let hz = 0;
+      for (let t = 0; t < 8; t += 1 / (2 * G)) {
+        const [i, j] = cellOf(x + t, y - t);
+        if (i < 0 || j < 0 || i >= nx || j >= ny) break;
+        const k = id[j * nx + i];
+        if (k >= 0 && c.lots[k].state === "done") hz = Math.max(hz, roofAt(i, j) - 16 * t);
+      }
+      return hz;
+    };
     if (x1 - x0 >= 1.6 && y1 - y0 >= 1.6 && pinesIn(c)) {
-      const many = x1 - x0 > 3 && hash(c.bbox[0], c.bbox[1], 82) < 0.25 ? 2 : 1;
+      const many = x1 - x0 > 3 && hash(c.bbox[0], c.bbox[1], 82) < 0.25 ? 2 : 1,
+        inX = Math.min(0.9, (x1 - x0) / 2),
+        inY = Math.min(0.9, (y1 - y0) / 2);
       for (let t = 0; t < many; t++) {
-        const x = x0 + 0.7 + t * 1.8,
-          y = y1 - 0.7 - t * 0.5,
-          top = 60 + Math.round(hash(x, y, 83) * 4); // (high enough that the crown clears the roofs; its trunk stays hidden behind the front walls)
-        g.trees.push([x, y, top]);
-        const [i0, j0] = cellOf(x - 0.8, y - 0.8),
-          [i1, j1] = cellOf(x + 0.8, y + 0.8);
+        const x = x0 + inX + t * 1.9,
+          y = y1 - inY - t * 0.5,
+          hz = hidden(x, y),
+          top = hz > PINE.short - PINE.cover ? Math.min(70, Math.ceil(hz) + PINE.crown + PINE.cover + Math.round(hash(x, y, 83) * 3)) : PINE.short + Math.round(hash(x, y, 83) * 4);
+        g.trees.push([x, y, top, undefined, top - PINE.crown - 13]); // (the trunk forks 13 px under the crown, so that the fork shows under its front rim)
+        const [i0, j0] = cellOf(x - PINE.r - 0.1, y - PINE.r - 0.1),
+          [i1, j1] = cellOf(x + PINE.r + 0.1, y + PINE.r + 0.1);
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] < 0) (ext[j * nx + i] = top), (extT[j * nx + i] = 3);
       }
     }
@@ -971,9 +1014,9 @@ function castle(l, x, y, z) {
 // A stone pine on the castle's hilltop: a bare trunk and a broad flat crown of needles.
 let treePart = "crown";
 function tree(g, x, y, z) {
-  for (const [tx, ty, top, kind] of g.trees) {
+  for (const [tx, ty, top, kind, fork] of g.trees) {
     const r = Math.hypot(x - tx, y - ty);
-    if (r > 0.8) continue;
+    if (r > PINE.r) continue;
     if (kind === "orange") {
       // an orange tree in a courtyard: a round crown 12 px tall on a short trunk
       const k = (z - (top - 6)) / 6;
@@ -981,9 +1024,20 @@ function tree(g, x, y, z) {
       if (z < top - 11 && r < 0.07) return (treePart = "trunk"), true;
       continue;
     }
-    if (z > top - 9) {
-      const k = (z - (top - 4.5)) / 4.5;
-      if (r < 0.75 * Math.sqrt(Math.max(0, 1 - k * k)) * (0.85 + 0.15 * hash(Math.floor(Math.atan2(y - ty, x - tx) * 3), Math.floor(z), 59))) return (treePart = "crown"), true;
+    // a stone pine: a flat umbrella of needles, its underside flat and dark, its top a low dome, its rim ragged; a trunk under it that
+    // forks into two limbs a little under the crown (`fork`, px up, where there is one)
+    const cz = top - PINE.crown;
+    if (z > cz) {
+      const k = (z - cz) / PINE.crown,
+        prof = k < 0.4 ? 0.86 + 0.35 * k : Math.sqrt(Math.max(0, 1 - ((k - 0.4) / 0.6) ** 2)),
+        rag = 0.74 + 0.26 * noise((Math.atan2(y - ty, x - tx) + 4) * 2.4, z / 3 + tx * 7, 59); // (in clumps)
+      if (r < PINE.r * prof * rag) return (treePart = k < 0.3 ? "under" : "crown"), true;
+      continue;
+    }
+    if (fork !== undefined && z > fork) {
+      // the two limbs, spread across the screen ((1, 1) is along it), up into the crown
+      const s = ((z - fork) / (cz - fork)) * 0.34;
+      for (const sg of [-1, 1]) if (Math.hypot(x - tx - sg * s, y - ty - sg * s * 0.6) < 0.07) return (treePart = "trunk"), true;
     } else if (r < 0.08) return (treePart = "trunk"), true;
   }
   return false;
@@ -1416,7 +1470,7 @@ export function wall(l, k, face, x, y, v) {
         if (lv < 1.6) return shade(plaster, 0.62); // the shadow the slab throws on the wall under it
         if (lv < 2.6) return CANT; // the slab, its edge lit
         if (lv >= 4.6) return px > bw - 1.2 && hash(bay, k, 15) < 0.3 ? POTS[Math.floor(hash(bay, k, 16) * 3)] : IRON; // its rail, a pot on the end of it
-        return Math.round(px) % 3 === 0 || px > bw - 1 ? IRON : shade(plaster, 0.84); // its bars, the wall behind them in their shade
+        return Math.round(px) % 3 === 0 ? IRON : shade(plaster, 0.84); // its bars, the wall behind them in their shade (no post at its ends: on a front aslant it joined the rail into a hook)
       }
     }
     if (px < half && lv >= lo && lv < hi) {
@@ -1612,8 +1666,11 @@ function roof(l, x, y, z, plane) {
   // The courses are counted in screen rows up the slope, so that each is the same whole number of pixels
   // tall: counted in height they beat against the pixel grid, into broad dark bands.
   if (isDome(l)) {
-    // a dome: slates in rings (no ribs: they came out as pale worms down it)
-    return Math.floor(h) % 4 === 0 ? mix(p2.base, p2.line, 0.7) : p2.base;
+    // a dome: slates in rings (no ribs: they came out as pale worms down it), in three hard tones up it: the sheer shoulder darker,
+    // the middle, the crown catching the sky
+    const f = h / (l.cap || 1),
+      band = f < 0.4 ? shade(p2.base, 0.82) : f < 0.8 ? p2.base : mix(p2.base, p2.hi, 0.35);
+    return Math.floor(h) % 4 === 0 ? mix(band, p2.line, 0.7) : band;
   }
   const rows = near && l.rs ? (h * (TH + l.rs)) / l.rs : 0,
     row = Math.floor(rows / 4),
@@ -1636,9 +1693,26 @@ const AGED = hex("#7d5a44");
 function tone(base, line, hi, old) {
   return { base, line: mix(base, line, 0.36), hi, old };
 }
+// And each block its own clay, the houses of it fired near it, so that from afar the blocks part: a third of them an older, browner,
+// darker clay, about one in eight a pale new one, the rest between. (`l.blk`: the block's [clay, family], set in prepare.) A house
+// built since the city was found has its tiles a little fresher than its neighbours'.
+const OLD_CLAY = hex("#6e4a38"),
+  NEW_CLAY = hex("#d08a5e");
+const CHURCH_CLAY = hex("#81533d");
+export function roofClay(l) {
+  if (l.style === "praca") return hex("#ad5838");
+  if (l.style === "church") return CHURCH_CLAY; // (pinned: an older, browner clay of its own, not its block's, so that no change of the layout can turn it)
+  if (l.landmark || !l.blk) return l.landmark ? TILE.base : CLAY[Math.floor(hash(l.b, 5, 73) * CLAY.length)];
+  const [clay, fam] = l.blk;
+  let base = mix(CLAY[Math.floor(hash(l.b, 5, 73) * CLAY.length)], clay, 0.75);
+  if (fam < 0.33) base = shade(mix(base, OLD_CLAY, 0.45), 0.88);
+  else if (fam > 0.87) base = shade(mix(base, NEW_CLAY, 0.5), 1.08);
+  if (l.found && l.found !== "done" && l.state === "done") base = mix(base, NEW_CLAY, 0.12);
+  return base;
+}
 function toneOf(l) {
   if (l.rt) return l.rt;
-  const base = l.style === "praca" ? hex("#ad5838") : l.landmark ? TILE.base : CLAY[Math.floor(hash(l.b, 5, 73) * CLAY.length)];
+  const base = roofClay(l);
   const b = l.worn ? mix(base, AGED, 0.28) : base;
   return (l.rt = tone(b, shade(b, 0.66), mix(b, hex("#d98a5c"), 0.6), AGED));
 }
@@ -1652,6 +1726,13 @@ function slateOf(l) {
 // in shadow, so that it reads as a wall between two roofs and not as a slab of the house's colour.
 export function gableEnd(l, x, y, z) {
   return shade(mix(l.worn ? mix(l.color, WORN, 0.42) : l.color, GABLE, 0.45), 0.72);
+}
+
+// A blind gable end as drawn over a lower roof, and its coping: the same on both faces, in the shade (lit on its south face, it
+// read as a pale plank lying on the roof), and the coping darker still, never a lit edge along the slope.
+export const GABLE_SHADE = 0.84;
+export function gableColor(l, coping) {
+  return coping ? shade(CANT_D, 0.66) : shade(gableEnd(l), GABLE_SHADE);
 }
 
 // The walls of a parish bell tower, seen `p` px left or right of its middle (it is 19 px wide), `z` px up: ashlar in courses, quoins in
@@ -1694,16 +1775,44 @@ function belfry(l, face, p, a, z, front) {
   return frac(z / 4) < 0.1 ? shade(TOWER_STONE, 0.9) : TOWER_STONE;
 }
 
+// The colours of a parish tower's cap: on its sides (`a`: px from the middle of the face, `v`: px over the cornice) and on its top (`r`:
+// of the way out from the middle).
+const PYR = [hex("#8f8574"), hex("#766d5f")]; // a pyramid of weathered stone in courses, darker than the shaft under it, to read apart from it
+function capColor(cap, a, v) {
+  if (cap === "pyramid") return v > 30 ? BELL : v < 3 ? CANT : frac(v / 3) < 0.3 ? PYR[1] : PYR[0];
+  if (cap === "lantern") {
+    if (v < 3) return CANT_D; // the ledge
+    if (v > 23) return v > 30 ? BELL : shade(LEAD, frac(v / 3) < 0.25 ? 0.84 : 1); // the little dome, its ball
+    if (v > 20.5) return CANT; // the cornice of the lantern
+    // an arch to each face, open through to the sky behind (dark), between square piers
+    if (v > 5 && v < 19 && (v < 14 ? a < 3 : Math.hypot(a, v - 14) < 3)) return DARK;
+    return a > 5.6 || v < 5 ? CANT : shade(CANT, 0.94);
+  }
+  return v > 18 ? (a < 2 && v > 20 && v < 26 ? DARK : CANT) : shade(LEAD, frac(v / 3) < 0.25 ? 0.84 : 1);
+}
+function capTop(cap, v, r) {
+  if (cap === "pyramid") return v > 30.5 ? BELL : v < 3 ? CANT : frac(v / 3) < 0.3 ? PYR[1] : PYR[0];
+  if (cap === "lantern") return v > 30.5 ? BELL : r > 0.72 ? CANT_D : shade(LEAD, frac(v / 3) < 0.25 ? 0.84 : 1);
+  return v > 18.5 ? CANT_D : shade(LEAD, frac(v / 3) < 0.25 ? 0.84 : 1);
+}
+
 function feature(l, t, face, x, y, z) {
   if (t === 3) {
     // a pine: dark green needles, lighter where the sun catches the top
     const n = hash(Math.floor(x * 10), Math.floor(y * 10 + z / 2), 58);
-    if (treePart === "trunk") return hex("#6e4a33"); // its trunk, under the crown
+    if (treePart === "trunk") return face === "E" ? hex("#56392a") : hex("#6e4a33"); // its trunk, under the crown, the shade side darker
+    if (treePart === "under") return n < 0.5 ? hex("#26381d") : LEAF[2]; // the underside of the umbrella, in its own shade
     if (treePart === "orange") {
       // glossy dark leaves, lighter on top, and the fruit here and there
       const f = hash(Math.floor(x * 16), Math.floor(y * 16 + z), 56);
       if (f < 0.07) return ORANGES[f < 0.035 ? 0 : 1];
       return face === "top" ? (n < 0.35 ? hex("#6f9a48") : hex("#4f7a3a")) : n < 0.45 ? hex("#3d6630") : hex("#4f7a3a");
+    }
+    if (treePart === "crown") {
+      // the umbrella's top in clumps, each lit on its sunny side, crumbs of light among them; its rim in shade
+      const q = noise(x * 5.5, y * 5.5, 61);
+      if (face === "top") return q > 0.62 ? (n < 0.5 ? hex("#7f9a46") : hex("#6f8a3e")) : q > 0.42 ? (n < 0.25 ? hex("#6f8a3e") : LEAF[1]) : n < 0.2 ? LEAF[1] : LEAF[0];
+      return n < 0.55 ? LEAF[2] : q > 0.6 ? LEAF[1] : LEAF[0];
     }
     return face === "top" ? (n < 0.3 ? LEAF[1] : n < 0.4 ? hex("#6f8a3e") : LEAF[0]) : n < 0.5 ? LEAF[2] : LEAF[0];
   }
@@ -1733,7 +1842,7 @@ function feature(l, t, face, x, y, z) {
     }
     if (b.kind === "belfry") {
       // the cupola on the tower: lead-grey dome, over it a small lantern of stone with one opening to a face
-      if (v > 0) return v > 18 ? (a < 2 && v > 20 && v < 26 ? DARK : CANT) : shade(LEAD, frac(z / 3) < 0.25 ? 0.84 : 1);
+      if (v > 0) return capColor(b.cap, a, v);
       return belfry(l, face, p, a, z, face === l.side);
     }
     if (b.kind === "lantern") {
@@ -1753,7 +1862,8 @@ function feature(l, t, face, x, y, z) {
   if (t === 6) {
     // a balustrade: its rail, its balusters
     const u = face === "S" ? x : y;
-    const ped = isDome(l) || l.pavilion ? pedimentOf(l) : null;
+    const ped = hasPediment(l) ? pedimentOf(l) : null;
+    if (churchFront(l) && z - l.eave <= ped.base + 0.2) return face === "top" ? CANT : CANT_D; // (its base)
     if (ped && face !== "top" && z - l.eave > ped.base + 0.2) {
       // the pediment: a raking cornice 2 px thick over a 1 px dark line, its field a little darker than the wall, a base of stone
       const v = z - l.eave - ped.base,
@@ -1884,7 +1994,7 @@ function renderPart(g, rect) {
             dx = x - b.x,
             dy = y - b.y;
           const plane = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "rE" : "rW") : dy < 0 ? "rS" : "rN";
-          col = b.kind === "belfry" ? shade(z - b.wall > 18.5 ? CANT_D : shade(LEAD, frac(z / 3) < 0.25 ? 0.84 : 1), LIGHT[plane]) : shade(roof(l, x, y, z, plane), LIGHT[plane]);
+          col = b.kind === "belfry" ? shade(capTop(b.cap, z - b.wall, Math.max(Math.abs(dx), Math.abs(dy)) / b.hw), LIGHT[plane]) : shade(roof(l, x, y, z, plane), LIGHT[plane]);
         } else {
           if (t === 8 && col === GLASS) pane[j * w + i] = 1; // (a mirante is lit at night too)
           col = shade(col, face === "top" ? 1.05 : LIGHT[face]);
@@ -1896,7 +2006,7 @@ function renderPart(g, rect) {
         open[j * w + i] = 1;
       } else if (face !== "top" && z > l.eave + 0.2 && l.state === "done" && l.style !== "castle" && l.roof !== "flat" && !isDome(l)) {
         // where a taller house stands beside a lower one under the same run of roof: its blind gable end
-        col = shade(!solid(g, x, y, z + 1.5) ? CANT_D : gableEnd(l, x, y, z), LIGHT[face]); // (with a 1 px coping of stone along its top)
+        col = gableColor(l, !solid(g, x, y, z + 1.5)); // (with a 1 px coping of stone along its top)
         code = face === "S" ? 1 : 2;
       } else if (face !== "top" && (z <= l.eave + 0.2 || l.style === "castle")) {
         litSpot = false;

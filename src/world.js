@@ -350,7 +350,7 @@ paint(M.SQUARE, 80, 62.5, 84.5, 63.5); // the forecourt (adro) in front of the p
 // The lantern on a river tower's dome: 26 px of wall and a cap of 12 over it, 38 over the dome, with a gilt ball on the point.
 export const LANTERN = { wall: 26, rise: 12 };
 export const BELFRY = { wall: 120, rise: 34, hw: 0.6 };
-function parishTower(at, name) {
+function parishTower(at, name, cap) {
   const [px, py] = at;
   const sideOf = (l) => (matAt((l.x0 + l.x1) / 2, l.y0 - 0.3) === M.STREET ? "S" : matAt(l.x1 + 0.3, (l.y0 + l.y1) / 2) === M.STREET ? "E" : null);
   const best = buildings
@@ -359,12 +359,13 @@ function parishTower(at, name) {
     .filter(({ l }) => Math.min(l.x1 - l.x0, l.y1 - l.y0) >= 2.5 && l.x1 !== 75 && l.x0 !== 78 && sideOf(l))
     .sort((p, q) => Math.hypot(p.b.x - px, p.b.y - py) - Math.hypot(q.b.x - px, q.b.y - py))[0];
   best.l.tower = true;
+  best.l.capKind = cap; // (each its own cap: a lead cupola, a stone pyramid, an open lantern)
   best.l.side = sideOf(best.l); // which of the two faces the camera sees is on the street: the tower stands flush with it
   Object.assign(best.b, { name, landmark: true });
 }
-parishTower([65, 62], "Torre de Santa Justa");
-parishTower([112, 58], "Torre da Madalena");
-parishTower([92, 70], "Torre de São Nicolau");
+parishTower([65, 62], "Torre de Santa Justa", "cupola");
+parishTower([112, 58], "Torre da Madalena", "pyramid");
+parishTower([92, 70], "Torre de São Nicolau", "lantern");
 
 // ---- West: the Arsenal behind the shipyard ----
 for (const [y0, y1] of [[22.5, 33], [35.5, 45]])
