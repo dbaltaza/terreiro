@@ -1031,7 +1031,7 @@
           max-width: calc(100vw - 32px);
         }
       }
-      #who .aim { margin: 2px 0 4px; color: var(--cobalt); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #who .aim { margin: 2px 0 4px; color: var(--cobalt); font-size: 13px; overflow-wrap: anywhere; }
       #who .because { margin: 2px 0 6px; color: var(--ink); font-size: 14px; }
       #who ul.chain { margin: 0 0 4px; }
       #who ul.chain li { padding: 2px 0; }
@@ -1134,6 +1134,7 @@
       #bar .acts { justify-self: end; position: relative; }
       #bar .acts button { height: 30px; padding: 0 10px; white-space: nowrap; }
       #bar #more { width: 30px; padding: 0; }
+      #bar .short-label { display: none; }
       #menu { position: absolute; top: calc(100% + 6px); right: 0; width: 240px; padding: 6px; display: grid; gap: 2px; z-index: 7; }
       #menu[hidden] { display: none; }
       #menu button { border: 0; background: transparent; text-align: left; padding: 7px 8px; display: flex; justify-content: space-between; align-items: center; }
@@ -1162,6 +1163,10 @@
       #who .portrait { background: rgba(42, 79, 154, 0.08); }
       #who .close { background: transparent; color: var(--cobalt); }
       #who a, #who ul.chain a { color: var(--cobalt); }
+      #who .person-link { display: inline; border: 0; padding: 0; background: transparent; color: var(--cobalt); font: inherit; text-align: start; text-decoration: underline dotted; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+      #who .person-link:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+      #ledger .ledger-heading { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+      #ledger .close { min-width: 32px; min-height: 32px; padding: 0; font-size: 20px; line-height: 1; background: transparent; color: var(--cobalt); }
 
       /* the news: a tile with a band of colour on its left */
       .toast { border-left-width: 6px; font-size: 14px; }
@@ -1194,7 +1199,66 @@
       #tl { bottom: 18px; }
       #tl .yr { font: 600 40px/1 var(--cinzel); color: var(--cobalt); }
       #tl .cap { font: italic 16px/1.4 var(--italic); }
-      @media (max-width: 760px) { #who { bottom: calc(50vh + 24px); max-height: 30vh; } }
+      @media (max-width: 860px) {
+        body {
+          --compact-bar-bottom: 120px;
+          --sheet-height: min(52dvh, calc(100dvh - var(--compact-bar-bottom) - 62px));
+        }
+        #bar {
+          inset: 8px 8px auto;
+          grid-template-columns: auto minmax(0, 1fr);
+          grid-template-areas: "date date" "speed actions";
+          gap: 5px;
+        }
+        #bar > .tile { min-width: 0; box-sizing: border-box; padding: 4px; gap: 4px; }
+        #bar .cartouche { grid-area: date; padding-inline: 25px; white-space: normal; }
+        #bar .speed { grid-area: speed; }
+        #bar .acts { grid-area: actions; justify-self: end; }
+        #bar .speed button, #bar .acts button { min-width: 44px; height: 44px; }
+        #bar .acts button { padding-inline: 8px; }
+        #bar .full-label { display: none; }
+        #bar .short-label { display: inline; }
+        #menu { max-width: calc(100vw - 28px); }
+        #menu button { height: auto; min-height: 44px; white-space: normal; }
+        #toasts, #believers { top: var(--compact-bar-bottom); }
+
+        #ledger, #who {
+          inset: auto 8px 12px;
+          width: auto;
+          height: auto;
+          max-height: var(--sheet-height);
+          box-sizing: border-box;
+          padding-inline: 12px;
+          overflow-wrap: anywhere;
+        }
+        #ledger:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+        #ledger:not([hidden]) ~ #who { display: none; }
+        #pane { min-height: 0; overflow-y: auto; }
+        #tabs {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+          flex-shrink: 0;
+          margin-bottom: 6px;
+        }
+        #tabs button { min-height: 38px; padding: 3px; }
+        #ledger .ledger-heading { flex-shrink: 0; align-items: center; }
+        #ledger h1 { margin-bottom: 0; }
+        #ledger .close, #who .close { min-width: 44px; min-height: 44px; }
+        #who .close { position: sticky; z-index: 1; float: right; top: 0; background: var(--tile); }
+        #who .portrait { clear: right; margin-right: 0; }
+        #who h2 { margin-right: 54px; padding-right: 0; }
+        .goods .top { flex-wrap: wrap; }
+        #zoom { right: 8px; flex-direction: row; }
+        body:has(#ledger:not([hidden])) #zoom,
+        body:has(#who:not([hidden])) #zoom { right: 8px; bottom: calc(var(--sheet-height) + 18px); }
+        body:has(#ledger:not([hidden])) #hint { display: none; }
+      }
+      @media (max-width: 490px) {
+        body { --compact-bar-bottom: 178px; }
+        #bar { grid-template-columns: minmax(0, 1fr); grid-template-areas: "date" "speed" "actions"; }
+        #bar .speed, #bar .acts { justify-self: stretch; }
+        #bar .speed button, #bar .acts button:not(#more):not(#menu button) { flex: 1; }
+      }
 </style>
   </head>
   <body>

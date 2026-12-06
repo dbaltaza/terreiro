@@ -1,9 +1,8 @@
-// Draws the shipyard's structures ahead of time, off the main thread: each ship on the stocks at every
-// stage and tenth of her work, launched or not, the sail loft and the great crane. Each is sent back as an
-// image as soon as it is done, so the scene never waits for one.
-import { renderHull, renderLoft, renderCrane, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel } from "./solids.js";
+// Draws shipyard structures and wall scaffolds off the main thread. Each finished
+// image is sent back immediately so the scene can keep drawing while the work runs.
+import { renderHull, renderLoft, renderCrane, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, renderWallScaffold } from "./solids.js";
 
-const DRAW = { hull: renderHull, loft: renderLoft, crane: renderCrane, workshop: renderWorkshop, steamCrane: renderSteamCrane, gantrySide: renderGantrySide, vessel: renderVessel };
+const DRAW = { hull: renderHull, loft: renderLoft, crane: renderCrane, workshop: renderWorkshop, steamCrane: renderSteamCrane, gantrySide: renderGantrySide, vessel: renderVessel, wallScaffold: renderWallScaffold };
 onmessage = ({ data }) => {
   for (const [key, fn, args] of data) {
     const s = DRAW[fn](...args);

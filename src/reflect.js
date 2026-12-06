@@ -319,15 +319,24 @@ export function drawSunPath(ctx, h, sun, t, v, isWater) {
   const m = ctx.getTransform(),
     tall = Math.max(1, Math.round(m.a)),
     every = m.a < 0.4 ? 8 : 4; // (from the far zoom every other one is enough: they lie a pixel or two apart)
+  // The glints are laid out in screen rows. Start at the first visible one
+  // without changing which glints the far zoom skips.
+  let first = 0, end = Math.ceil(rows.length / every);
+  while (first < end) {
+    const mid = Math.floor((first + end) / 2);
+    if (rows[mid * every + 1] < v.y0) first = mid + 1;
+    else end = mid;
+  }
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = gold * (h < 12 ? 0.65 : 1); // (the morning's is thinner than the evening's: the water is dark under it)
   for (let pass = 0; pass < 2; pass++) {
     ctx.fillStyle = pass ? BRIGHT : WARM;
-    for (let k = 0; k < rows.length; k += every) {
+    for (let k = first * every; k < rows.length; k += every) {
       const sx = rows[k],
         sy = rows[k + 1];
-      if (sx > v.x1 || sx + 8 < v.x0 || sy > v.y1 || sy < v.y0) continue;
+      if (sy > v.y1) break;
+      if (sx > v.x1 || sx + 8 < v.x0) continue;
       const ph = (t * 0.45 + rows[k + 3]) % 3;
       if (ph > 1.8 || (ph > 0.35 && ph < 1.3) !== (pass === 1)) continue;
       ctx.fillRect(Math.round(sx * m.a + m.e), Math.round(sy * m.d + m.f), Math.max(1, Math.round(rows[k + 2] * m.a)), tall);

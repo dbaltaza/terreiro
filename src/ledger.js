@@ -23,7 +23,10 @@ let tab = (() => {
 // a 7 px icon from the atlas, drawn at twice the size
 const ico = (i) => `<i class="ico" style="background-position:-${i * 14}px 0"></i>`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-let city, people, hooks;
+const named = (value) => (typeof value === "string" && value.trim()) || T("ui.unknownResident");
+const countText = (key, n, field = "n") => T(`ui.${key}${n === 1 ? "One" : ""}`, { [field]: n });
+export const compactPanels = () => globalThis.innerWidth <= 860;
+let city, people, hooks, lastSelection;
 
 // The governor's key: kept by the local server (and in its .env file if asked), never in the page.
 async function openGovernorKey() {
@@ -79,8 +82,8 @@ export function initLedger(c, ppl, h) {
       </div>
       <div class="cartouche tile"><b class="when" id="clock"></b><span class="sub"><span id="cal"></span> · <span id="prestige" title="${T("ui.prestigeTip")}"></span> · <span id="mood"></span></span></div>
       <div class="acts tile">
-        <button id="pick" class="primary" title="N">${T("ui.pick.button")}<kbd>N</kbd></button>
-        <button id="toggle" title="L">${T("ui.ledger")}<kbd>L</kbd></button>
+        <button id="pick" class="primary" title="N" aria-label="${T("ui.pick.button")}"><span class="full-label">${T("ui.pick.button")}</span><span class="short-label">${T("ui.followShort")}</span><kbd>N</kbd></button>
+        <button id="toggle" title="L" aria-label="${T("ui.ledger")}" aria-controls="ledger" aria-expanded="false"><span class="full-label">${T("ui.ledger")}</span><span class="short-label">${T("ui.ledgerShort")}</span><kbd>L</kbd></button>
         <button id="more" title="${T("ui.moreMenu")}" aria-haspopup="true" aria-expanded="false">⋯</button>
         <div id="menu" class="tile" hidden>
           <button id="timelapse" title="T">${T("ui.tl.start")}</button>
@@ -91,7 +94,7 @@ export function initLedger(c, ppl, h) {
       </div>
     </header>
     <aside id="ledger" hidden>
-      <h1>${T("ui.ledger")}</h1>
+      <header class="ledger-heading"><h1>${T("ui.ledger")}</h1><button type="button" class="close" aria-label="${T("ui.closePanel")}">×</button></header>
       <nav id="tabs">${TABS.map((t) => `<button data-tab="${t}">${T("ui.tab." + t)}</button>`).join("")}</nav>
       <div id="pane"></div>
     </aside>
@@ -106,6 +109,10 @@ export function initLedger(c, ppl, h) {
     else (clock.speed = Number(s)), (clock.paused = false);
   });
   $("#toggle").addEventListener("click", toggleLedger);
+  $("#ledger .close").addEventListener("click", () => {
+    setLedgerOpen(false);
+    $("#toggle").focus();
+  });
   $("#pick").addEventListener("click", () => hooks.pick?.());
   const menu = (open) => {
     $("#menu").hidden = !open;
@@ -150,7 +157,10 @@ export function initLedger(c, ppl, h) {
     if (e.target.closest("#toArcades")) return hooks.toArcades?.();
     if (e.target.closest("#govSet")) return openGovernorKey();
     const li = e.target.closest("li[data-at]");
-    if (li) hooks.flyTo(...li.dataset.at.split(",").map(Number), li.dataset.who);
+    if (li) {
+      if (compactPanels()) setLedgerOpen(false);
+      hooks.flyTo(...li.dataset.at.split(",").map(Number), li.dataset.who);
+    }
   });
   // ("toggle" does not bubble: caught on its way down)
   $("#who").addEventListener(
@@ -168,13 +178,19 @@ export function initLedger(c, ppl, h) {
     const bl = e.target.closest("[data-believe]");
     if (bl) return showBelievers(shown, bl.dataset.believe), believersTile(), inspector(shown);
     const a = e.target.closest("[data-person]");
-    if (a) hooks.follow(Number(a.dataset.person));
+    if (a) {
+      const person = people.find((p) => p.id === Number(a.dataset.person));
+      if (person) {
+        hooks.follow(person.id);
+        inspector(person);
+      }
+    }
     if (e.target.closest(".close")) hooks.follow(null);
   });
   addEventListener("keydown", (e) => {
     if (e.target.closest?.("input,textarea")) return;
     if (e.key === "l" || e.key === "L") toggleLedger();
-    if (e.key === " ") (clock.paused = !clock.paused), e.preventDefault();
+    if (e.key === " " && !e.target.closest?.("button,summary,select,[contenteditable]")) (clock.paused = !clock.paused), e.preventDefault();
     // who else believes what the person followed believes (the first belief their choice rests on)
     if (e.key === "b" || e.key === "B") rumour.key ? showBelievers(null) : showBelievers(shown, firstBelief(shown)), believersTile(), inspector(shown);
     if (e.key === "Escape") showBelievers(null), believersTile();
@@ -186,18 +202,24 @@ const bar = (v, max, cls = "") => `<span class="bar ${cls}"><i style="width:${Ma
 // The why of what they chose, as far as it was word from others: each belief it rests on that someone told
 // them, followed back from whoever told them to whoever told that one, to whoever saw it; each name a link
 // to that person. (What they saw themselves is said among the reasons already.)
+function personLabel(name, id) {
+  const label = `<bdi>${esc(named(name))}</bdi>`;
+  return id != null && people.some((p) => p.id === Number(id))
+    ? `<button type="button" class="person-link" data-person="${Number(id)}">${label}</button>`
+    : label;
+}
+
 function whyChain(p) {
   const o = p.mind?.opts?.[0];
   if (!o?.keys?.length) return "";
   const at = whenSaid;
-  const who = (name, id) => (id != null ? `<a data-person="${id}">${esc(name)}</a>` : esc(name));
   const rows = o.keys
     .map((k) => {
       const b = p.know[k];
       if (!b?.chain) return "";
       // (further back, each says whom they told: "Maria told Domingos at 09:40")
-      const told = (c, i) => (i ? T("ui.why.toldTo", { who: who(c.who, c.id), to: esc(b.chain[i - 1].who), t: at(c.t) }) : T("ui.why.told", { who: who(c.who, c.id), t: at(c.t) }));
-      const steps = b.chain.map((c, i) => (c.saw !== undefined ? T("ui.why.sawBy", { who: who(c.saw, c.id), t: at(c.t) }) : told(c, i)));
+      const told = (c, i) => (i ? T("ui.why.toldTo", { who: personLabel(c.who, c.id), to: esc(named(b.chain[i - 1].who)), t: at(c.t) }) : T("ui.why.told", { who: personLabel(c.who, c.id), t: at(c.t) }));
+      const steps = b.chain.map((c, i) => (c.saw !== undefined ? T("ui.why.sawBy", { who: personLabel(c.saw, c.id), t: at(c.t) }) : told(c, i)));
       // the belief as the Knows list puts it: the stall and whether it has goods, the yard and its timber
       const [what, val] = belief(k, b);
       return `<li><b>${esc(val === null ? what : `${what}: ${val}`)}</b><small>${steps.join(" ← ")}</small></li>`;
@@ -255,12 +277,18 @@ const ago = (t) => `<span class="ago" data-t="${t}"></span>`;
 // The ledger starts closed, so that the first sight is the city; L or its button opens it, and what it
 // holds is drawn at once, not at the next tick.
 function toggleLedger() {
-  const el = $("#ledger");
-  el.hidden = !el.hidden;
-  if (!el.hidden) ledger();
+  setLedgerOpen($("#ledger").hidden);
+}
+
+function setLedgerOpen(open) {
+  $("#ledger").hidden = !open;
+  $("#toggle").setAttribute("aria-expanded", String(open));
+  if (open) ledger();
 }
 
 export function updateLedger(selected) {
+  if (compactPanels() && selected && selected !== lastSelection && !$("#ledger").hidden) setLedgerOpen(false);
+  lastSelection = selected;
   const h = hour();
   $("#clock").textContent = `${T("ui.month." + month())} ${Math.floor(year())} · ${hhmm(h)}`;
   const gov = governorFor(year());
@@ -342,14 +370,17 @@ function marketPane() {
   const d = city.decree;
   const row = (r) => {
     const f = fc[r];
-    const days = f.need ? f.days : 99;
+    const days = f.days;
     const cls = days < 0.5 ? "bad" : days < 1.2 ? "warn" : "ok";
     const max = Math.max(f.need * 2, f.stock, 20);
     const ord = d?.orders?.find((o) => o.res === r);
+    const demand = f.hasDemand
+      ? `${f.need ? T("ui.needDay", { n: f.need }) : T("ui.lowDemand")} · ${days > 9 ? "9+" : days.toFixed(1)} ${T("ui.days")}`
+      : T("ui.noDemand");
     return `<li class="${cls}">
       <div class="top">${ico(E.iconOf(r))}<b>${resName(r)}</b>${ord ? `<em class="ord">+${ord.qty} ${T("ui.ordered")}</em>` : ""}${city.capped.includes(r) ? `<em class="cap">${T("ui.capped")}</em>` : ""}<span class="n">${f.stock}</span></div>
       <div class="gauge"><i style="width:${Math.min(100, (f.stock / max) * 100).toFixed(0)}%"></i><s style="left:${Math.min(100, (f.need / max) * 100).toFixed(0)}%" title="${T("ui.need")}"></s></div>
-      <small>${T("ui.needDay", { n: f.need })} · ${days > 9 ? "9+" : days.toFixed(1)} ${T("ui.days")}${f.coming ? ` · +${f.coming} ${T("ui.coming")}` : ""} · ${f.price.toFixed(1)} ${T("ui.price")}</small></li>`;
+      <small>${demand}${f.coming ? ` · +${f.coming} ${T("ui.coming")}` : ""} · ${f.price.toFixed(1)} ${T("ui.price")}</small></li>`;
   };
   // (to show it without waiting for the people to vote for it)
   const move = venue.kind === "stalls" && !city.sites.some((s) => (s.job === "market" || s.job === "arcadeMarket") && !s.done) ? `<p><button id="toArcades" class="ghost">${T("ui.toArcades")}</button></p>` : "";
@@ -371,7 +402,7 @@ function portPane() {
       .join("") || `<li class="muted">${T("ui.none")}</li>`;
   const f = city.falua;
   return `<h2>${T("ui.ships")}</h2><ul class="ships">${ships}</ul>
-    <h2>${T("ui.fishboat")}</h2><p class="muted">${f && f.state === "docked" ? T("ui.faluaIn", { n: f.fish }) : T("ui.noShip")}</p>`;
+    <h2>${T("ui.fishboat")}</h2><p class="muted">${f && f.state === "docked" ? countText("faluaIn", f.fish) : T("ui.noShip")}</p>`;
 }
 
 function cityPane() {
@@ -421,10 +452,10 @@ function councilPane() {
     }
     const total = lean.reduce((a, b) => a + b, 0) || 1;
     const left = Math.max(0, Math.round(((s.voteAt - clock.t) / DAY) * 24));
-    html += `<h2>${T(s.great ? "ui.councilGreat" : "ui.councilNow")}</h2><p class="muted">${T("ui.voteIn", { h: left })}</p><ul class="poll">${s.options
-      .map((o, i) => `<li><span class="dot" style="background:${VOTE_COLS[i]}"></span><b>${esc(workName(o))}</b> <small>${esc(districtName(o.district))}</small><div class="gauge"><i style="width:${Math.round((lean[i] / total) * 100)}%;background:${VOTE_COLS[i]}"></i></div><small>${T("ui.leaning", { n: lean[i] })}${cast[i] ? " · " + T("ui.cast", { n: cast[i] }) : ""}</small></li>`)
+    html += `<h2>${T(s.great ? "ui.councilGreat" : "ui.councilNow")}</h2><p class="muted">${countText("voteIn", left, "h")}</p><ul class="poll">${s.options
+      .map((o, i) => `<li><span class="dot" style="background:${VOTE_COLS[i]}"></span><b>${esc(workName(o))}</b> <small>${esc(districtName(o.district))}</small><div class="gauge"><i style="width:${Math.round((lean[i] / total) * 100)}%;background:${VOTE_COLS[i]}"></i></div><small>${countText("leaning", lean[i])}${cast[i] ? " · " + countText("cast", cast[i]) : ""}</small></li>`)
       .join("")}</ul>`;
-  } else html += `<p class="muted">${T("ui.councilNext", { h: Math.max(0, Math.round(((c.next - clock.t) / DAY) * 24)) })}</p>`;
+  } else html += `<p class="muted">${countText("councilNext", Math.max(0, Math.round(((c.next - clock.t) / DAY) * 24)), "h")}</p>`;
   if (c.history.length)
     html += `<h2>${T("ui.councilPast")}</h2><ul class="projects">${c.history
       .map((h) => `<li>${esc(workName(h.winner))} <small>${h.counts.join("–")} · ${h.sanction ? T("ui." + h.sanction) : T("ui.awaiting")}</small></li>`)
@@ -441,8 +472,11 @@ function projectList() {
 }
 
 function newsPane() {
-  return `<ol class="log">${city.log
-    .slice(0, 30)
+  if (!city.log.length) return `<p class="muted">${T("ui.newsEmpty")}</p>`;
+  const limit = 30;
+  const heading = city.log.length > limit ? `<p class="muted">${T("ui.newsRecent", { n: limit })}</p>` : "";
+  return `${heading}<ol class="log">${city.log
+    .slice(0, limit)
     .map((e) => `<li class="${e.kind}" ${e.at ? `data-at="${e.at.join(",")}"` : ""} ${e.who ? `data-who="${e.who[0]}"` : ""}><time>${hhmm(((e.t / DAY) * 24 + 6.5) % 24)}</time>${esc(e.text)}</li>`)
     .join("")}</ol>`;
 }
@@ -503,6 +537,7 @@ let shown = null,
 let pick = null;
 export function picked(id, why) {
   pick = { id, why };
+  if (compactPanels() && !$("#ledger").hidden) setLedgerOpen(false);
 }
 function inspector(p) {
   const el = $("#who");
@@ -526,7 +561,7 @@ function inspector(p) {
     .filter(([, o]) => Math.abs(o.n) >= 0.9)
     .sort((a, b) => Math.abs(b[1].n) - Math.abs(a[1].n))
     .slice(0, 4)
-    .map(([id, o]) => `<li><a data-person="${id}">${esc(o.name)}</a> <span class="${o.n > 0 ? "good" : "bad"}">${o.n > 0 ? "♥" : "✕"}</span> <small>${T("rel." + o.why)}</small></li>`)
+    .map(([id, o]) => `<li>${personLabel(o.name, id)} <span class="${o.n > 0 ? "good" : "bad"}">${o.n > 0 ? "♥" : "✕"}</span> <small>${T("rel." + o.why)}</small></li>`)
     .join("");
   const traits = p.traits
     ? Object.entries(p.traits)
@@ -540,12 +575,13 @@ function inspector(p) {
     .map((h) => `<li><small>${ago(h.t)}</small> ${esc(h.text)}</li>`)
     .join("");
   const marks = standout(p);
+  const age = Number.isFinite(p.born) ? ageOf(p) : null;
   // the story first (what they are doing, why, and what it won over); the rest of them under "More"
-  const html = `<button class="close" title="Esc">×</button>
+  const html = `<button type="button" class="close" aria-label="${T("ui.closePanel")}">×</button>
     <canvas class="portrait" width="48" height="72"></canvas>
-    <h2>${esc(p.name)}</h2>
+    <h2><bdi>${esc(named(p.name))}</bdi></h2>
     ${pick?.id === p.id ? `<p class="picked">${T("ui.pick." + pick.why)}</p>` : ""}
-    <p class="role">${T("role." + ((["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller") || (p.kind === "lady" && p.role === "resident") ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""} · ${T("ui.age")} ${ageOf(p)}</p>
+    <p class="role">${T("role." + ((["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller") || (p.kind === "lady" && p.role === "resident") ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""}${age !== null && age >= 0 ? ` · ${T("ui.age")} ${age}` : ""}</p>
     <p class="doing">${esc(p.why || "…")}</p>
     ${whyFirst(p)}
     <details class="more" ${moreOpen ? "open" : ""}><summary>${T("ui.more")}</summary>
@@ -558,9 +594,11 @@ function inspector(p) {
     ${hist ? `<h3>${T("ui.recent")}</h3><ul class="hist">${hist}</ul>` : ""}
     </details>`;
   if (html !== lastHTML || shown !== p) {
+    const focus = shown === p && el.contains(document.activeElement) ? document.activeElement.dataset.person : null;
     el.innerHTML = html;
     lastHTML = html;
     if (shown !== p) el.scrollTop = 0; // someone new: their panel from the top, their name first
+    if (focus != null) el.querySelector(`[data-person="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     shown = p;
   }
   for (const a of el.querySelectorAll(".ago")) {

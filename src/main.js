@@ -12,13 +12,14 @@ import { people, selected, select, personAt, proclaim, inspection, marketMoved, 
 import { makeSites, createCity, note } from "./economy.js";
 import { initGovernor, stepGovernor, soon, retryGovernor } from "./governor.js";
 import { initCouncil, stepCouncil } from "./council.js";
-import { initLedger, updateLedger, picked } from "./ledger.js";
+import { initLedger, updateLedger, picked, compactPanels } from "./ledger.js";
 import { clock, advance, darkness, skyTint, sunAt, hour, year, DAY, anim } from "./time.js";
 import { opening } from "./opening.js";
 import { T } from "./text.js";
 import { governorFor } from "./eras.js";
 import { loadSave, clearSave, writeSave, restoreSites } from "./save.js";
 import { composeOverview, overviewPlace } from "./overview.js";
+import { depthSort, inFront } from "./depth.js";
 import { feetHidden, heightLookup, ghost } from "./seen.js";
 import { adoptSolid } from "./solids.js";
 import { MERCADO_HALL, COLUMNS } from "./places.js";
@@ -54,7 +55,7 @@ function measureCity() {
   Object.assign(CITY, { x0: 16 * s0, x1: 16 * s1, y0: 8 * t0 - 110, y1: 8 * t1 + 50 });
 }
 measureCity();
-const ledgerOpen = () => !document.querySelector("#ledger")?.hidden && innerWidth > 900;
+const ledgerOpen = () => !document.querySelector("#ledger")?.hidden && !compactPanels();
 function fitCity() {
   const w = innerWidth - (ledgerOpen() ? 420 : 0) - 40,
     h = innerHeight - 150;
@@ -599,55 +600,6 @@ function staleGround([x0, y0, x1, y1]) {
   overviewDirty = true;
 }
 
-// Draw order for overlapping sprites: whatever is further south or east is in front.
-const ahead = (a, b) => a[0] >= b[2] || a[3] <= b[1];
-function inFront(a, b) {
-  if (ahead(a.rect, b.rect)) return true;
-  if (ahead(b.rect, a.rect)) return false;
-  // two pieces of buildings whose boxes interleave: the houses in them never overlap, so let those
-  // that stand close enough to hide one another decide; worked out once and kept
-  if (a.lots && b.lots) {
-    let v = a.order?.get(b);
-    if (v === undefined) {
-      v = 0;
-      for (const p of a.lots)
-        for (const q of b.lots) {
-          // only houses within a few tiles of each other can cover one another on screen
-          if (p[0] > q[2] + 6 || q[0] > p[2] + 6 || p[1] > q[3] + 6 || q[1] > p[3] + 6) continue;
-          if (Math.abs(p[0] + p[1] - q[0] - q[1]) > 40) continue;
-          v += ahead(p, q) ? 1 : ahead(q, p) ? -1 : 0;
-        }
-      (a.order ||= new WeakMap()).set(b, v);
-      (b.order ||= new WeakMap()).set(a, -v);
-    }
-    if (v) return v > 0;
-  }
-  return a.rect[0] + a.rect[2] - a.rect[1] - a.rect[3] > b.rect[0] + b.rect[2] - b.rect[1] - b.rect[3];
-}
-function depthSort(items) {
-  const n = items.length,
-    behind = items.map(() => []);
-  for (let i = 0; i < n; i++) {
-    const a = items[i];
-    for (let j = i + 1; j < n; j++) {
-      const b = items[j];
-      if (a.sx >= b.sx + b.w || b.sx >= a.sx + a.w || a.sy >= b.sy + b.h || b.sy >= a.sy + a.h) continue;
-      if (inFront(a, b)) behind[i].push(j);
-      else behind[j].push(i);
-    }
-  }
-  const out = [],
-    mark = new Uint8Array(n);
-  const visit = (i) => {
-    if (mark[i]) return;
-    mark[i] = 1;
-    for (const j of behind[i]) visit(j);
-    out.push(items[i]);
-  };
-  for (let i = 0; i < n; i++) visit(i);
-  return out;
-}
-
 function resize() {
   canvas.width = Math.round(innerWidth * devicePixelRatio);
   canvas.height = Math.round(innerHeight * devicePixelRatio);
@@ -670,6 +622,8 @@ let last = performance.now(),
   city = null,
   hooks = null;
 let frameNo = 0;
+const FAST_STEP_BUDGET = 5; // ms of main-thread work before leaving the frame to the renderer
+let fastTimeLeft = 0;
 function frame(now) {
   frameNo++;
   requestAnimationFrame(frame); // asked first: a frame that throws must not stop the city
@@ -682,11 +636,13 @@ function frame(now) {
     anim.fast = sp >= 4;
     anim.speed = sp;
   }
+  if (clock.paused || !TL.on) fastTimeLeft = 0;
   if (!clock.paused && city) {
     // fast speeds run several small steps, so nobody walks through a wall; fast forward takes longer
     // steps (people still go from cell to cell along their paths)
-    let left = real * (TL.on ? TL.speed : clock.speed);
+    let left = real * (TL.on ? TL.speed : clock.speed) + fastTimeLeft;
     const most = TL.on ? (TL.speed >= 64 ? 0.45 : TL.speed >= 32 ? 0.3 : 0.25) : 0.1;
+    const deadline = TL.on ? performance.now() + FAST_STEP_BUDGET : 0;
     while (left > 1e-6) {
       const dt = Math.min(most, left);
       left -= dt;
@@ -694,7 +650,11 @@ function frame(now) {
       stepLife(dt, clock.t);
       stepGovernor(dt);
       stepCouncil();
+      if (deadline && performance.now() >= deadline) break;
     }
+    // Let a little work carry over, but slow the timelapse under sustained load.
+    // Catching up an unlimited backlog would make each slow frame cost even more.
+    if (TL.on) fastTimeLeft = Math.min(left, most);
   }
   if (TL.on) followFocus(real);
   realNow = real;
@@ -702,7 +662,7 @@ function frame(now) {
   if (selected && following) {
     let [tx, ty] = toScreen(selected.x, selected.y);
     // centred in the room the ledger leaves, when it is open beside the scene
-    if (!document.querySelector("#ledger")?.hidden && innerWidth > 760) tx += 196 / cam.zf;
+    if (ledgerOpen()) tx += 196 / cam.zf;
     cam.x += (tx - cam.x) * Math.min(1, real * 4);
     cam.y += (ty - 10 - cam.y) * Math.min(1, real * 4);
     clampCam();
@@ -1250,17 +1210,23 @@ function fillShapes(P, a, low) {
   ctx.globalAlpha = a * 0.6;
   ctx.fill(P.curtain);
 }
+// Window paths are in map coordinates. Keep them while the visible panes and their
+// brightness groups are the same, including when the camera is moving.
+const visiblePanes = [];
+let paneGroups = [], panesLow;
 function windowLights(v) {
   const h = hour();
   // by day none is lit (the last go out at dawn); at the end of the afternoon the first come on
-  if (h > 6.4 && h < 18.4) return;
+  if (h > 6.4 && h < 18.4) {
+    visiblePanes.length = 0;
+    paneGroups.length = 0;
+    return;
+  }
   // against the light of the sky they would be stickers: dimmer at sunset, whole at night
   const amb = 0.72 + 0.28 * darkness(h),
     low = v.s < 1;
   hidBudget = 3;
-  const P = paneShapes(),
-    ramps = [null, null, null, null];
-  let any = false;
+  let count = 0, changed = panesLow !== low;
   // what stands in front of a house and is not a house (people, boats, carts, stalls) hides its windows too
   const before = drawn.filter((o) => o.cid === undefined);
   for (const [s, L] of litSprites(v)) {
@@ -1273,11 +1239,14 @@ function windowLights(v) {
       if (lv <= 0 || s.windows[e.k + 1] < risen || hiddenAt(s, e, e.pts)) continue;
       // (what stands in front of any of the pane's five points covers it)
       if (near.length && e.pts.some(([px, py]) => coveredBy(near, px, py))) continue;
-      if (lv < 1) {
-        // (windows on their way up or down are put in four steps, a set of shapes for each: not one for each window)
-        const b = Math.min(3, Math.floor(lv * 4));
-        addPane((ramps[b] ||= paneShapes()), s, e, low);
-      } else addPane(P, s, e, low), (any = true);
+      // Fully lit panes are painted first, followed by the four stages of fading.
+      const group = lv >= 1 ? 0 : 1 + Math.min(3, Math.floor(lv * 4));
+      const previous = visiblePanes[count];
+      if (previous?.pane !== e || previous.group !== group) {
+        visiblePanes[count] = { sprite: s, pane: e, group };
+        changed = true;
+      }
+      count++;
     }
     for (const e of L.lamps) {
       const lv = litNow(e.hrs, h);
@@ -1290,8 +1259,14 @@ function windowLights(v) {
       ctx.globalCompositeOperation = "source-over";
     }
   }
-  if (any) fillShapes(P, amb, low);
-  ramps.forEach((R, b) => R && fillShapes(R, amb * (b + 0.5) / 4, low));
+  if (changed || count !== visiblePanes.length) {
+    visiblePanes.length = count;
+    panesLow = low;
+    paneGroups = [];
+    for (const { sprite, pane, group } of visiblePanes)
+      addPane((paneGroups[group] ||= paneShapes()), sprite, pane, low);
+  }
+  paneGroups.forEach((paths, group) => fillShapes(paths, group === 0 ? amb : amb * (group - 0.5) / 4, low));
   ctx.globalAlpha = 1;
 }
 
@@ -1536,7 +1511,7 @@ tlBox.addEventListener("click", (e) => {
   const a = e.target.closest("button")?.dataset.a;
   if (a === "cam") TL.auto = !TL.auto;
   if (a === "stop") stopFast();
-  if (["16", "32", "64"].includes(a)) TL.speed = Number(a);
+  if (["16", "32", "64"].includes(a)) (TL.speed = Number(a)), (fastTimeLeft = 0);
   showTimelapse();
 });
 function showTimelapse() {
@@ -1554,6 +1529,7 @@ function showTimelapse() {
 function startFast() {
   TL.on = true;
   TL.auto = true;
+  fastTimeLeft = 0;
   era.timelapse = true;
   clock.paused = false;
   tlBox.hidden = false;
@@ -1652,7 +1628,7 @@ function startOpening() {
       const c = people.find((p) => p.role === "crier" && p.stage === 1 && !p.inside);
       if (!c) return null;
       const [x, y] = toScreen(c.x, c.y);
-      return { at: [x + (!document.querySelector("#ledger")?.hidden && innerWidth > 760 ? 196 / cam.zf : 0), y - 10] };
+      return { at: [x + (ledgerOpen() ? 196 / cam.zf : 0), y - 10] };
     },
     look: ([x, y], exact) => {
       // (the person followed is let go: the board is what is worth seeing now)

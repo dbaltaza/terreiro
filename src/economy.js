@@ -268,7 +268,7 @@ export function forecast(city, people = 0) {
       need = Math.min(all[r], Math.max(city.use[r], (carry * want) / wantAll));
     }
     const coming = city.ships.reduce((s, sh) => s + (sh.cargo[r] || 0), 0);
-    out[r] = { stock: Math.floor(city.stock[r]), need: Math.round(need), days: need ? city.stock[r] / need : 99, coming, price: city.price[r] };
+    out[r] = { stock: Math.floor(city.stock[r]), need: Math.round(need), hasDemand: need > 0, days: need ? city.stock[r] / need : 99, coming, price: city.price[r] };
   }
   return out;
 }

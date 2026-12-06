@@ -7,13 +7,8 @@ import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rew
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
-<<<<<<< HEAD
-import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
-import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal, speechNow as speechClock } from "./agents.js";
-=======
 import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderWallScaffold, renderLadder, renderSheerlegs, renderLime, renderTiles, siteScaffold, siteKit, siteDoors, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
-import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
->>>>>>> terreiro-visual
+import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal, speechNow as speechClock } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year, sunAt, darkness } from "./time.js";
 import { drawRiverLight, drawRiverDark, drawRiverBeyond, drawSunPath, drawEveningRipples, swellColour, glintWeight, glintsMost, goldenHour } from "./reflect.js";
@@ -553,15 +548,56 @@ function openPlots(dt) {
 // Drawn once for each length, side, height and way it falls on the pixel grid.
 const onStreet = (x, y) => matAt(x, y) === M.STREET;
 const wallScafs = new Map();
+let wallWorker;
+function placeWallScaffold(d, ox, oy) {
+  return { ...d, sx: d.sx + Math.round(16 * (ox + oy)), sy: d.sy + Math.round(8 * (ox - oy)), rect: [d.rect[0] + ox, d.rect[1] + oy, d.rect[2] + ox, d.rect[3] + oy] };
+}
+function finishWallScaffold(base, drawing) {
+  base.d = drawing;
+  for (const { sprite, ox, oy } of base.pending)
+    Object.assign(sprite, placeWallScaffold(drawing, ox, oy));
+  base.pending = null;
+  base.args = null;
+}
+function queueWallScaffold(key, base) {
+  if (wallWorker === undefined && typeof Worker !== "undefined") {
+    try {
+      wallWorker = new Worker("src/solid-worker.js", { type: "module" });
+      wallWorker.onmessage = ({ data }) => {
+        const item = wallScafs.get(data.key);
+        if (item?.pending) finishWallScaffold(item, data.s);
+        else data.s.canvas.close();
+      };
+      wallWorker.onerror = () => {
+        wallWorker.terminate();
+        wallWorker = null;
+        for (const item of wallScafs.values())
+          if (item.pending) finishWallScaffold(item, renderWallScaffold(...item.args));
+      };
+    } catch {
+      wallWorker = null;
+    }
+  }
+  if (wallWorker) wallWorker.postMessage([[key, "wallScaffold", base.args]]);
+  else finishWallScaffold(base, renderWallScaffold(...base.args));
+}
 function wallScaffoldAt([face, x0, y0, x1, y1], H) {
   const fx = (((16 * (x0 + y0)) % 1) + 1) % 1,
     fy = (((8 * (x0 - y0)) % 1) + 1) % 1;
   const k = `${face},${(x1 - x0).toFixed(3)},${(y1 - y0).toFixed(3)},${H},${fx.toFixed(3)},${fy.toFixed(3)}`;
   let base = wallScafs.get(k);
-  if (!base) wallScafs.set(k, (base = { d: renderWallScaffold(x0, y0, x1, y1, face, H), x: x0, y: y0 }));
+  if (!base) {
+    base = { x: x0, y: y0, args: [x0, y0, x1, y1, face, H], pending: [] };
+    wallScafs.set(k, base);
+    queueWallScaffold(k, base);
+  }
   const ox = x0 - base.x,
     oy = y0 - base.y;
-  return { ...base.d, sx: base.d.sx + Math.round(16 * (ox + oy)), sy: base.d.sy + Math.round(8 * (ox - oy)), rect: [base.d.rect[0] + ox, base.d.rect[1] + oy, base.d.rect[2] + ox, base.d.rect[3] + oy] };
+  if (base.d) return placeWallScaffold(base.d, ox, oy);
+  // Keep the prop's identity and position in the draw list while its image is made.
+  const sprite = {};
+  base.pending.push({ sprite, ox, oy });
+  return sprite;
 }
 export function scaffold(s) {
   const b = s.b;
@@ -1910,7 +1946,7 @@ function lanternSprite(x, y) {
 const lanterns = LANTERNS.map(([x, y]) => lanternSprite(x, y));
 const lanternsLit = () => (year() >= 1850 ? [] : lanterns.filter((l, k) => !lamps.some((m) => Math.hypot(m.x - LANTERNS[k][0], m.y - LANTERNS[k][1]) < 4)));
 export function drawables(t) {
-  const out = [...props, ...eraProps, ...shipyardProps, ...lanternsLit()].map(fresh);
+  const out = [...props, ...eraProps, ...shipyardProps, ...lanternsLit()].filter((d) => d.canvas).map(fresh);
   for (const h of hulls) if (h.d) out.push(h.slide !== undefined ? slidHull(h) : h.d);
   // a stall shows what it has: full baskets, a few, or none
   const level = (st) => st.levels[Math.min(2, Math.ceil(st.s.goods.reduce((n, g) => n + Math.max(0, city.stock[g] || 0), 0) / 6))];
