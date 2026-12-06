@@ -125,3 +125,23 @@ test("the cornice throws a strip of shadow down a sunlit wall: deep with the sun
   assert.equal(under(40, 6, 12), 255, "six pixels down at noon");
   assert.ok(under(40, 6, 8) < 255, "with the sun low the strip is thinner");
 });
+
+test("with the sun low the long edge of a shadow is stippled across a cell or so, not cut in steps; at noon it is as it was", () => {
+  // (along a row of the grid the full shade is one run, unless its edge is dithered)
+  const runs = (m, x0, x1, y0, y1) => {
+    let most = 0;
+    for (let y = y0; y < y1; y += 1 / SHADE_R) {
+      let n = 0,
+        was = false;
+      for (let x = x0; x < x1; x += 1 / SHADE_R) {
+        const is = at(m, x, y) === 255;
+        if (is && !was) n++;
+        was = is;
+      }
+      most = Math.max(most, n);
+    }
+    return most;
+  };
+  assert.ok(runs(shadeMap(sunAt(18.8)), 77, 92, 17, 22) > 1);
+  assert.equal(runs(shadeMap(sunAt(12)), 74, 79, 21, 26), 1);
+});

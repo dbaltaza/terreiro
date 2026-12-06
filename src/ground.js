@@ -52,11 +52,19 @@ export function shadeMap(sun) {
   for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) level[j * NX + i] = groundH(W.x0 + (i + 0.5) / R, W.y0 + (j + 0.5) / R) === 0 ? 1 : 0;
   const reach = Math.min(tallestCaster() / sun.rise, 14); // no shadow runs further than that
   const rays = raysOf(sun);
+  // With the sun low a long edge runs at a shallow slant over the grid, and its cells show as steps (16-20 px teeth at zoom
+  // 2). So each cell looks for the sun from a point moved across the sun's way by an ordered dither, up to a cell either
+  // side: the edge is stippled over two cells instead. Not with the sun high, where the shadows are short and sharp.
+  const n = Math.hypot(sun.dx, sun.dy) || 1,
+    stip = (2 / SHADE_R) * Math.min(1, Math.max(0, (9 - sun.rise) / 4)),
+    sx = (-sun.dy / n) * stip,
+    sy = (sun.dx / n) * stip;
   for (let j = 0; j < FH; j++)
     for (let i = 0; i < FW; i++) {
       if (!level[(j >> 1) * NX + (i >> 1)] || casters[j * FW + i] > 0) continue;
-      const x = W.x0 + (i + 0.5) / SHADE_R,
-        y = W.y0 + (j + 0.5) / SHADE_R;
+      const d = stip ? (BAYER[(j & 3) * 4 + (i & 3)] + 0.5) / 16 - 0.5 : 0,
+        x = W.x0 + (i + 0.5) / SHADE_R + sx * d,
+        y = W.y0 + (j + 0.5) / SHADE_R + sy * d;
       let hits = 0;
       for (let k = 0; k < 3; k++) {
         const [dx, dy] = rays[k];
