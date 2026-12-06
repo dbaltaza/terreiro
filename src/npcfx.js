@@ -7,12 +7,13 @@ import * as hammerChips from "./vendor/pixelfx/fx/terreiro/hammer-chips.js";
 import * as runDust from "./vendor/pixelfx/fx/terreiro/run-dust.js";
 import * as bucketThrow from "./vendor/pixelfx/fx/terreiro/bucket-throw.js";
 import * as prayGlow from "./vendor/pixelfx/fx/terreiro/pray-glow.js";
+import { FIG, HIT, ACT_N } from "./people.js";
 
 const FPS = 30;
 const baked = new Map();
-// The strip of an effect: every picture of it side by side, transparent, its light baked in as colour.
-function bake(mod, opts = {}) {
-  const key = mod.meta.name + JSON.stringify(opts);
+// The strip of an effect: every picture of it side by side, transparent, its light baked in as colour. `key` names it (one
+// per effect and look); `opts` are the effect's own options (where the hands are, FIG.hand, comes in this way).
+function bake(key, mod, opts = {}) {
   let b = baked.get(key);
   if (b) return b;
   const [w, h] = mod.meta.size,
@@ -30,9 +31,18 @@ function bake(mod, opts = {}) {
     g.putImageData(img, i * w, 0);
     fx.update(1 / FPS);
   }
-  baked.set(key, (b = { canvas: c, w, h, ox, oy, n, loop: mod.meta.loop }));
+  baked.set(key, (b = { canvas: c, w, h, ox, oy, n, loop: mod.meta.loop, duration: mod.meta.duration }));
   return b;
 }
+// The effects as they are wanted: the hands where the work lands (FIG.hand), the blow at the start of its effect (hit 0), so
+// that it plays from the picture of the person's own work at which it lands (HIT).
+const effect = {
+  hammer: () => bake("hammer", hammerChips, { hand: FIG.hand.hammer, hit: 0 }),
+  saw: () => bake("saw", hammerChips, { hand: FIG.hand.saw, hit: 0, palette: ["#7a5a3e", "#b9884f", "#d8b47a", "#f0dcb0"] }),
+  run: () => bake("run", runDust),
+  bucket: () => bake("bucket", bucketThrow, { hand: FIG.hand.bucket }),
+  pray: () => bake("pray", prayGlow, { hand: FIG.hand.pray }),
+};
 
 // One picture of an effect for someone standing at (sx, sy) on the screen (their feet), at time t into it;
 // none once a one-shot is over. flip: the person faces left. ahead: drawn in front of them (else behind).
@@ -55,20 +65,23 @@ function pic(b, p, sx, sy, t, flip, ahead) {
 
 const started = new WeakMap(); // when someone began the bucket throw they are at
 // The effects on someone now, given where their feet are on the screen, the animation clock, whether they
-// run, and how long one picture of their work lasts (so a blow lands with the hammer).
+// run, and how long one picture of their work lasts (so a blow lands with the hammer). Drawn in front of someone
+// who faces us, behind someone who faces away (their hands are hidden by their body).
 export function personFx(p, sx, sy, t, run, workMs) {
   const out = [];
   const anim = p.moving ? null : p.act?.anim;
+  const ahead = p.view === 0;
   if (anim !== "bucket") started.delete(p);
-  if (p.moving && run) out.push(pic(bake(runDust), p, sx, sy, t + p.id * 0.13, p.flip, false));
+  if (p.moving && run) out.push(pic(effect.run(), p, sx, sy, t + p.id * 0.13, p.flip, false));
   else if (anim === "hammer" || anim === "saw") {
-    // the work cycle is four pictures; the effect is one blow long, played at the cycle's own pace
-    const cycle = (t * 1000) / workMs + p.id;
-    const b = bake(hammerChips, anim === "saw" ? { palette: ["#7a5a3e", "#b9884f", "#d8b47a", "#f0dcb0"] } : {});
-    out.push(pic(b, p, sx, sy, ((cycle % 4) / 4) * hammerChips.meta.duration, p.flip, true));
+    // the effect is one blow long, and starts when the picture at which the blow lands (HIT) comes up
+    const b = effect[anim](),
+      cycle = (t * 1000) / workMs + p.id;
+    const since = (((cycle - HIT[anim]) % ACT_N) + ACT_N) % ACT_N;
+    out.push(pic(b, p, sx, sy, (since / ACT_N) * b.duration, p.flip, ahead));
   } else if (anim === "bucket") {
     if (!started.has(p)) started.set(p, t);
-    out.push(pic(bake(bucketThrow), p, sx, sy, t - started.get(p), p.flip, true));
-  } else if (anim === "pray") out.push(pic(bake(prayGlow), p, sx, sy, t + p.id * 0.7, p.flip, true));
+    out.push(pic(effect.bucket(), p, sx, sy, t - started.get(p), p.flip, ahead));
+  } else if (anim === "pray") out.push(pic(effect.pray(), p, sx, sy, t + p.id * 0.7, p.flip, ahead));
   return out.filter(Boolean);
 }

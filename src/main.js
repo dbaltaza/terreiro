@@ -19,6 +19,7 @@ import { T } from "./text.js";
 import { governorFor } from "./eras.js";
 import { loadSave, clearSave, writeSave, restoreSites } from "./save.js";
 import { composeOverview, overviewPlace } from "./overview.js";
+import { FIG } from "./people.js";
 import { depthSort, inFront } from "./depth.js";
 import { feetHidden, heightLookup, ghost } from "./seen.js";
 import { adoptSolid } from "./solids.js";
@@ -664,7 +665,7 @@ function frame(now) {
     // centred in the room the ledger leaves, when it is open beside the scene
     if (ledgerOpen()) tx += 196 / cam.zf;
     cam.x += (tx - cam.x) * Math.min(1, real * 4);
-    cam.y += (ty - 10 - cam.y) * Math.min(1, real * 4);
+    cam.y += (ty - FIG.mid - cam.y) * Math.min(1, real * 4);
     clampCam();
   }
   // the zoom glides to its level, keeping the point it was asked about where it is on screen
