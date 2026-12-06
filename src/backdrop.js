@@ -9,6 +9,7 @@
 // it. Past the east edge the far city lies nearer the eye than the map does.
 import { TW, TH, hash, noise, rng, hex, mix, shade, BAYER } from "./iso.js";
 import { W, WATER_Z } from "./world.js";
+import { skyTint } from "./time.js";
 
 export const HAZE = "#c7cfc9"; // the air: the canvas is cleared to it, and everything far goes towards it
 export const FAR_WATER = "#2f5f73"; // the river's deepest tone (WATER_TONES)
@@ -135,7 +136,7 @@ const FADE_AT = 66,
 const CREST_FADE = 420, // over how many pixels below the skyline it goes into the air
   CREST_MOST = 0.74,
   NEAR_AIR = 0.32, // what the nearest of it has: a far thing is never as clear as the city
-  EAST_AIR = 0.38; // and more past the east edge, where it lies in front of the map and might be taken for part of it
+  EAST_AIR = 0.25; // past the east edge it lies nearer the eye than the map: less air, and its shade sides dark, so it reads as near and real
 function airOver(x, y, sy) {
   const byDist = between(FADE_AT, GONE_AT, past(x, y));
   const byCrest = CREST_MOST * (1 - between(0, CREST_FADE, sy - crest(TW * (x + y))));
@@ -167,6 +168,8 @@ const CLEAR = { castelo: 13, carmo: 9.5 };
 const clearOf = (x, y) => Math.hypot(x - CASTELO.x, y - CASTELO.y) > CLEAR.castelo && Math.hypot(x - CARMO.x, y - CARMO.y) > CLEAR.carmo && (Math.abs(x - SE.x - 0.5) > 7 || Math.abs(y - SE.y) > 5.2);
 const FRONT = 2.9; // how deep the row of low houses along the map's edges is: the rest keeps behind it
 
+const LIT_MOST = 0.3,
+  LIT_LEAST = 0.3; // (of that, in the darkest quarters)
 // Puts a house down, if it may stand there. `front`: of the row along the map's edge.
 function addHouse(out, r, x0, y0, x1, y1, eave, cap, front) {
   const cx = (x0 + x1) / 2,
@@ -186,16 +189,52 @@ function addHouse(out, r, x0, y0, x1, y1, eave, cap, front) {
     tier = far < TIERS[0].to ? 0 : far < TIERS[1].to ? 1 : 2,
     q = noise(cx * 0.05, cy * 0.05, 93);
   out.tiers[tier].boxes.push({ x0, y0, x1, y1, z, eave, cap, far, air: airOver(cx, cy, TH * (cx - cy) - z), tone: r(), roof: Math.min(3, Math.floor((q * 2.6 + r() * 1.4) % 4)), wall: Math.floor(r() * 3) });
-  // a few windows lit at night: never close to the map, whose roofs might stand in front of them
-  if (dist > 14 && dist < 70 && r() < 0.016) {
-    const t = (x1 - x0) * 0.4;
-    out.lights.push([Math.round(TW * (x1 + y0 + t)), Math.round(TH * (x1 - y0 - t) - z - eave * 0.55)]);
-  }
+  // windows lit at night, many in some quarters and few in others. Past the east edge the far city lies in front of the map,
+  // below it on the screen: there they may come close. Behind it, to the north and the west, only where the map's own
+  // houses cannot stand in front of them.
+  const t = (x1 - x0) * 0.4,
+    lx = Math.round(TW * (x1 + y0 + t)),
+    ly = Math.round(TH * (x1 - y0 - t) - z - eave * 0.55),
+    near = x0 > W.x1 && y1 < W.y1 ? dist > 3 : dist > 4 && behindMap(lx, ly);
+  if (near && dist < 70 && r() < LIT_MOST * Math.max(LIT_LEAST, between(0.38, 0.72, noise(cx * 0.045, cy * 0.045, 95)))) out.lights.push([lx, ly]);
+}
+// Is a point of the screen clear above the map's two back edges, the west one and the north one, by more than the map's
+// tallest houses stand over them?
+const OVER_EDGE = 80;
+function behindMap(sx, sy) {
+  const top = sx < TW * W.y1 ? -sx / 2 : sx / 2 - TW * W.y1;
+  return sx < TW * W.y0 || sx > TW * (W.x1 + W.y1) || sy < top - OVER_EDGE;
 }
 function addTree(out, r, x, y, far) {
   const z = landHeight(x, y);
   if (TH * (x - y) - z < crest(TW * (x + y)) || !clearOf(x, y)) return;
   out.trees.push({ x, y, z, size: houseSide(far) * (0.28 + r() * 0.16), air: airOver(x, y, TH * (x - y) - z), tone: r() });
+}
+// A length cut into `n` pieces, each a third longer or shorter than the rest either way, with (if `alleys`) a narrow gap
+// every three to five: [from, to, a gap after it].
+function split(r, len, n, side, alleys) {
+  const ws = [],
+    gap = [];
+  let every = 3 + Math.floor(r() * 3),
+    run = 0,
+    gaps = 0;
+  for (let k = 0; k < n; k++) {
+    ws.push(0.65 + r() * 0.7);
+    const g = alleys && k < n - 2 && ++run >= every;
+    gap.push(g);
+    if (g) (gaps++, (run = 0), (every = 3 + Math.floor(r() * 3)));
+  }
+  const alley = Math.min(0.6, 0.18 * side + 0.12),
+    room = len - gaps * alley,
+    sum = ws.reduce((a, b) => a + b, 0),
+    out = [];
+  let u = 0;
+  for (let k = 0; k < n; k++) {
+    const l = (room * ws[k]) / sum;
+    out.push([u, u + l, gap[k]]);
+    u += l + (gap[k] ? alley : 0);
+  }
+  return out;
 }
 // A block of houses, wall to wall round a yard, or a garden, or an open square, or with a parish church at its corner.
 function fillBlock(out, r, x0, y0, x1, y1, far) {
@@ -216,24 +255,31 @@ function fillBlock(out, r, x0, y0, x1, y1, far) {
   if (kind < 0.05) return; // an open square
   const nx = Math.max(1, Math.round(dx / side)),
     ny = Math.max(1, Math.round(dy / side)),
-    w = dx / nx,
-    d = dy / ny,
     yard = nx >= 3 && ny >= 3 && r() < 0.65,
+    // the houses a third wider or narrower either way, and, round no yard, an alley every three to five of them
+    xs = split(r, dx, nx, side, !yard),
+    ys = split(r, dy, ny, side, !yard),
     high = 0.7 + 0.8 * noise((x0 + x1) * 0.025, (y0 + y1) * 0.025, 92),
     size = side / HOUSE_NEAR,
     eaveOf = () => (15 + r() * 11) * size * high,
     capOf = () => (8 + r() * 5) * size;
+  const isInner = (a, b) => a > 0 && a < nx - 1 && b > 0 && b < ny - 1;
   for (let b = 0; b < ny; b++)
     for (let a = 0; a < nx; a++) {
-      const inner = a > 0 && a < nx - 1 && b > 0 && b < ny - 1;
+      const inner = isInner(a, b);
       if (yard && inner) {
-        if (r() < 0.16) addTree(out, r, x0 + (a + 0.5) * w, y0 + (b + 0.5) * d, far);
+        if (r() < 0.16) addTree(out, r, x0 + (xs[a][0] + xs[a][1]) / 2, y0 + (ys[b][0] + ys[b][1]) / 2, far);
         continue;
       }
       if (r() < 0.05) continue; // a gap in the row
-      const long = !inner && a < nx - 1 && r() < 0.22; // a long house, two wide
-      addHouse(out, r, x0 + a * w, y0 + b * d, x0 + (a + (long ? 2 : 1)) * w, y0 + (b + 1) * d, eaveOf(), capOf());
-      if (long) a++;
+      // one time in four, a long range of two or three under one roof
+      let to = a;
+      if (!inner && r() < 0.25) {
+        const want = a + (r() < 0.4 ? 2 : 1);
+        while (to < want && to < nx - 1 && !xs[to][2] && !(yard && isInner(to + 1, b))) to++;
+      }
+      addHouse(out, r, x0 + xs[a][0], y0 + ys[b][0], x0 + xs[to][1], y0 + ys[b][1], eaveOf(), capOf());
+      a = to;
     }
   // the parish church: its tower over the roofs
   if (kind > 0.975) addHouse(out, r, x0 + 0.1, y0 + 0.1, x0 + 0.1 + side * 0.8, y0 + 0.1 + side * 0.8, 42 * size * high, 12 * size);
@@ -295,6 +341,19 @@ export function backdropLayout() {
     r = rng(1765);
   cutUp(out, r, REACH.x0, REACH.y0, REACH.x1, REACH.y1);
   frontage(out, r);
+  // and a few on the castle hill, among the pines on the slopes that face the river
+  // (none where, on the screen, the map's own back roofs might stand in front of it)
+  for (let n = 0, kept = 0; n < 40 && kept < 8; n++) {
+    const a = -2.4 + hash(n, 1, 96) * 3.4,
+      d = 9 + hash(n, 2, 96) * 4,
+      x = CASTELO.x + Math.cos(a) * d * 1.2,
+      y = CASTELO.y + Math.sin(a) * d,
+      sx = Math.round(TW * (x + y)),
+      sy = Math.round(TH * (x - y) - landHeight(x, y) - 4);
+    if (!behindMap(sx, sy)) continue;
+    out.lights.push([sx, sy]);
+    kept++;
+  }
   for (const t of out.tiers) t.boxes.sort((a, b) => a.x0 - a.y1 - (b.x0 - b.y1));
   return { ...out, landmarks: LANDMARKS.map((l) => ({ ...l, z: landHeight(l.x, l.y) })) };
 }
@@ -305,9 +364,9 @@ export function backdropLayout() {
 // a cool grey-violet, and it all goes into the air with distance, the air itself cooler the further off. The colours are
 // those wanted on the screen at sunset, and made ready for the hour's tint, which takes the blue.
 const EVE_TINT = [255, 196, 140],
-  EVE_SUN = [198, 150, 108],
+  EVE_SUN = [214, 160, 112],
   EVE_SHADE = [104, 92, 106],
-  EVE_AIR_NEAR = [170, 138, 112],
+  EVE_AIR_NEAR = [186, 146, 112],
   EVE_AIR_FAR = [156, 138, 134],
   EVE_AIR_TOP = [180, 166, 140]; // the plain air itself, at the end of it all
 const beforeTint = (c) => c.map((v, i) => Math.min(255, (v * 255) / EVE_TINT[i]));
@@ -320,14 +379,24 @@ const LIT = 0, // faces the sun
   SHADED = 1, // turned from it
   BACK = 2, // the far slopes
   FLAT = 3; // a top, or the ground
-const FACE = [1, 0.84, 0.76, 0.92];
+const FACE = [1, 0.7, 0.6, 0.9];
 export function eveningTone(c, air, face) {
-  const quiet = shade(greyed(c, 0.5), 0.9),
-    lit = face === LIT ? mix(quiet, EVE_SUN, 0.45) : face === FLAT ? mix(quiet, EVE_SUN, 0.22) : mix(shade(quiet, FACE[face]), EVE_SHADE, 0.6);
+  const quiet = shade(greyed(c, 0.3), 0.9),
+    lit = face === LIT ? mix(quiet, EVE_SUN, 0.55) : face === FLAT ? mix(quiet, EVE_SUN, 0.4) : mix(shade(quiet, FACE[face]), EVE_SHADE, 0.6);
   return css(beforeTint(mix(mix(lit, mix(EVE_AIR_NEAR, EVE_AIR_FAR, air), Math.min(1, air * 1.2)), EVE_AIR_TOP, between(0.7, 1, air))));
 }
+export const dayTone = (c, air, face) => css(mix(shade(c, FACE[face]), AIR, air));
 function tone(c, air, face) {
-  return evening ? eveningTone(c, air, face) : css(mix(shade(c, FACE[face]), AIR, air));
+  return evening ? eveningTone(c, air, face) : dayTone(c, air, face);
+}
+// A dot of the bitmap's own pixels, `w` by `h` of them, at a point of the map's screen: it lands on the bitmap's grid, so it
+// stays one crisp pixel and is not smeared over two.
+const SNAP = 3; // = BACKDROP.scale
+const snapX = (sx) => BACKDROP.x0 + Math.round((sx - BACKDROP.x0) / SNAP) * SNAP,
+  snapY = (sy) => BACKDROP.y0 + Math.round((sy - BACKDROP.y0) / SNAP) * SNAP;
+function dot(g, sx, sy, colour, w = 1, h = 1) {
+  g.fillStyle = colour;
+  g.fillRect(snapX(sx), snapY(sy), w * SNAP, h * SNAP);
 }
 const P = (x, y, z = 0) => [TW * (x + y), TH * (x - y) - z];
 function poly(g, pts, colour) {
@@ -363,21 +432,45 @@ function house(g, b, tier) {
     wall = shade(mix(hex(tier.wall), WALLS[b.wall], 0.5), 0.97 + b.tone * 0.05);
   const down = 2 + 4 * (1 - b.far); // (the land falls away a little in front of it)
   block(g, { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, z: b.z - down, h: b.eave + down }, tone(wall, b.air, LIT), tone(wall, b.air, SHADED));
-  hipRoof(g, b.x0, b.y0, b.x1, b.y1, b.z + b.eave, b.cap, { south: tone(clay, b.air, LIT), east: tone(clay, b.air, SHADED), back: tone(clay, b.air, BACK) });
+  const top = b.z + b.eave,
+    lip = 3; // one pixel of the bitmap
+  // windows, on the nearest only: rows of dark dots, a floor apart
+  if (b.far < TIERS[0].to) {
+    const sw = tone(shade(wall, 0.58), b.air, LIT),
+      ew = tone(shade(wall, 0.58), b.air, SHADED);
+    for (let z = b.z + 5; z < top - 6; z += 9) {
+      for (let u = b.x0 + 0.3; u < b.x1 - 0.2; u += 0.45) dot(g, ...P(u, b.y0, z + 3), sw);
+      for (let u = b.y0 + 0.35; u < b.y1 - 0.2; u += 0.45) dot(g, ...P(b.x1, u, z + 3), ew);
+    }
+  }
+  // the shadow of the eave along the top of the walls, and a dark line down the corner turned from the sun
+  poly(g, [P(b.x0, b.y0, top - lip), P(b.x1, b.y0, top - lip), P(b.x1, b.y0, top), P(b.x0, b.y0, top)], tone(shade(wall, 0.7), b.air, LIT));
+  poly(g, [P(b.x1, b.y0, top - lip), P(b.x1, b.y1, top - lip), P(b.x1, b.y1, top), P(b.x1, b.y0, top)], tone(shade(wall, 0.75), b.air, SHADED));
+  const d = 0.17;
+  poly(g, [P(b.x1, b.y0, b.z - down), P(b.x1, b.y0 + d, b.z - down), P(b.x1, b.y0 + d, top), P(b.x1, b.y0, top)], tone(shade(wall, 0.82), b.air, SHADED));
+  hipRoof(g, b.x0, b.y0, b.x1, b.y1, top, b.cap, { south: tone(clay, b.air, LIT), east: tone(clay, b.air, SHADED), back: tone(clay, b.air, BACK) });
 }
 const TREE = hex("#4d6236");
+// A clump of leaves in the bitmap's own pixels: three tones, lit from the upper left, the dark one under it, meeting through
+// the ordered dither, with a ragged rim.
+function clump(g, cx, cy, rx, ry, c, air, seed) {
+  const tones = [tone(shade(c, 1.12), air, LIT), tone(c, air, LIT), tone(c, air, SHADED)];
+  for (let y = snapY(cy - ry); y <= cy + ry; y += SNAP)
+    for (let x = snapX(cx - rx); x <= cx + rx; x += SNAP) {
+      const u = (x + 1.5 - cx) / rx,
+        v = (y + 1.5 - cy) / ry,
+        i = (x - BACKDROP.x0) / SNAP,
+        j = (y - BACKDROP.y0) / SNAP;
+      if (u * u + v * v > 1 - 0.35 * hash(i, j, seed)) continue;
+      const light = 1 - (-0.55 * u - 0.85 * v + 1) * 1.1 + (BAYER[(j & 3) * 4 + (i & 3)] + 0.5) / 16 - 0.5;
+      g.fillStyle = tones[light < -0.15 ? 0 : light < 0.35 ? 1 : 2];
+      g.fillRect(x, y, SNAP, SNAP);
+    }
+}
 function tree(g, t) {
   const p = P(t.x, t.y, t.z),
-    w = t.size * 16,
-    c = shade(TREE, 0.85 + t.tone * 0.3);
-  g.fillStyle = tone(c, t.air, SHADED);
-  g.beginPath();
-  g.ellipse(p[0], p[1] - w * 0.7, w, w * 0.75, 0, 0, 6.283);
-  g.fill();
-  g.fillStyle = tone(c, t.air, LIT);
-  g.beginPath();
-  g.ellipse(p[0] - w * 0.15, p[1] - w * 0.95, w * 0.6, w * 0.4, 0, 0, 6.283);
-  g.fill();
+    w = Math.max(4.5, t.size * 16);
+  clump(g, p[0], p[1] - w * 0.7, w, w * 0.75, shade(TREE, 0.85 + t.tone * 0.3), t.air, 84);
 }
 // The ground under the far city: streets gone pale with distance, rock and scrub on the two hills. In coarse quads,
 // lit a little by which way they face. Next to the map it keeps the colour of the map's own cobbles.
@@ -444,13 +537,24 @@ function merlons(g, x0, y0, x1, y1, z, colour) {
     poly(g, [P(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, z), P(x0 + (x1 - x0) * b, y0 + (y1 - y0) * b, z), P(x0 + (x1 - x0) * b, y0 + (y1 - y0) * b, z + 5), P(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, z + 5)], colour);
   }
 }
+const COURSE = 18; // the height of a course of the rubble walls, in pixels: a darker line between them
 function fort(g, x0, y0, x1, y1, z, h, air) {
   const south = tone(MASONRY, air, LIT),
-    east = tone(shade(MASONRY, 0.78), air, SHADED),
-    top = tone(MASONRY, air, FLAT);
+    east = tone(shade(MASONRY, 0.6), air, SHADED),
+    top = tone(MASONRY, air, FLAT),
+    dark = tone(DARK, air, SHADED);
   block(g, { x0, y0, x1, y1, z, h }, south, east, top);
+  const sc = tone(shade(MASONRY, 0.86), air, LIT),
+    ec = tone(shade(MASONRY, 0.5), air, SHADED);
+  for (let c = z + COURSE; c < z + h - 4; c += COURSE) {
+    poly(g, [P(x0, y0, c), P(x1, y0, c), P(x1, y0, c + 2), P(x0, y0, c + 2)], sc);
+    poly(g, [P(x1, y0, c), P(x1, y1, c), P(x1, y1, c + 2), P(x1, y0, c + 2)], ec);
+  }
   merlons(g, x0, y1, x1, y1, z + h, east); // the far sides first
   merlons(g, x0, y0, x0, y1, z + h, south);
+  // the wall-walk behind the near merlons, in shadow: it shows dark between them
+  poly(g, [P(x0, y0, z + h), P(x1, y0, z + h), P(x1, y0, z + h + 5), P(x0, y0, z + h + 5)], dark);
+  poly(g, [P(x1, y0, z + h), P(x1, y1, z + h), P(x1, y1, z + h + 5), P(x1, y0, z + h + 5)], dark);
   merlons(g, x0, y0, x1, y0, z + h, south);
   merlons(g, x1, y0, x1, y1, z + h, east);
 }
@@ -497,15 +601,7 @@ function castelo(g, l) {
   pines.sort((a, b) => a[0] - a[1] - (b[0] - b[1]));
   for (const [tx, ty, v] of pines) {
     const p = P(tx, ty, landHeight(tx, ty));
-    const leaf = shade(PINE, 0.8 + v * 0.25);
-    g.fillStyle = tone(leaf, air + 0.08, SHADED);
-    g.beginPath();
-    g.ellipse(p[0], p[1] - 8, 8 + v * 3, 6 + v * 2, 0, 0, 6.283);
-    g.fill();
-    g.fillStyle = tone(leaf, air + 0.08, LIT);
-    g.beginPath();
-    g.ellipse(p[0] - 1, p[1] - 10.5, 5 + v * 2, 3.2, 0, 0, 6.283);
-    g.fill();
+    clump(g, p[0], p[1] - 9, 8 + v * 3, 5 + v * 2, shade(PINE, 0.8 + v * 0.25), air + 0.08, 86);
   }
   // the rock it stands on, showing below the walls
   rockUnder(g, x - 8, y - 5.5, x + 8, y + 5.5, z, 40, ROCK, air, tone(mix(ROCK, SCRUB, 0.5), air, FLAT));
@@ -524,6 +620,7 @@ function castelo(g, l) {
   fort(g, x + 1.4, y - 2, x + 3.4, y, z, tower * 0.9, air - 0.02);
   fort(g, x + X - 0.8, y - Y, x + X, y + Y, z, wall, air);
   fort(g, x - X, y - Y, x + X, y - Y + 0.8, z, wall, air);
+  lancet(g, (u, v) => P(u, y - Y, v), x + 2.4, x + 3.6, z, z + wall * 0.42, tone(DARK, air, SHADED)); // the gate
   fort(g, x - X - 0.8, y - Y - 0.6, x - X + 1.4, y - Y + 1.6, z, tower, air);
   fort(g, x - 0.8, y - Y - 0.6, x + 1.4, y - Y + 1.6, z, tower, air);
   fort(g, x + X - 1.4, y - Y - 0.6, x + X + 0.8, y - Y + 1.6, z, tower, air);
@@ -542,8 +639,10 @@ function carmo(g, l) {
   const { x, y, z } = l,
     air = 0.1,
     south = tone(STONE, air, LIT),
-    east = tone(shade(STONE, 0.8), air, SHADED),
+    east = tone(shade(STONE, 0.62), air, SHADED),
     inner = tone(shade(STONE, 0.84), air, SHADED),
+    rim = tone(shade(STONE, 1.12), air, LIT), // the lit side of a window's opening
+    void_ = tone(DARK, air, SHADED),
     sky = HAZE,
     h = l.rise - z,
     x0 = x - 8,
@@ -600,13 +699,14 @@ function carmo(g, l) {
   for (let k = 0; k < bays; k++) {
     const a = x0 + ((k + 0.25) * (x1 - x0)) / bays,
       b = x0 + ((k + 0.75) * (x1 - x0)) / bays;
-    lancet(g, (u, v) => P(u, y0, v), a, b, z + low * 0.22, z + low * 0.86, inner);
+    lancet(g, (u, v) => P(u, y0, v), a - 0.18, b, z + low * 0.22 - 1, z + low * 0.86 + 2, rim);
+    lancet(g, (u, v) => P(u, y0, v), a, b, z + low * 0.22, z + low * 0.86, void_);
   }
   // the chancel: lower, whole, its walls still with lancets
-  chancel(g, x1, y0 + 0.5, x1 + 3.2, y1 - 0.5, z, h * 0.9, south, east, inner);
+  chancel(g, x1, y0 + 0.5, x1 + 3.2, y1 - 0.5, z, h * 0.9, south, east, inner, void_);
 }
-function chancel(g, x0, y0, x1, y1, z, h, south, east, dark) {
-  block(g, { x0, y0, x1, y1, z, h }, south, east, dark);
+function chancel(g, x0, y0, x1, y1, z, h, south, east, top, dark) {
+  block(g, { x0, y0, x1, y1, z, h }, south, east, top);
   lancet(g, (u, v) => P(x1, u, v), y0 + 0.6, y0 + 1.6, z + h * 0.3, z + h * 0.88, dark);
   lancet(g, (u, v) => P(x1, u, v), y1 - 1.6, y1 - 0.6, z + h * 0.3, z + h * 0.88, dark);
   lancet(g, (u, v) => P(u, y0, v), x0 + 0.8, x1 - 0.8, z + h * 0.3, z + h * 0.88, dark);
@@ -756,7 +856,8 @@ export function drawAerial(ctx, zoom) {
 const NIGHT_LAND = "rgb(150,150,158)", // down further than the tint takes them: else the air is the brightest thing on the screen at night
   LOW_SUN_AIR = 0.32, // how much further into the air the far city goes when the sun is low
   LOW_SUN_DIM = 0.12, // and how much of that darkening it takes then: else it outshines the city, whose walls are turned from the sun
-  LIGHT = "#e9b866";
+  LIGHT = "#e9b866",
+  LIGHT_WHITE = "#f6dca0";
 // How much of the far city shows through the air at this hour, and how much darker the land and air are.
 export const farClearness = (low) => 1 - LOW_SUN_AIR * low;
 // How much of the evening's picture of it shows.
@@ -773,19 +874,105 @@ export function darkenLand(ctx, dim) {
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.restore();
 }
-// A few windows, over the tint: a speck of warm light. (`lights`: on the screen of the map, flat pairs.)
-export function drawFarLights(ctx, v, lights, dark) {
-  if (dark < 0.3 || !lights) return;
-  const size = Math.max(2, Math.round(v.s * 2));
+// Close to, the bitmap's pixels (three of the map's) would show as coarse steps beside the map's own: from zoom 1 the far city
+// goes into the air, half of it by zoom 2, so they read as mist rather than as a picture drawn small.
+export const farHaze = (zoom) => 0.5 * between(1, 2, zoom);
+// At gold hour. The evening's picture of the far city is made for the tint at sunset (EVE_TINT), and the day's for none:
+// in between, the hour's own tint is weaker, so both would show too cold (the evening's blue was raised for a tint that is
+// not there yet) beside a map already warm. So, as the evening's light comes on, the far city takes what the hour's tint still lacks of
+// sunset's: the two are lit by the same sun.
+export const farWarmth = (h) => between(16.6, 17.5, h) * (1 - between(19.2, 19.6, h));
+const warmColour = (h) => {
+  const t = skyTint(h);
+  return EVE_TINT.map((v, i) => Math.min(255, (255 * v) / Math.max(1, t[i])));
+};
+// What is laid over the far city and the air, in order: each a colour, how much of it, and whether it is laid over or
+// multiplied in.
+export function veilSteps(zoom, h) {
+  const haze = farHaze(zoom),
+    warm = farWarmth(h),
+    steps = [];
+  // (the air first, then the warmth over both: else, close to, the air's blue would bring back the cold the warmth takes away)
+  if (haze) steps.push({ multiply: false, alpha: haze, colour: airColour(skyLight(h)) });
+  if (warm) steps.push({ multiply: true, alpha: warm, colour: warmColour(h) });
+  return steps;
+}
+// A colour of the far city as it shows through them.
+export const throughVeil = (c, steps) => steps.reduce((c, s) => (s.multiply ? c.map((v, i) => v * (1 - s.alpha + (s.alpha * s.colour[i]) / 255)) : mix(c, s.colour, s.alpha)), c);
+// Over the far city and the air, after them and before the land's darkening.
+export function veilFar(ctx, zoom, h) {
+  const steps = veilSteps(zoom, h);
+  if (!steps.length) return;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = (dark - 0.3) / 0.7;
-  ctx.fillStyle = LIGHT;
+  for (const s of steps) {
+    ctx.globalCompositeOperation = s.multiply ? "multiply" : "source-over";
+    ctx.globalAlpha = s.alpha;
+    ctx.fillStyle = css(s.colour);
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  }
+  ctx.restore();
+}
+// The windows lit at night, over the tint: each a short warm bar with a dim rim, and over the lit quarters a faint glow
+// in the air, made once from where the lights are.
+const GLOW = { scale: 8, reach: 56, most: 0.3 };
+let glow = null,
+  glowOf = null;
+function glowPicture(lights) {
+  const w = Math.ceil((BACKDROP.w * BACKDROP.scale) / GLOW.scale),
+    h = Math.ceil((BACKDROP.h * BACKDROP.scale) / GLOW.scale),
+    field = new Float32Array(w * h),
+    r = GLOW.reach / GLOW.scale;
+  for (let n = 0; n < lights.length; n += 2) {
+    const cx = (lights[n] - BACKDROP.x0) / GLOW.scale,
+      cy = (lights[n + 1] - 14 - BACKDROP.y0) / GLOW.scale; // (a little above the window: it is the air that glows)
+    for (let j = Math.max(0, Math.floor(cy - r)); j <= Math.min(h - 1, cy + r); j++)
+      for (let i = Math.max(0, Math.floor(cx - r * 1.3)); i <= Math.min(w - 1, cx + r * 1.3); i++) {
+        const d = ((i - cx) / 1.3) ** 2 + (j - cy) ** 2;
+        if (d < r * r) field[j * w + i] += 0.1 * (1 - d / (r * r));
+      }
+  }
+  const c = new OffscreenCanvas(w, h),
+    g = c.getContext("2d"),
+    img = g.createImageData(w, h);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const k = Math.min(1, field[j * w + i]);
+      if (!k) continue;
+      const o = (j * w + i) * 4;
+      img.data[o] = 255;
+      img.data[o + 1] = 176;
+      img.data[o + 2] = 96;
+      img.data[o + 3] = Math.round(255 * GLOW.most * k);
+    }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+export function drawFarLights(ctx, v, lights, dark) {
+  if (dark < 0.3 || !lights) return;
+  if (glowOf !== lights) (glow = glowPicture(lights)), (glowOf = lights);
+  const k = (dark - 0.3) / 0.7;
+  ctx.save();
+  // (a glow is soft: drawn up smoothly, the one thing here that is)
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalAlpha = k;
+  ctx.drawImage(glow, BACKDROP.x0, BACKDROP.y0, glow.width * GLOW.scale, glow.height * GLOW.scale);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const w = Math.max(2, Math.round(v.s * 3)),
+    h = Math.max(1, Math.round(v.s * 1.5)),
+    rim = Math.max(1, Math.round(v.s));
   for (let n = 0; n < lights.length; n += 2) {
     const sx = lights[n],
       sy = lights[n + 1];
     if (sx < v.x0 || sx > v.x1 || sy < v.y0 || sy > v.y1) continue;
-    ctx.fillRect(Math.round(sx * v.s + v.ox), Math.round(sy * v.s + v.oy), size, size);
+    const x = Math.round(sx * v.s + v.ox),
+      y = Math.round(sy * v.s + v.oy);
+    ctx.globalAlpha = k * 0.3;
+    ctx.fillStyle = LIGHT;
+    ctx.fillRect(x - rim, y - rim, w + 2 * rim, h + 2 * rim);
+    ctx.globalAlpha = k;
+    ctx.fillStyle = (n >> 1) % 3 ? LIGHT : LIGHT_WHITE;
+    ctx.fillRect(x, y, w, h);
   }
   ctx.restore();
 }
