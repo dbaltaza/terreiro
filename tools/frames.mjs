@@ -17,7 +17,7 @@ const out = arg("out", null);
 if (!out) (console.error("usage: node tools/frames.mjs --out DIR [--only name,name] [--root DIR]"), process.exit(2));
 const outDir = resolve(out);
 const root = resolve(arg("root", resolve(dirname(fileURLToPath(import.meta.url)), "..")));
-const only = arg("only", null)?.split(",");
+const only = arg("only", null)?.split(",").flatMap((n) => (n === "portfolio" ? ["portfolio-1-hero", "portfolio-2-city", "portfolio-3-square-1862", "portfolio-4-works", "portfolio-5-night-1862", "portfolio-6-river-ship"] : [n]));
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PORT = Number(arg("port", 4320)), DEBUG_PORT = Number(arg("debug-port", 9420));
 const [W, H] = arg("size", "1920x993").split("x").map(Number);
@@ -201,6 +201,23 @@ const PLAYED = [
   ["played-terreiro-late", 76, 40, 1, 17],
 ];
 
+// The pictures to show the city by (task-10-art-direction.md, the portfolio): taken only when asked for by name, as
+//   node tools/frames.mjs --out docs/superpowers/plans/visual-frames/portfolio --only portfolio
+// The city of 1765 is let run for forty seconds from nine in the morning first, so the streets fill and the sites are
+// at their stages; the city of 1862 is forced as the later looks are, with its garden and market hall finished.
+const PORTFOLIO = [
+  ["portfolio-1-hero", 80.7, 27.2, 1, 17], // where the opening's glide ends, at five in the afternoon
+  ["portfolio-2-city", 76, 28, 0.5, 17],
+  ["portfolio-4-works", 112, 58, 2, 16.8],
+  ["portfolio-6-river-ship", 100, -12, 1, 18.4],
+];
+const PORTFOLIO_LATER = [
+  ["portfolio-3-square-1862", 76, 27, 2, 17.5],
+  ["portfolio-5-night-1862", 76, 30, 1, 21.5],
+];
+const LATER_WORKS = [done("fateGarden", { x0: 61, y0: 6, x1: 71, y1: 15 }), done("market", { x0: 82.5, y0: 6.8, x1: 90.5, y1: 15 })];
+const PORTFOLIO_NAMES = [...PORTFOLIO, ...PORTFOLIO_LATER].map((f) => f[0]);
+
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8" };
 const server = createServer(async (q, s) => {
   const p = decodeURIComponent(q.url.split("?")[0]);
@@ -290,8 +307,8 @@ const frame = async (name, x, y, z, h, calm = false) => {
   await shoot(name);
 };
 const fps = (secs) => ev(`new Promise(r=>{let n=0,t0=performance.now();const f=(t)=>{n++;if(t-t0>=${secs * 1000})r(Math.round(n/((t-t0)/1000)*10)/10);else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
-const want = (n) => !only || only.includes(n);
-const names = [...FRAMES.map((f) => f[0]), "follow", "follow-night", "glide-night", "cost", ...LATER.map((f) => f[0]), ...STAGED.map((f) => f[0]), ...PLAYED.map((f) => f[0])];
+const want = (n) => (!only ? !n.startsWith("portfolio-") : only.includes(n));
+const names = [...PORTFOLIO_NAMES, ...FRAMES.map((f) => f[0]), "follow", "follow-night", "glide-night", "cost", ...LATER.map((f) => f[0]), ...STAGED.map((f) => f[0]), ...PLAYED.map((f) => f[0])];
 const unknown = (only || []).filter((n) => !names.includes(n));
 if (unknown.length) (console.error(`unknown name: ${unknown.join(", ")}\nthe names are: ${names.join(", ")}`), process.exit(2));
 
@@ -346,13 +363,14 @@ try {
       cost[key + "Samples"] = got;
     }
     // the ground light's own making at zoom half at night (ms, from the page), a zoom glide's frame times at night (ms: the
-    // median and the worst), and the frames per second with the clock at 64, sweeping through the evening and the small hours
+    // median and the worst, the zoom key pressed at half), and the frames per second with the clock at 64, sweeping through the evening and the small hours
     {
       await setHour(22);
       await ev("view(76,28,0.5);1");
       await sleep(1500);
       cost.groundRebuildMs = await ev("window.groundMs ?? null");
-      cost.glide = await ev(`new Promise((r)=>{const ts=[];let t0=performance.now();view(76,28,1);const f=(t)=>{ts.push(t);if(t-t0>1800){const d=ts.slice(1).map((x,i)=>x-ts[i]).sort((a,b)=>a-b);r({medianMs:Math.round(d[d.length>>1]),worstMs:Math.round(d[d.length-1]),frames:d.length})}else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
+      // (a real glide: the zoom key, as a player presses it, so the frames are of the easing from half to one, not still ones)
+      cost.glide = await ev(`new Promise((r)=>{const ts=[];let t0=performance.now();dispatchEvent(new KeyboardEvent('keydown',{key:'+'}));const f=(t)=>{ts.push(t);if(t-t0>1800){const d=ts.slice(1).map((x,i)=>x-ts[i]).sort((a,b)=>a-b);r({medianMs:Math.round(d[d.length>>1]),worstMs:Math.round(d[d.length-1]),frames:d.length})}else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
       for (const [key, z] of [["fpsSpeed64Half", 0.5], ["fpsSpeed64One", 1]]) {
         const got = [];
         for (let k = 0; k < 3; k++) {
@@ -401,7 +419,7 @@ try {
     if (want("glide-night")) {
       // in the middle of a zoom glide at night: from half to one, shot before it has settled
       await frame("glide-start", 76, 28, 0.5, 22).catch(() => {});
-      await ev("view(76,28,1);1");
+      await ev("dispatchEvent(new KeyboardEvent('keydown',{key:'+'}));1"); // (the zoom key: view() would land at once)
       await sleep(220);
       await shoot("glide-night");
     }
@@ -442,6 +460,27 @@ try {
       await sleep(800);
       await ev(`import('/src/time.js').then((T)=>{T.anim.t+=5;return 1})`);
     }
+    await sleep(1500);
+    await frame(name, x, y, z, h, true);
+  }
+  if (PORTFOLIO.some(([n]) => want(n))) {
+    await open();
+    await setHour(9);
+    await ev("clock.speed=1;clock.paused=false;1");
+    await sleep(40000);
+    await ev("clock.paused=true;1");
+    await sleep(3000);
+    for (const [name, x, y, z, h] of PORTFOLIO) if (want(name)) await frame(name, x, y, z, h, true);
+  }
+  for (const [name, x, y, z, h] of PORTFOLIO_LATER) {
+    if (!want(name)) continue;
+    await open();
+    await ev(force(LOOKS));
+    await open(false);
+    await ev("clock.paused=true;1");
+    for (const act of LATER_WORKS) await ev(act);
+    await sleep(800);
+    await ev(`import('/src/time.js').then((T)=>{T.anim.t+=5;return 1})`);
     await sleep(1500);
     await frame(name, x, y, z, h, true);
   }
