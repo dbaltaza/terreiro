@@ -52,11 +52,19 @@ export function shadeMap(sun) {
   for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) level[j * NX + i] = groundH(W.x0 + (i + 0.5) / R, W.y0 + (j + 0.5) / R) === 0 ? 1 : 0;
   const reach = Math.min(tallestCaster() / sun.rise, 14); // no shadow runs further than that
   const rays = raysOf(sun);
+  // With the sun low a long edge runs at a shallow slant over the grid, and its cells show as steps (16-20 px teeth at zoom
+  // 2). So each cell looks for the sun from a point moved across the sun's way by an ordered dither, up to a cell either
+  // side: the edge is stippled over two cells instead. Not with the sun high, where the shadows are short and sharp.
+  const n = Math.hypot(sun.dx, sun.dy) || 1,
+    stip = (2 / SHADE_R) * Math.min(1, Math.max(0, (9 - sun.rise) / 4)),
+    sx = (-sun.dy / n) * stip,
+    sy = (sun.dx / n) * stip;
   for (let j = 0; j < FH; j++)
     for (let i = 0; i < FW; i++) {
       if (!level[(j >> 1) * NX + (i >> 1)] || casters[j * FW + i] > 0) continue;
-      const x = W.x0 + (i + 0.5) / SHADE_R,
-        y = W.y0 + (j + 0.5) / SHADE_R;
+      const d = stip ? (BAYER[(j & 3) * 4 + (i & 3)] + 0.5) / 16 - 0.5 : 0,
+        x = W.x0 + (i + 0.5) / SHADE_R + sx * d,
+        y = W.y0 + (j + 0.5) / SHADE_R + sy * d;
       let hits = 0;
       for (let k = 0; k < 3; k++) {
         const [dx, dy] = rays[k];
@@ -612,23 +620,47 @@ function top(m, x, y) {
 
 // The Tagus: five tones of green-grey, a narrow pale rim at the shore and darker with distance, each running into the
 // next through a 4 x 4 ordered dither on the pixel grid. `at`: how far from land a tone gives way to the next, `across`:
-// over how many tiles. (The rim's is short: as wide as the others it is a halo round every pier.)
+// over how many tiles. (The rim's is short: as wide as the others it is a halo round every pier. And the others are thin
+// seams between flat tones: wide, most of the river was dither, a halftone print rather than water.)
 export const WATER_TONES = ["#6f9fa3", "#4a8292", "#417585", "#386878", "#2f5f73"].map(hex);
 export const WATER_STEPS = [
   { at: 0.35, across: 0.3 },
-  { at: 4.5, across: 1.5 },
-  { at: 14, across: 1.5 },
-  { at: 24, across: 1.5 },
+  { at: 4.5, across: 0.5 },
+  { at: 14, across: 0.5 },
+  { at: 24, across: 0.5 },
 ];
 // `soft`: how many times further than that a tone takes to run into the next (not the rim's).
-export function waterTone(dist, x, y, soft = 1) {
+function toneIndex(dist, x, y, soft = 1) {
   const b = (BAYER[(Math.floor(y) & 3) * 4 + (Math.floor(x) & 3)] + 0.5) / 16;
   let k = 0;
   for (const s of WATER_STEPS) {
     if ((dist - s.at) / (k ? s.across * soft : s.across) + 0.5 <= b) break;
     k++;
   }
-  return WATER_TONES[k];
+  return k;
+}
+export const waterTone = (dist, x, y, soft = 1) => WATER_TONES[toneIndex(dist, x, y, soft)];
+// Ripples drawn on the still water: short level dashes, a lighter row with a darker one right under it, scattered by a hash
+// on the pixel grid, thicker within 4 tiles of land and thinning offshore, none on the rim. (The swells and glints, drawn
+// each frame, are what moves.) 1 on the lighter row, -1 on the darker, 0 elsewhere. `d`: how far from land, in tiles.
+const RIPPLE_W = 14,
+  RIPPLE_H = 6;
+export function rippleAt(sx, sy, d) {
+  if (d < 0.6) return 0;
+  sx = Math.floor(sx);
+  sy = Math.floor(sy); // (a pixel is sampled at its middle)
+  const row = Math.floor(sy / RIPPLE_H),
+    x = sx + Math.floor(hash(row, 0, 74) * RIPPLE_W),
+    col = Math.floor(x / RIPPLE_W),
+    u = x - col * RIPPLE_W,
+    v = sy - row * RIPPLE_H;
+  if (v !== 2 && v !== 3) return 0;
+  const p = d < 4 ? 0.3 : Math.max(0.08, 0.3 - (d - 4) * 0.02);
+  if (hash(col, row, 71) >= p) return 0;
+  const from = Math.floor(hash(col, row, 72) * (RIPPLE_W - 5)),
+    len = 3 + Math.floor(hash(col, row, 73) * 3);
+  if (u < from || u >= from + len) return 0;
+  return v === 2 ? 1 : -1;
 }
 // How many pixels a point of the water lies below a quay wall, straight down the screen: 0 if it is further than that.
 // (A beach or the lowest step comes down to the water with no wall to speak of.)
@@ -651,7 +683,7 @@ export function riverRunsOut(x) {
   return runOut(x) ** 3 * 34;
 }
 // And they dissolve as they go, each tone into the next over many tiles: a band has no end to be seen.
-export const runsOutSoft = (x) => 1 + 7 * Math.sqrt(runOut(x));
+export const runsOutSoft = (x) => 1 + 7 * runOut(x) ** 2; // (late: off the square and the quays the seams stay thin)
 function water(x, y, sx, sy) {
   // the true distance for the rim, right against what stands in the water; past it the river's own, which wanders a little,
   // as a current does
@@ -659,7 +691,11 @@ function water(x, y, sx, sy) {
     k = Math.min(1, Math.max(0, (near - 0.5) * 2)),
     out = riverRunsOut(x),
     far = shoreDist(shoreFar, x, y) + (noise(x * 0.045, y * 0.13, 52) - 0.5) * 4 * Math.min(1, near / 4) + out * (0.45 + 1.1 * noise(x * 0.07, y * 0.2, 54));
-  const c = waterTone(near + (far - near) * k * k * (3 - 2 * k), sx, sy, runsOutSoft(x));
+  const d = near + (far - near) * k * k * (3 - 2 * k),
+    tone = toneIndex(d, sx, sy, runsOutSoft(x)),
+    mark = rippleAt(sx, sy, d);
+  // (a lighter row about two tones up, a darker about one and a half down: a mark has to be seen at zoom 0.5)
+  const c = !mark ? WATER_TONES[tone] : mark > 0 ? mix(WATER_TONES[tone], WATER_TONES[0], 0.42) : shade(WATER_TONES[tone], 0.82);
   if (near > 1) return c;
   // under a quay wall: a dark line where it meets the water, and under it a broken band
   const n = belowWall(x, y);

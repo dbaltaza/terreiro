@@ -76,11 +76,11 @@ test("the shadows come and go with the light, and there are none at night", () =
   assert.equal(sunAt(12).strength, 1);
   assert.equal(sunAt(1).strength, 0);
   assert.equal(sunAt(23).strength, 0);
-  const dawn = sunAt(6.6).strength,
+  const dawn = sunAt(6.2).strength,
     dusk = sunAt(19.3).strength;
   assert.ok(dawn > 0 && dawn < 1, `dawn ${dawn}`);
   assert.ok(dusk > 0 && dusk < 1, `dusk ${dusk}`);
-  assert.ok(sunAt(7).strength > sunAt(6.5).strength, "growing in the morning");
+  assert.ok(sunAt(6.3).strength > sunAt(6.1).strength, "growing in the morning");
   assert.ok(sunAt(19.2).strength > sunAt(19.5).strength, "fading in the evening");
 });
 
@@ -106,4 +106,19 @@ test("at sunset the shade is cooler than the light", () => {
 });
 test("the night is less blue-bright than before", () => {
   assert.ok(Math.max(...skyTint(1)) <= 112);
+});
+test("the morning's shadows are near full by half past six, as the game opens, and the evening's are as they were", () => {
+  assert.ok(sunAt(6.5).strength >= 0.95, `${sunAt(6.5).strength}`);
+  assert.equal(sunAt(5.6).strength, 0);
+  assert.equal(sunAt(5.95).strength, 0, "no shadow from a sun still under the horizon");
+  assert.equal(sunAt(17).strength, 1);
+  assert.ok(Math.abs(sunAt(19.3).strength - 0.3 / 0.7) < 1e-9);
+});
+test("at sunset the sky leaves some blue to the light, and the shade goes violet, not brown", () => {
+  const t = skyTint(19.2);
+  assert.ok(t[2] >= 155 && t[1] >= 200, `${t}`);
+  for (const h of [18.6, 19, 19.4]) {
+    const [r, g, b] = sunAt(h).tint;
+    assert.ok(b - r >= 50 && r > g, `${h}: ${[r, g, b]}`);
+  }
 });

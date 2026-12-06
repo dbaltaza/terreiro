@@ -1,8 +1,8 @@
 // The river: its tones and how they run into each other, how its light goes by the hour, and how a boat lies in it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { waterTone, WATER_STEPS, belowWall, runsOutSoft } from "../src/ground.js";
-import { glintWeight, waterGlow, mirrored, rowShift, PIVOT, eveningWater, waterGrade, pathRows } from "../src/reflect.js";
+import { waterTone, WATER_STEPS, belowWall, runsOutSoft, rippleAt } from "../src/ground.js";
+import { glintWeight, waterGlow, mirrored, rowShift, PIVOT, eveningWater, waterGrade, pathRows, swellColour, eveningRipples, pathGlow } from "../src/reflect.js";
 import { RIG_LEFT, hiddenWater } from "../src/boatshadow.js";
 import { sunAt, skyTint } from "../src/time.js";
 import { W } from "../src/world.js";
@@ -41,17 +41,17 @@ test("at each threshold the ordered dither shows both neighbours in a 4 x 4 cell
   });
 });
 
-test("the dither goes 1.5 tiles across each threshold in open water, and the deeper tone only gains", () => {
+test("the dither goes half a tile across each threshold in open water, a seam between flat tones, and the deeper tone only gains", () => {
   for (const { at, across } of WATER_STEPS.slice(1)) {
-    assert.equal(across, 1.5);
+    assert.equal(across, 0.5);
     const deeper = (d) => {
       let n = 0;
       for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (key(waterTone(d, x, y)) !== key(waterTone(at - 0.8, 0, 0))) n++;
       return n;
     };
-    assert.equal(deeper(at - 0.75), 0, "none at one side");
-    assert.equal(deeper(at + 0.75), 16, "all at the other");
-    for (let n = 0; n < 30; n++) assert.ok(deeper(at - 0.75 + (n + 1) * 0.05) >= deeper(at - 0.75 + n * 0.05), `at ${n}`);
+    assert.equal(deeper(at - 0.25), 0, "none at one side");
+    assert.equal(deeper(at + 0.25), 16, "all at the other");
+    for (let n = 0; n < 10; n++) assert.ok(deeper(at - 0.25 + (n + 1) * 0.05) >= deeper(at - 0.25 + n * 0.05), `at ${n}`);
   }
 });
 
@@ -64,8 +64,8 @@ test("seen at half size the dither holds: each of the four lattices of every oth
       return tones.size;
     };
     assert.equal(seen(at), 2, `at the threshold, lattice ${ox},${oy}`);
-    assert.equal(seen(at - 0.3), 2, "a little before it");
-    assert.equal(seen(at + 0.3), 2, "and a little after");
+    assert.equal(seen(at - 0.1), 2, "a little before it");
+    assert.equal(seen(at + 0.1), 2, "and a little after");
   }
 });
 
@@ -207,8 +207,8 @@ test("the sun's path is rows of glints on the pixel grid, thick in the middle an
       off = Math.abs((x - PIVOT[0]) * west.dy - (y - PIVOT[1]) * west.dx) / n;
     assert.ok(Number.isInteger(sx) && Number.isInteger(sy));
     assert.equal(Math.abs(sy % 6), 0, "rows");
-    assert.ok(len >= 3 && len <= 7);
-    assert.ok(off < 9.01, `${off}`);
+    assert.ok([1, 3, 6].includes(len));
+    assert.ok(off < 9.4, `${off}`); // (a glint is shaken up to half a step off its place)
     across[off < 3 ? 0 : off < 6 ? 1 : 2]++;
   }
   assert.ok(across[0] > across[1] && across[1] > across[2], `${across}`);
@@ -228,11 +228,123 @@ test("towards the map's ends a tone dissolves over many more tiles than off the 
     for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) seen.add(key(waterTone(d, x, y, s)));
     return seen.size;
   };
-  assert.equal(both(at + 3, 1), 1, "three tiles past the threshold, plain");
-  assert.equal(both(at + 3, soft), 2, "and there, still dithering");
+  assert.equal(both(at + 0.75, 1), 1, "three quarters of a tile past the threshold, plain");
+  assert.equal(both(at + 0.75, soft), 2, "and there, still dithering");
 });
 
 test("the water turns quickly, for on the way from blue to gold it is grey: in hand by the time the tint has begun", () => {
   assert.ok(waterGrade(17) < 0.2, "at five it has barely begun");
   assert.equal(waterGrade(17.7), 1);
+});
+
+// ---- the river at evening is darker than the stone, and its light is in the sun's path ----
+const lum = ([r, g, b]) => 0.299 * r + 0.587 * g + 0.114 * b;
+const QUAY = hex("#cdc4ad");
+// (This guards the grade's values, under the tint alone: the path's glow, the paler ripple row and the scene's own
+// darkening are not in it. The picture is judged from shots.)
+test("at every hour of the evening the open water stays at least 15% darker than the quay's paving", () => {
+  for (let h = 16.5; h <= 21; h += 0.1) {
+    const t = skyTint(h),
+      quay = lum(QUAY.map((v, i) => (v * t[i]) / 255)),
+      g = waterGrade(h),
+      w = eveningWater(t);
+    for (const c of [w.near, w.middle, w.far])
+      for (const tone of TONES.slice(1)) {
+        const water = lum(underTint(tone, c, w.alpha * g, t));
+        assert.ok(water <= 0.85 * quay, `${h.toFixed(1)}: ${water.toFixed(0)} against ${quay.toFixed(0)}`);
+      }
+  }
+});
+test("the evening's grade lets the teal show through, and the glow is the path's", () => {
+  assert.ok(eveningWater(skyTint(18.5)).alpha <= 0.55);
+});
+test("the path's glints sparkle: shaken off the lattice, and of three lengths, the long ones down its middle", () => {
+  const rows = path(west),
+    n = Math.hypot(west.dx, west.dy),
+    phase = new Set(),
+    lens = { mid: [], edge: [] };
+  for (let k = 0; k < rows.length; k += 4) {
+    const [sx, sy, len] = rows.slice(k, k + 4),
+      x = (sx / 16 + (sy - 8) / 8) / 2,
+      y = (sx / 16 - (sy - 8) / 8) / 2,
+      off = Math.abs((x - PIVOT[0]) * west.dy - (y - PIVOT[1]) * west.dx) / n;
+    phase.add(((sx % 10) + 10) % 10);
+    assert.ok([1, 3, 6].includes(len), `${len}`);
+    (off < 3 ? lens.mid : off > 6 ? lens.edge : []).push(len);
+  }
+  assert.ok(phase.size >= 8, `${[...phase]}`);
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  assert.ok(mean(lens.mid) > mean(lens.edge) + 1, `${mean(lens.mid)} ${mean(lens.edge)}`);
+});
+test("the swell takes the evening's colour by degrees, never at a jump", () => {
+  for (let h = 16; h < 21; h += 0.02) {
+    const a = swellColour(h),
+      b = swellColour(h + 0.02);
+    for (let i = 0; i < 4; i++) assert.ok(Math.abs(a[i] - b[i]) <= (i < 3 ? 6 : 0.02), `${h.toFixed(2)}: ${a} → ${b}`);
+  }
+  assert.notDeepEqual(swellColour(12), swellColour(19));
+});
+
+// ---- marks on the water: ripples drawn, not dither ----
+test("ripples are short level dashes, a lighter row with a darker one right under it", () => {
+  let dashes = 0;
+  for (let y = 0; y < 400; y++) {
+    let run = 0;
+    for (let x = 0; x < 600; x++) {
+      const m = rippleAt(x, y, 2);
+      if (m === 1 && x === run) run = -1e9; // (a dash cut by the picture's edge)
+      if (m === 1) {
+        run++;
+        assert.equal(rippleAt(x, y + 1, 2), -1, `under ${x},${y}`);
+      } else if (run < 0) run = 0;
+      else if (run) {
+        assert.ok(run >= 3 && run <= 5, `${run} at ${x},${y}`);
+        dashes++;
+        run = 0;
+      }
+    }
+  }
+  assert.ok(dashes > 200, `${dashes}`);
+});
+test("ripples are thicker near the quay than offshore, and none on the rim", () => {
+  const count = (d) => {
+    let n = 0;
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 300; x++) if (rippleAt(x, y, d) === 1) n++;
+    return n;
+  };
+  assert.ok(count(2) > 2 * count(20), `${count(2)} ${count(20)}`);
+  assert.ok(count(20) > 0);
+  assert.equal(count(0.3), 0);
+  assert.equal(rippleAt(17.5, 40.5, 2), rippleAt(17, 40, 2), "a pixel sampled at its middle is the same pixel");
+});
+
+test("away from the sun the evening water is a dusky rose and a mauve, not a neutral slate", () => {
+  for (const h of [17.8, 18.5, 19.2, 19.8, 20.1]) {
+    const t = skyTint(h),
+      w = eveningWater(t),
+      mid = underTint(TONES[1], w.middle, w.alpha, t),
+      far = underTint(TONES[1], w.far, w.alpha, t);
+    assert.ok(mid[0] > mid[2] + 4 && mid[0] > mid[1] + 8, `middle at ${h}: ${mid.map(Math.round)}`);
+    assert.ok(far[2] > far[1] && far[0] > far[1] + 4, `away at ${h}: ${far.map(Math.round)}`);
+  }
+});
+test("the evening water has its own marks: darker ripple rows over a few hundredths of it, only on the water", () => {
+  const all = eveningRipples(() => true),
+    none = eveningRipples(() => false);
+  assert.equal(none.length, 0);
+  let px = 0;
+  for (let k = 0; k < all.length; k += 3) {
+    assert.ok(Number.isInteger(all[k]) && Number.isInteger(all[k + 1]));
+    assert.ok(all[k + 2] >= 2 && all[k + 2] <= 7);
+    px += all[k + 2];
+  }
+  const area = all.area;
+  assert.ok(px / area > 0.03 && px / area < 0.1, `${px / area}`);
+});
+test("the path's glow deepens to gold as the sun goes down: stronger, and less white", () => {
+  const a = pathGlow(18),
+    b = pathGlow(19.3);
+  assert.ok(b.alpha > a.alpha, `${a.alpha} ${b.alpha}`);
+  assert.ok(b.rgb[1] / b.rgb[0] < a.rgb[1] / a.rgb[0] && b.rgb[2] < a.rgb[2]);
+  assert.equal(pathGlow(12).alpha, 0);
 });
