@@ -313,7 +313,11 @@ const spireTop = (l) => (l.tower ? BELFRY.wall + BELFRY.rise : l.eave + SPIRE);
 // What stands on the cornice at the middle of a front, over its balustrade: a pediment, as a wedge of stone two cells thick that is
 // `rise` px higher in the middle than at its ends, `half` tiles each way. On the river towers 3 bays wide (48 px) and 12 px high over the
 // 12 px balustrade; on a public work a little broader, 10 px over the 4 px one.
-const pedimentOf = (l) => (isDome(l) ? { half: 1.5, rise: 12, base: RAIL } : { half: 2, rise: 10, base: 4 });
+// And on the church's front, between its towers, a stone gable against its roof, so that it reads as a Lisbon church and not a
+// northern one: 1.2 tiles each way, 12 px high on a base of 2.
+const churchFront = (l) => l.style === "church" && l.front;
+const pedimentOf = (l) => (isDome(l) ? { half: 1.5, rise: 12, base: RAIL } : churchFront(l) ? { half: 1.2, rise: 12, base: 2 } : { half: 2, rise: 10, base: 4 });
+const hasPediment = (l) => isDome(l) || l.pavilion || churchFront(l);
 function boxH(b, x, y) {
   const a = Math.max(Math.abs(x - b.x) / b.hw, Math.abs(y - b.y) / b.hw);
   if (a >= 1) return -1;
@@ -477,14 +481,21 @@ function addFeatures(g) {
     }
   // A stone balustrade along the eaves of the grand roofs: the river towers, the palace, the theatre.
   c.lots.forEach((l, k) => {
-    const grand = l.state === "done" && ((l.style === "praca" && l.roof === "slate") || l.style === "palace" || l.style === "theatre" || l.pavilion);
+    const grand = l.state === "done" && ((l.style === "praca" && l.roof === "slate") || l.style === "palace" || l.style === "theatre" || l.pavilion || churchFront(l));
     if (!grand) return;
     const [i0, j0] = cellOf(l.x0, l.y0),
       [i1, j1] = cellOf(l.x1 - 0.01, l.y1 - 0.01);
-    const ped = isDome(l) || l.pavilion ? pedimentOf(l) : null;
+    const ped = hasPediment(l) ? pedimentOf(l) : null;
     for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++) {
         if (i < 0 || j < 0 || i >= nx || j >= ny || id[j * nx + i] !== k) continue;
+        if (churchFront(l)) {
+          // the church: its pediment only, on its south front (no balustrade round it)
+          const x = g.bx0 + (i + 0.5) / G,
+            r = ped.rise * (1 - Math.abs(x - (l.x0 + l.x1) / 2) / ped.half);
+          if (j - j0 < 2 && r > 0) set(i, j, l.eave + ped.base + r, 6);
+          continue;
+        }
         if (!(isDome(l) ? Math.min(i - i0, i1 - i, j - j0, j1 - j) < 2 : (d[j * nx + i] * l.slope) / l.rs < 0.2)) continue;
         let h = l.eave + (isDome(l) ? RAIL : 4);
         if (ped) {
@@ -1849,7 +1860,8 @@ function feature(l, t, face, x, y, z) {
   if (t === 6) {
     // a balustrade: its rail, its balusters
     const u = face === "S" ? x : y;
-    const ped = isDome(l) || l.pavilion ? pedimentOf(l) : null;
+    const ped = hasPediment(l) ? pedimentOf(l) : null;
+    if (churchFront(l) && z - l.eave <= ped.base + 0.2) return face === "top" ? CANT : CANT_D; // (its base)
     if (ped && face !== "top" && z - l.eave > ped.base + 0.2) {
       // the pediment: a raking cornice 2 px thick over a 1 px dark line, its field a little darker than the wall, a base of stone
       const v = z - l.eave - ped.base,
