@@ -4,7 +4,7 @@ import { complexes, buildings, W, M, NX, NY, matAt, mat, shown, R, opened, versi
 import { buildShore, CHUNK, paving, SHADE_R } from "./ground.js";
 import { drawBoatShadow } from "./boatshadow.js";
 import { drawBoatReflection, goldenHour } from "./reflect.js";
-import { BACKDROP, SKY, airCss, skyLight, drawAerial, darkenLand, drawFarLights, farClearness, eveningLight, landDim } from "./backdrop.js";
+import { BACKDROP, SKY, airCss, skyLight, drawAerial, darkenLand, drawFarLights, farClearness, eveningLight, landDim, veilFar } from "./backdrop.js";
 import { loadSprites, initLife, stepLife, drawables, drawWater, drawAir, drawWorldMarks, siteKitsOf, washOf, drawMarks, drawLights, era, openPlot, scaffold, startWork, finishWork, startCampaign, requestCampaign, workPhase } from "./life.js";
 import { venue } from "./places.js";
 import { possibleWorks, makeWork } from "./works.js";
@@ -99,6 +99,7 @@ function drawBeyond(h) {
     if (eve) ctx.drawImage(farCity.evening, BACKDROP.x0, BACKDROP.y0, sw, sh);
     ctx.globalAlpha = 1;
   }
+  veilFar(ctx, cam.zf, h);
   darkenLand(ctx, landDim(low, darkness(h)));
 }
 
@@ -1100,9 +1101,11 @@ let groundCanvas = null;
 // The moon on the square: an even, faint wash over the whole paved square, a little less to one side, its rim dithered; made
 // once, as a picture of the square at the map's own pixels. (The houses' bases cut it where they stand.)
 const SQUARE = [60, 4, 92, 35];
-let moonWash = null;
-function moonPicture() {
-  if (moonWash) return moonWash;
+// (On the trodden earth of 1765 it is no light but a shadow: the bare sand keeps its pale albedo under the night's tint and
+// would be the brightest thing on the screen, so the moon takes it down below the lit fronts, cooler. The calçada keeps the wash.)
+const moonWash = {};
+function moonPicture(earth) {
+  if (moonWash[earth]) return moonWash[earth];
   const [x0, y0, x1, y1] = SQUARE,
     sx0 = Math.floor(TW * (x0 + y0)),
     sx1 = Math.ceil(TW * (x1 + y1)),
@@ -1122,15 +1125,15 @@ function moonPicture() {
       const edge = Math.min(x - x0, x1 - x, y - y0, y1 - y),
         keep = edge >= 1.5 || edge / 1.5 > (BAYER[(j & 3) * 4 + (i & 3)] + 0.5) / 16;
       if (!keep) continue;
-      const a = 0.09 * (1 - 0.3 * ((x - x0) / (x1 - x0)));
+      const a = (earth ? 0.24 : 0.09) * (1 - 0.3 * ((x - x0) / (x1 - x0)));
       const n = (j * c.width + i) * 4;
-      img.data[n] = 170;
-      img.data[n + 1] = 185;
-      img.data[n + 2] = 235;
+      img.data[n] = earth ? 18 : 170;
+      img.data[n + 1] = earth ? 20 : 185;
+      img.data[n + 2] = earth ? 44 : 235;
       img.data[n + 3] = Math.round(a * 255);
     }
   g.putImageData(img, 0, 0);
-  return (moonWash = { c, x: sx0, y: sy0 });
+  return (moonWash[earth] = { c, x: sx0, y: sy0 });
 }
 function buildGround(m, lit, sig, dark, now) {
   const t0 = performance.now();
@@ -1142,7 +1145,7 @@ function buildGround(m, lit, sig, dark, now) {
   g.imageSmoothingEnabled = false;
   g.setTransform(m);
   if (dark > 0.5) {
-    const mw = moonPicture();
+    const mw = moonPicture(paving.praca === "earth");
     g.drawImage(mw.c, mw.x, mw.y);
   }
   for (const [s, e, shop] of lit) {
