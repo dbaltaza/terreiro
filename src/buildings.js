@@ -1186,7 +1186,8 @@ export function wall(l, k, face, x, y, v) {
   if (l.style === "castle") return castleColor(l, x, y, v, face);
   const u = face === "S" ? x : y;
   let fu = u - Math.floor(u),
-    bay = Math.floor(u);
+    bay = Math.floor(u),
+    blen = 1; // (how long a bay is, in tiles)
   // The windows are spaced evenly along each house: on the map's own grid a house ending at half a tile
   // would have half a window at its corner. (The Terreiro's wings keep the grid, one rhythm round the square.)
   if (l.style !== "praca" && l.state === "done") {
@@ -1196,6 +1197,7 @@ export function wall(l, k, face, x, y, v) {
       t = ((u - a) * n) / len;
     bay = Math.min(n - 1, Math.max(0, Math.floor(t)));
     fu = t - bay;
+    blen = len / n;
   }
   const edge = face === "S" ? Math.min(x - l.x0, l.x1 - x) : Math.min(y - l.y0, l.y1 - y);
   const outside = face === "S" ? matAt(x, y - 0.3) : matAt(x + 0.3, y);
@@ -1395,23 +1397,28 @@ export function wall(l, k, face, x, y, v) {
     const px = Math.abs(fu - 0.5) * 16,
       narrow = tpl === "narrow",
       half = (noble ? 3.6 : attic ? 2.9 : 3.3) - (narrow ? 0.6 : 0), // (a narrow house's windows narrower, and so taller to the eye)
-      lo = noble || narrow ? (street ? 1.2 : 2.2) : attic ? 2.8 : 2.2,
-      hi = noble ? 10.4 : attic ? 8.4 : 9.4;
+      balcony = (noble || narrow) && street && l.style === "pombal" && tpl !== "plain" && !(noble && tpl === "corner"),
+      lo = balcony ? 5.6 : noble || narrow ? (street ? 1.2 : 2.2) : attic ? 2.8 : 2.2,
+      hi = noble || narrow ? 10.4 : attic ? 8.4 : 9.4;
     if (noble && tpl === "corner" && lv < 4) {
       // the noble house's balcony: a stone slab the length of the front, balusters on it, a stone rail over them
       if (lv < 1) return CANT_D;
       if (lv >= 3) return CANT;
       return Math.floor(u * 16) % 2 ? CANT : px < half && lv >= lo ? shade(GLASS, 0.8) : shade(plaster, 0.6);
     }
-    if ((noble || narrow) && street && tpl !== "plain" && l.style === "pombal" && px < half + 1.4 && lv < 3.4) {
-      if (lv < 1) return CANT_D; // the balcony's stone slab
-      if (lv >= 2.6) return px > half + 0.3 && hash(bay, k, 15) < 0.3 ? POTS[Math.floor(hash(bay, k, 16) * 3)] : IRON; // its rail, a pot on the end of it
-      if (Math.round(px) % 2 === 0) return IRON; // its bars
+    if (balcony) {
+      const bw = half + 2.4 / Math.min(1, blen); // (wider than its window by two pixels and more each side, however narrow its bay: read as a balcony, not as a cross on the window)
+      if (px < bw && lv >= 0.8 && lv < 5.6) {
+        if (lv < 1.6) return shade(plaster, 0.62); // the shadow the slab throws on the wall under it
+        if (lv < 2.6) return CANT; // the slab, its edge lit
+        if (lv >= 4.6) return px > bw - 1.2 && hash(bay, k, 15) < 0.3 ? POTS[Math.floor(hash(bay, k, 16) * 3)] : IRON; // its rail, a pot on the end of it
+        return Math.round(px) % 3 === 0 || px > bw - 1 ? IRON : shade(plaster, 0.84); // its bars, the wall behind them in their shade
+      }
     }
     if (px < half && lv >= lo && lv < hi) {
       const w = hash(bay, k, s + 40);
       if (px >= half - 1 || lv >= hi - 1) return CANT; // the stone frame
-      if (lv < lo + 1) return CANT_D; // the sill
+      if (lv < lo + 1 && !balcony) return CANT_D; // the sill (a balcony's window opens on to it, down to the rail)
       if (street && w < 0.14) return px < 0.5 ? shade(SHUTTERS[s % 2], 0.7) : frac(lv / 1.5) < 0.35 ? shade(SHUTTERS[s % 2], 0.82) : SHUTTERS[s % 2]; // shutters closed
       if (px < 0.5) return CANT; // the glazing bar
       return lv > hi - 3 && fu < 0.5 ? GLASS_HI : GLASS;

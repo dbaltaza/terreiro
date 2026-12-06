@@ -309,14 +309,51 @@ test("a narrow house has an iron balcony on every floor, a plain one none at all
   assert.ok(narrow.length >= 5 && plain.length >= 3 && none.length >= 5, `${narrow.length} narrow, ${plain.length} plain, ${none.length} others`);
   const iron = (h, v) => share(rowOf(h, v), IRON) > 0.05;
   for (const h of narrow) {
-    assert.ok(iron(h, 17.5), `the first floor, at ${h.l.x0},${h.l.y0}`);
-    assert.ok(iron(h, 29.5), "the second");
+    assert.ok(iron(h, 21.1), `the first floor, at ${h.l.x0},${h.l.y0}`);
+    assert.ok(iron(h, 33.1), "the second");
   }
-  for (const h of plain) assert.ok(!iron(h, 17.5) && !iron(h, 29.5), `none, at ${h.l.x0},${h.l.y0}`);
+  for (const h of plain) assert.ok(!iron(h, 21.1) && !iron(h, 33.1), `none, at ${h.l.x0},${h.l.y0}`);
   for (const h of none) {
-    assert.ok(iron(h, 17.5), `the first floor, at ${h.l.x0},${h.l.y0}`);
-    assert.ok(!iron(h, 29.5), "and not the second");
+    assert.ok(iron(h, 21.1), `the first floor, at ${h.l.x0},${h.l.y0}`);
+    assert.ok(!iron(h, 33.1), "and not the second");
   }
+});
+
+// (Seen on a front that runs aslant across the screen, a 1 px rail no wider than its window, the window coming down behind it, was
+// read as a cross on each window: a balcony is a lit slab with its shadow under it, the bars against the wall, the rail over them,
+// two pixels and more wider than the window each side, the window over the rail.)
+test("an iron balcony reads as one: its slab lit, its shadow under it, its bars against the wall, its rail wider than its window", () => {
+  const { narrow, none } = southFronts();
+  const GLASS = key(hex("#34505c"));
+  // the runs of pixels along a row that are not plain wall, as [length, whether it is cut by the end of the row]
+  const runs = (row, is) => {
+    const out = [];
+    let n = 0;
+    row.forEach((c, i) => {
+      if (is(c)) n++;
+      const end = is(c) ? i : i - 1;
+      if (n && (!is(c) || i === row.length - 1)) out.push([n, end - n + 1 === 0 || end === row.length - 1]), (n = 0);
+    });
+    return out;
+  };
+  for (const [h, floors] of [...narrow.map((h) => [h, [0, 1]]), ...none.map((h) => [h, [0]])])
+    for (const s of floors) {
+      const at = `${h.l.x0},${h.l.y0}, floor ${s + 1}`,
+        v = 16 + 12 * s;
+      const plaster = key(h.l.color);
+      const windows = runs(rowOf(h, v + 7.5), (c) => c !== plaster), // (each window in its frame, glazed or shuttered)
+        rail = runs(rowOf(h, v + 5.1), (c) => c !== plaster),
+        bars = rowOf(h, v + 3.6),
+        slab = rowOf(h, v + 2.1),
+        under = rowOf(h, v + 1.2);
+      assert.ok(windows.length >= 1 && rail.length === windows.length, `${at}: a rail to each window (${rail} for ${windows})`);
+      const wide = Math.max(...windows.map(([n]) => n));
+      for (const [n, cut] of rail) assert.ok(cut || n >= wide + 4, `${at}: the rail ${n} px, its window ${wide}`);
+      assert.equal(share(bars, GLASS), 0, `${at}: the window does not come down behind the bars`);
+      assert.ok(share(bars, IRON) > 0.08 && share(bars, IRON) < share(rowOf(h, v + 5.1), IRON) * 0.6, `${at}: bars, with the wall between them`);
+      assert.ok(share(slab, CANT) > 0.25, `${at}: the slab, lit`);
+      assert.ok(under.filter((c, i) => slab[i] === CANT && c !== plaster && c !== CANT && c !== IRON).length > 0.8 * slab.filter((c) => c === CANT).length, `${at}: its shadow on the wall under it`);
+    }
 });
 
 // The sprites are drawn on an OffscreenCanvas: here, the least of one that keeps its pixels (as in cages.test.js).
