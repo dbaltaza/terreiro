@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { waterTone, WATER_STEPS, belowWall, runsOutSoft, rippleAt } from "../src/ground.js";
-import { glintWeight, waterGlow, mirrored, rowShift, PIVOT, eveningWater, waterGrade, pathRows, swellColour, eveningRipples, pathGlow } from "../src/reflect.js";
+import { glintWeight, waterGlow, mirrored, rowShift, PIVOT, eveningWater, waterGrade, pathRows, swellColour, eveningRipples, pathGlow, chopHalves } from "../src/reflect.js";
 import { RIG_LEFT, hiddenWater } from "../src/boatshadow.js";
 import { sunAt, skyTint } from "../src/time.js";
 import { W } from "../src/world.js";
@@ -340,6 +340,20 @@ test("the evening water has its own marks: darker ripple rows over a few hundred
   }
   const area = all.area;
   assert.ok(px / area > 0.03 && px / area < 0.1, `${px / area}`);
+});
+test("the evening chop thins out toward where it ends far out on the river, so its end is not a line", () => {
+  const band = (y0) => eveningRipples((x, y) => y >= y0 && y < y0 + 3 && x > W.x0 && x < W.x1).length;
+  const near = band(W.y0 - 15),
+    far = band(W.y0 - 59);
+  assert.ok(near > 50, `${near}`);
+  assert.ok(far < near * 0.1, `near ${near}, far ${far}`);
+});
+test("from afar half the chop rows are drawn, judged by the zoom and not by the screen's pixel density", () => {
+  assert.equal(chopHalves(0.5, 1), 1);
+  assert.equal(chopHalves(1, 2), 1); // zoom 0.5 on a screen of density 2: still from afar
+  assert.equal(chopHalves(1, 1), 2);
+  assert.equal(chopHalves(2, 2), 2);
+  assert.equal(chopHalves(0.5), 1); // (no density given: one)
 });
 test("the path's glow deepens to gold as the sun goes down: stronger, and less white", () => {
   const a = pathGlow(18),

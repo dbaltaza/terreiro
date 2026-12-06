@@ -206,6 +206,7 @@ export function eveningRipples(isWater) {
   let cells = 0;
   // (the map's river and the river beyond it, as far out as the camera goes at evening's zooms)
   const FAR = 60,
+    FADE = 30,
     x0 = TW * (W.x0 - FAR + W.y0 - FAR),
     x1 = TW * (W.x1 + FAR + 6),
     y0 = TH * (W.x0 - FAR - 6),
@@ -223,7 +224,10 @@ export function eveningRipples(isWater) {
         roll = hash(c, r, 82);
       // (how much water was looked over is counted on one cell in four, for the cost)
       if (!(c & 3) && isWater(x, y)) cells += 4;
-      if (roll >= 0.28 || roll >= 0.12 + 0.16 * noise(x * 0.12, y * 0.3, 81) || !isWater(x, y)) continue;
+      // (thinning out over the last tiles before FAR, so that where they end is not a line at the camera's limits)
+      const past = Math.max(W.x0 - x, x - W.x1, W.y0 - y, 0),
+        fade = Math.min(1, (FAR - past) / FADE);
+      if (roll >= 0.28 * fade || roll >= (0.12 + 0.16 * noise(x * 0.12, y * 0.3, 81)) * fade || !isWater(x, y)) continue;
       out.push(sx + Math.floor(hash(c, r, 83) * 5), sy, 3 + Math.floor(hash(c, r, 84) * 5));
     }
   }
@@ -232,6 +236,10 @@ export function eveningRipples(isWater) {
 }
 const CHOP = "rgb(40,40,66)",
   PIECE = 512; // (kept in pieces of the screen of the map, so only those in view are drawn)
+// How many of the two sets of chop rows are drawn: from afar (zoom under 0.75) only one, the rows then half a pixel tall,
+// so they are as dense to the eye. The zoom is the drawing's scale over the screen's pixel density, or a density-2
+// screen would draw them all at zoom 0.5.
+export const chopHalves = (scale, dpr = 1) => (scale / (dpr || 1) < 0.75 ? 1 : 2);
 let chop = null;
 export function drawEveningRipples(ctx, h, v, isWater) {
   const grade = waterGrade(h);
@@ -246,7 +254,7 @@ export function drawEveningRipples(ctx, h, v, isWater) {
       p.rect(list[k], list[k + 1], list[k + 2], 1);
     }
   }
-  const half = ctx.getTransform().a < 0.75 ? 1 : 2; // (from afar half of them, drawn half a pixel tall: they are as dense to the eye)
+  const half = chopHalves(ctx.getTransform().a, globalThis.devicePixelRatio);
   ctx.save();
   ctx.globalAlpha = grade * 0.45;
   ctx.fillStyle = CHOP;

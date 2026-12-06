@@ -1,0 +1,96 @@
+{
+  "cpuSlowedTo": "1/6",
+  "seconds": 5,
+  "loadMs": 6457,
+  "samplesPerZoom": 3,
+  "fpsZoomHalf": 19,
+  "fpsZoomHalfSamples": [
+    18.8,
+    19.8,
+    19
+  ],
+  "fpsZoomOne": 46,
+  "fpsZoomOneSamples": [
+    46.4,
+    46,
+    45.2
+  ],
+  "fpsNightHalf": 19.2,
+  "fpsNightHalfSamples": [
+    19.2,
+    19.8,
+    19.2
+  ],
+  "fpsNightOne": 36.7,
+  "fpsNightOneSamples": [
+    37,
+    36.7,
+    36.3
+  ],
+  "groundRebuildMs": 3,
+  "glide": {
+    "medianMs": 33,
+    "worstMs": 67,
+    "frames": 64
+  },
+  "fpsSpeed64Half": 4,
+  "fpsSpeed64HalfSamples": [
+    4.1,
+    4,
+    4
+  ],
+  "fpsSpeed64One": 5.2,
+  "fpsSpeed64OneSamples": [
+    6.7,
+    5.2,
+    5.1
+  ],
+  "fpsEveHalf": 21.9,
+  "fpsEveHalfSamples": [
+    21.7,
+    22.9,
+    21.9
+  ],
+  "fpsEveOne": 40,
+  "fpsEveOneSamples": [
+    40,
+    40.3,
+    39.1
+  ],
+  "fpsLateHalf": 25,
+  "fpsLateHalfSamples": [
+    24.2,
+    25,
+    26.8
+  ],
+  "fpsLateOne": 53.4,
+  "fpsLateOneSamples": [
+    49.7,
+    53.4,
+    55.9
+  ],
+  "fpsSmallHalf": 30.9,
+  "fpsSmallHalfSamples": [
+    29.9,
+    30.9,
+    33.1
+  ],
+  "fpsSmallOne": 60.2,
+  "fpsSmallOneSamples": [
+    60,
+    60.3,
+    60.2
+  ],
+  "fpsSunsetHalf": 24.4,
+  "fpsSunsetHalfSamples": [
+    18.3,
+    24.4,
+    25
+  ],
+  "fpsSunsetOne": 45.5,
+  "fpsSunsetOneSamples": [
+    45.1,
+    45.5,
+    46.6
+  ]
+}

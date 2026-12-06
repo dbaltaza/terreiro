@@ -170,8 +170,8 @@ Update the existing tests in `test/sky.test.js` only where these values change t
 **Files:**
 - Create: `docs/superpowers/plans/visual-frames/after/*`, `docs/superpowers/plans/visual-frames/README.md`
 
-- [ ] **Step 1: Run** `node tools/frames.mjs --out docs/superpowers/plans/visual-frames/after`. Expected: no page errors.
-- [ ] **Step 2: Compare** all with `before`, at both the whole-city and close framings, and at every hour. Fix the worst thing that is left, if small.
-- [ ] **Step 3: Check the cost** against Global Constraints; if over, say which task's drawing costs most, and cut it down.
-- [ ] **Step 4: Write `README.md`** listing before and after pairs in the order worth looking at, with what changed, in a few lines each.
-- [ ] **Step 5: Run** `npm test`, a 2-minute run at `fast(64)` with no page errors, and open a save made before this pass. Commit.
+- [x] **Step 1: Run** `node tools/frames.mjs --out docs/superpowers/plans/visual-frames/after`. Expected: no page errors.
+- [x] **Step 2: Compare** all with `before`, at both the whole-city and close framings, and at every hour. Fix the worst thing that is left, if small.
+- [x] **Step 3: Check the cost** against Global Constraints; if over, say which task's drawing costs most, and cut it down.
+- [x] **Step 4: Write `README.md`** listing before and after pairs in the order worth looking at, with what changed, in a few lines each.
+- [x] **Step 5: Run** `npm test`, a 2-minute run at `fast(64)` with no page errors, and open a save made before this pass. Commit.
