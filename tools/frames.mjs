@@ -73,7 +73,7 @@ const FRAMES = [
   ["room-night", 70, 55, 4, 22],
   ["arcade-night", 64, 33, 3, 22],
   // a street of the Baixa close, its footways along the fronts (the Rua Augusta, where the calçada comes after 1850: street-1860)
-  ["street-close", 76.5, 56, 3, 12],
+  ["street-close", 76.5, 78.2, 3, 12], // (on its crossing by the church, where the footways show: further south, the houses across hide the street)
   // the Baixa from afar, its quarters as bands of colour along their streets
   ["baixa-half", 76, 70, 0.5, 12.5],
 ];
@@ -154,7 +154,7 @@ const LATER = [
   ["later-theatre", 95, 84, 2, 12, block("theatre", 95, 84)],
   ["later-hospital", 128, 84, 2, 12, block("hospital", 125, 84)],
   ["later-lamps-night", 76, 58, 2, 22, null],
-  ["street-1860", 76.5, 56, 3, 12, null, { ...LOOKS, year: 1860 }], // (street-close in 1860: the Augusta's footways in calçada)
+  ["street-1860", 76.5, 78.2, 3, 12, null, { ...LOOKS, year: 1860 }], // (street-close in 1860: the Augusta's footways in calçada)
 ];
 
 // The houses going up near (x, y), put through the stages of building in turn, nearest the viewer last: the stone walls
