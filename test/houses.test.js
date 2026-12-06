@@ -109,3 +109,18 @@ test("the roofs' clay goes by block: older and browner blocks, a few pale new on
     hi = means.filter((x) => x > all * 1.06).length;
   assert.ok(lo >= m * 0.2 && hi >= 2, `${lo} dark blocks, ${hi} pale ones, of ${m}`);
 });
+
+// (The three parish towers were one stamp: a lead cupola each. Now a lead cupola, a stone pyramid and an open lantern.)
+import { capProfile } from "../src/buildings.js";
+test("the three parish towers wear three different caps, each no taller than the tower's rise", async () => {
+  const { BELFRY } = await import("../src/world.js");
+  const towers = complexes.flatMap((c) => c.lots).filter((l) => l.tower);
+  assert.equal(towers.length, 3);
+  assert.deepEqual(towers.map((l) => l.capKind).sort(), ["cupola", "lantern", "pyramid"]);
+  // their profiles, from the middle out: each its own, none over the rise
+  const prof = (k) => Array.from({ length: 11 }, (_, i) => Math.round(capProfile(k, i / 10.5)));
+  for (const k of ["cupola", "lantern", "pyramid"]) assert.ok(Math.max(...prof(k)) <= BELFRY.rise, `${k}: ${prof(k)}`);
+  assert.notDeepEqual(prof("cupola"), prof("pyramid"));
+  assert.notDeepEqual(prof("cupola"), prof("lantern"));
+  assert.notDeepEqual(prof("pyramid"), prof("lantern"));
+});

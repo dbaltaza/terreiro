@@ -313,10 +313,18 @@ function boxH(b, x, y) {
   const a = Math.max(Math.abs(x - b.x) / b.hw, Math.abs(y - b.y) / b.hw);
   if (a >= 1) return -1;
   // a bell tower's cupola: a low dome, on it a small lantern with a cap
-  if (b.kind === "belfry") return a < 0.4 ? b.wall + 28 + ((0.4 - a) / 0.4) * 6 : b.wall + 18 * Math.sqrt(Math.max(0, 1 - ((a - 0.4) / 0.6) ** 2));
+  if (b.kind === "belfry") return b.wall + capProfile(b.cap, a);
   // the lantern of a river tower: an onion cap, steep at its foot and drawn out to a point
   if (b.kind === "lantern") return b.wall + b.rise * Math.pow(1 - a, 0.6);
   return b.wall + (1 - a) * b.rise;
+}
+// The cap of a parish bell tower, px over its cornice at `a` of the way from its middle to its edge: a lead cupola, a low dome with a
+// small lantern on it; a stone pyramid on a low drum, a gilt ball at its point; or an open lantern, a square stage of stone arches on a
+// ledge, under a small dome and its ball.
+export function capProfile(kind, a) {
+  if (kind === "pyramid") return a < 0.1 ? 34 : 3 + (1 - a) * 29;
+  if (kind === "lantern") return a < 0.12 ? 34 : a < 0.72 ? 23 + 7 * Math.sqrt(Math.max(0, 1 - (a / 0.72) ** 2)) : 3;
+  return a < 0.4 ? 28 + ((0.4 - a) / 0.4) * 6 : 18 * Math.sqrt(Math.max(0, 1 - ((a - 0.4) / 0.6) ** 2));
 }
 const DORMER = { w: 0.27, q: 0.3, wall: 5.6, gable: 2.6 };
 function dormerH(dm, x, y) {
@@ -488,7 +496,7 @@ function addFeatures(g) {
   g.boxes = [];
   g.boxAt = new Int16Array(nx * ny);
   const box = (l, k, kind, x, y, hw, wall, rise) => {
-    g.boxes.push({ kind, x, y, hw, wall, rise });
+    g.boxes.push({ kind, x, y, hw, wall, rise, cap: l.capKind });
     const [i0, j0] = cellOf(x - hw, y - hw),
       [i1, j1] = cellOf(x + hw, y + hw);
     for (let j = j0; j <= j1; j++)
@@ -1746,6 +1754,27 @@ function belfry(l, face, p, a, z, front) {
   return frac(z / 4) < 0.1 ? shade(TOWER_STONE, 0.9) : TOWER_STONE;
 }
 
+// The colours of a parish tower's cap: on its sides (`a`: px from the middle of the face, `v`: px over the cornice) and on its top (`r`:
+// of the way out from the middle).
+const PYR = [hex("#8f8574"), hex("#766d5f")]; // a pyramid of weathered stone in courses, darker than the shaft under it, to read apart from it
+function capColor(cap, a, v) {
+  if (cap === "pyramid") return v > 30 ? BELL : v < 3 ? CANT : frac(v / 3) < 0.3 ? PYR[1] : PYR[0];
+  if (cap === "lantern") {
+    if (v < 3) return CANT_D; // the ledge
+    if (v > 23) return v > 30 ? BELL : shade(LEAD, frac(v / 3) < 0.25 ? 0.84 : 1); // the little dome, its ball
+    if (v > 20.5) return CANT; // the cornice of the lantern
+    // an arch to each face, open through to the sky behind (dark), between square piers
+    if (v > 5 && v < 19 && (v < 14 ? a < 3 : Math.hypot(a, v - 14) < 3)) return DARK;
+    return a > 5.6 || v < 5 ? CANT : shade(CANT, 0.94);
+  }
+  return v > 18 ? (a < 2 && v > 20 && v < 26 ? DARK : CANT) : shade(LEAD, frac(v / 3) < 0.25 ? 0.84 : 1);
+}
+function capTop(cap, v, r) {
+  if (cap === "pyramid") return v > 30.5 ? BELL : v < 3 ? CANT : frac(v / 3) < 0.3 ? PYR[1] : PYR[0];
+  if (cap === "lantern") return v > 30.5 ? BELL : r > 0.72 ? CANT_D : shade(LEAD, frac(v / 3) < 0.25 ? 0.84 : 1);
+  return v > 18.5 ? CANT_D : shade(LEAD, frac(v / 3) < 0.25 ? 0.84 : 1);
+}
+
 function feature(l, t, face, x, y, z) {
   if (t === 3) {
     // a pine: dark green needles, lighter where the sun catches the top
@@ -1792,7 +1821,7 @@ function feature(l, t, face, x, y, z) {
     }
     if (b.kind === "belfry") {
       // the cupola on the tower: lead-grey dome, over it a small lantern of stone with one opening to a face
-      if (v > 0) return v > 18 ? (a < 2 && v > 20 && v < 26 ? DARK : CANT) : shade(LEAD, frac(z / 3) < 0.25 ? 0.84 : 1);
+      if (v > 0) return capColor(b.cap, a, v);
       return belfry(l, face, p, a, z, face === l.side);
     }
     if (b.kind === "lantern") {
@@ -1943,7 +1972,7 @@ function renderPart(g, rect) {
             dx = x - b.x,
             dy = y - b.y;
           const plane = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "rE" : "rW") : dy < 0 ? "rS" : "rN";
-          col = b.kind === "belfry" ? shade(z - b.wall > 18.5 ? CANT_D : shade(LEAD, frac(z / 3) < 0.25 ? 0.84 : 1), LIGHT[plane]) : shade(roof(l, x, y, z, plane), LIGHT[plane]);
+          col = b.kind === "belfry" ? shade(capTop(b.cap, z - b.wall, Math.max(Math.abs(dx), Math.abs(dy)) / b.hw), LIGHT[plane]) : shade(roof(l, x, y, z, plane), LIGHT[plane]);
         } else {
           if (t === 8 && col === GLASS) pane[j * w + i] = 1; // (a mirante is lit at night too)
           col = shade(col, face === "top" ? 1.05 : LIGHT[face]);
