@@ -21,8 +21,7 @@ function opaque(c, frames) {
 }
 const loadsOf = (kind) => [undefined, ...new Set([null, ...(KINDS[kind].load || [])])];
 
-test("(b) FIG.headTop is the top row of the tallest standing figure, and FIG.body holds every pixel of the base strips", () => {
-  let top = Infinity;
+test("(b) FIG.headTop is the top of the tallest worn hat, and FIG.body holds every pixel of the base strips, loads and all", () => {
   const [bx0, by0, bx1, by1] = FIG.body;
   for (const kind of Object.keys(KINDS))
     for (const look of LOOKS)
@@ -32,9 +31,13 @@ test("(b) FIG.headTop is the top row of the tallest standing figure, and FIG.bod
           const dx = x - FW / 2,
             dy = y - FIG.foot;
           assert.ok(dx >= bx0 && dx + 1 <= bx1 && dy >= by0 && dy + 1 <= by1, `${kind} ${look} ${load} frame ${f}: pixel ${dx},${dy} is outside ${FIG.body}`);
-          if (f === LAYOUT.idle[0]) top = Math.min(top, y);
         }
       }
+  // the head: standing, facing us, carrying nothing; the basket is a load (the fishwife wears nothing else), so she is left out
+  let top = Infinity;
+  for (const era of [1765, 1850])
+    for (const kind of Object.keys(KINDS).filter((k) => k !== "varina"))
+      for (const look of LOOKS) for (const [f, , y] of opaque(baseStrip(kind, look, null, era), BASE_N)) if (f === LAYOUT.idle[0]) top = Math.min(top, y);
   assert.equal(FIG.foot - top, FIG.headTop);
   assert.equal(FIG.mid, Math.round(FIG.headTop / 2));
 });

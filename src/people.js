@@ -10,13 +10,13 @@ export const FW = 20,
   FH = 28; // frame size; the feet stand on row FH - 2 (room above for a basket, beside for a plank)
 const GEO = { FW, FH, ox: 4, oy: 7 }; // the figure's left margin, and the room above its head
 // Where things are on the frame, in pixels from the feet (the row `foot`, the column FW / 2), up and left being negative:
-// headTop: the height of the tallest head, hat and all; mid: half of it, for the camera that follows someone; body: the box
+// headTop: the height of the tallest head with a hat worn on it (not what is carried: the fishwife's basket, a jug, a musket); mid: half of it, for the camera that follows someone; body: the box
 // that holds the figure, facing right [x0, y0, x1, y1]; shadowR: the width of the shadow under the feet; hand[action]: [dx, dy]
 // of where the work lands at its HIT picture, facing right (the effects of npcfx.js play there).
 export const FIG = {
   foot: FH - 2,
-  headTop: 26,
-  mid: 13,
+  headTop: 23,
+  mid: 12,
   body: [-7, -26, 8, 2],
   shadowR: 10,
   hand: { hammer: [6, -5], saw: [4, -5], pray: [0, -7], bucket: [5, -12], talk: [4, -11] },
