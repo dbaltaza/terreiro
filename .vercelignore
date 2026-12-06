@@ -1,0 +1,11 @@
+.env
+.superpowers
+.impeccable
+.claude
+node_modules
+tools
+test
+docs
+server.mjs
+governor-api.mjs
+package-lock.json
