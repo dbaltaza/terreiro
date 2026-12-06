@@ -1454,7 +1454,7 @@ export function wall(l, k, face, x, y, v) {
         if (lv < 1.6) return shade(plaster, 0.62); // the shadow the slab throws on the wall under it
         if (lv < 2.6) return CANT; // the slab, its edge lit
         if (lv >= 4.6) return px > bw - 1.2 && hash(bay, k, 15) < 0.3 ? POTS[Math.floor(hash(bay, k, 16) * 3)] : IRON; // its rail, a pot on the end of it
-        return Math.round(px) % 3 === 0 || px > bw - 1 ? IRON : shade(plaster, 0.84); // its bars, the wall behind them in their shade
+        return Math.round(px) % 3 === 0 ? IRON : shade(plaster, 0.84); // its bars, the wall behind them in their shade (no post at its ends: on a front aslant it joined the rail into a hook)
       }
     }
     if (px < half && lv >= lo && lv < hi) {

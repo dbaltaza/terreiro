@@ -302,11 +302,23 @@ const southFronts = () => {
   }
   return out;
 };
+// And those on the east row, whose fronts on the street are their east faces (the iron's first fault was on these).
+const eastFronts = () => {
+  const out = { corner: [], narrow: [], plain: [], none: [] };
+  for (const c of complexes) {
+    if (c.lots.length < 4 || !c.lots.every((l) => l.style === "pombal")) continue;
+    c.lots.forEach((l, k) => {
+      if (l.state === "done" && l.x1 === c.bbox[2] && !l.tower && matAt(l.x1 + 0.3, (l.y0 + l.y1) / 2) === M.STREET) out[l.tpl || "none"].push({ c, l, k, face: "E" });
+    });
+  }
+  return out;
+};
 // A row of a front's pixels, `v` px up: the colours along it, from just inside one corner pilaster to the other.
-function rowOf({ c, l, k }, v) {
+function rowOf({ c, l, k, face }, v) {
   prepareWalls(c);
   const out = [];
-  for (let x = l.x0 + 0.2; x < l.x1 - 0.2; x += 1 / 16) out.push(key(wall(l, k, "S", x, l.y0, v)));
+  if (face === "E") for (let y = l.y0 + 0.2; y < l.y1 - 0.2; y += 1 / 16) out.push(key(wall(l, k, "E", l.x1, y, v)));
+  else for (let x = l.x0 + 0.2; x < l.x1 - 0.2; x += 1 / 16) out.push(key(wall(l, k, "S", x, l.y0, v)));
   return out;
 }
 const share = (row, col) => row.filter((c) => c === col).length / row.length;
@@ -343,7 +355,11 @@ test("a narrow house has an iron balcony on every floor, a plain one none at all
 // read as a cross on each window: a balcony is a lit slab with its shadow under it, the bars against the wall, the rail over them,
 // two pixels and more wider than the window each side, the window over the rail.)
 test("an iron balcony reads as one: its slab lit, its shadow under it, its bars against the wall, its rail wider than its window", () => {
-  const { narrow, none } = southFronts();
+  const S = southFronts(),
+    E = eastFronts();
+  assert.ok(E.narrow.length >= 3, `${E.narrow.length} narrow houses with an east front on a street`);
+  const narrow = [...S.narrow, ...E.narrow],
+    none = [...S.none, ...E.none];
   const GLASS = key(hex("#34505c"));
   // the runs of pixels along a row that are not plain wall, as [length, whether it is cut by the end of the row]
   const runs = (row, is) => {
