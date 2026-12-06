@@ -527,9 +527,10 @@ function addFeatures(g) {
     }
   });
   // A tree or two in the courtyards of the finished blocks, at the far end, where they show over the roofs.
-  if (c.parts.length === 1 && c.lots[0]?.style === "pombal" && c.lots.length >= 4 && c.lots.every((l) => l.style === "pombal")) {
-    const [x0, y0, x1, y1] = [c.bbox[0] + 3.5, c.bbox[1] + 3.5, c.bbox[2] - 3.5, c.bbox[3] - 3.5];
-    if (x1 - x0 >= 1.6 && y1 - y0 >= 1.6 && lotAt((x0 + x1) / 2, (y0 + y1) / 2) < 0 && pinesIn(c)) {
+  const yard = c.parts.length === 1 && yardOf(c);
+  if (yard) {
+    const [x0, y0, x1, y1] = yard;
+    if (x1 - x0 >= 1.6 && y1 - y0 >= 1.6 && pinesIn(c)) {
       const many = x1 - x0 > 3 && hash(c.bbox[0], c.bbox[1], 82) < 0.25 ? 2 : 1;
       for (let t = 0; t < many; t++) {
         const x = x0 + 0.7 + t * 1.8,

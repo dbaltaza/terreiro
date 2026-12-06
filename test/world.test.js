@@ -264,6 +264,8 @@ test("about one courtyard in three has washing strung across it, 32 px up, acros
   const yards = complexes.filter((c) => yardOf(c));
   const lined = yards.filter((c) => yardLines(c));
   assert.ok(yards.length >= 25, `${yards.length} courtyards`);
+  // (This is the eventual share, of the yards that can have lines: they are drawn only once the houses at both ends of a line are
+  // done and the block is drawn in one part (buildings.js, addFeatures), so in 1765, with half the city in ruins and cages, fewer show.)
   const share = lined.length / yards.length;
   assert.ok(share > 0.25 && share < 0.42, `${lined.length} of ${yards.length}`);
   for (const c of lined) {

@@ -1375,7 +1375,13 @@ function draw(d) {
   d.after?.(ctx, anim.t);
   if (d.cid !== undefined && d.reveal === undefined) {
     for (const k of siteKitsOf(d)) draw(k); // (the builders' kit at a house's door, with the house)
-    for (const k of washOf(d, anim.t)) (blit(k), shadeWash(d, k)); // the washing in its courtyards
+    // the washing in its courtyards, as faded in as its block is (or it would show whole over a block coming in)
+    for (const k of washOf(d, anim.t)) {
+      if (a < 1) ctx.globalAlpha = a;
+      blit(k);
+      ctx.globalAlpha = 1;
+      shadeWash(d, k, a);
+    }
   }
 }
 // Someone or something small standing in the shade of a building is in the shade too: its own picture, darkened
@@ -1408,13 +1414,13 @@ function shadeSmall(d) {
 // The washing over a courtyard, 32 px up, in its block's shade or out of it: the sun looked for from the middle of its line over the
 // heights of its own block, whose houses round the courtyard are what may stand in the way. (The floor under it is in their shade
 // far more often than it is.) Worked out again as the hour moves.
-function shadeWash(d, k) {
+function shadeWash(d, k, a = 1) {
   const h = hour(),
     sun = sunAt(h);
   if (!sun.strength) return;
   if (!k.lit || Math.abs(k.lit.h - h) > 0.02) k.lit = { h, s: sunBlocked(heightOf.get(d.cid), k.at, sun) };
   if (k.lit.s < 0.08) return;
-  ctx.globalAlpha = k.lit.s * sun.strength * 0.8;
+  ctx.globalAlpha = k.lit.s * sun.strength * 0.8 * a;
   blit({ ...k, canvas: darkCopy(k.canvas) });
   ctx.globalAlpha = 1;
 }
