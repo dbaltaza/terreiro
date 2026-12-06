@@ -842,6 +842,7 @@ function drawNear(v) {
   drawWater(ctx, v, anim.t);
   askShadows();
   drawShadows();
+  earthAtNight(darkness());
   // only what stands in the city on show: a block, a boat, a lamp or a cart beyond it is not drawn
   const onShow = (d) => (d.cid !== undefined ? complexes[d.cid].shown : !d.rect || matAt((d.rect[0] + d.rect[2]) / 2, (d.rect[1] + d.rect[3]) / 2) !== -1);
   const visible = [...sprites, ...drawables(anim.t)].filter((d) => d.sx < v.x1 && d.sx + d.w > v.x0 && d.sy < v.y1 && d.sy + d.h > v.y0 && onShow(d));
@@ -1102,7 +1103,9 @@ let groundCanvas = null;
 // once, as a picture of the square at the map's own pixels. (The houses' bases cut it where they stand.)
 const SQUARE = [60, 4, 92, 35];
 // (On the trodden earth of 1765 it is no light but a shadow: the bare sand keeps its pale albedo under the night's tint and
-// would be the brightest thing on the screen, so the moon takes it down below the lit fronts, cooler. The calçada keeps the wash.)
+// would be the brightest thing on the screen, so the moon takes it down below the lit fronts, cooler. That one is
+// multiplied into the ground itself, before anyone stands on it (earthAtNight), so the people on the square keep their
+// colour. The calçada keeps the wash.)
 const moonWash = {};
 function moonPicture(earth) {
   if (moonWash[earth]) return moonWash[earth];
@@ -1125,15 +1128,25 @@ function moonPicture(earth) {
       const edge = Math.min(x - x0, x1 - x, y - y0, y1 - y),
         keep = edge >= 1.5 || edge / 1.5 > (BAYER[(j & 3) * 4 + (i & 3)] + 0.5) / 16;
       if (!keep) continue;
-      const a = (earth ? 0.24 : 0.09) * (1 - 0.3 * ((x - x0) / (x1 - x0)));
+      const a = (earth ? 1 : 0.09) * (1 - 0.3 * ((x - x0) / (x1 - x0)));
       const n = (j * c.width + i) * 4;
-      img.data[n] = earth ? 18 : 170;
-      img.data[n + 1] = earth ? 20 : 185;
-      img.data[n + 2] = earth ? 44 : 235;
+      img.data[n] = earth ? 196 : 170;
+      img.data[n + 1] = earth ? 200 : 185;
+      img.data[n + 2] = earth ? 226 : 235;
       img.data[n + 3] = Math.round(a * 255);
     }
   g.putImageData(img, 0, 0);
   return (moonWash[earth] = { c, x: sx0, y: sy0 });
+}
+function earthAtNight(dark) {
+  const k = Math.min(1, Math.max(0, (dark - 0.3) / 0.5));
+  if (!k || paving.praca !== "earth") return;
+  const mw = moonPicture(true);
+  ctx.save();
+  ctx.globalCompositeOperation = "multiply";
+  ctx.globalAlpha = k;
+  ctx.drawImage(mw.c, mw.x, mw.y);
+  ctx.restore();
 }
 function buildGround(m, lit, sig, dark, now) {
   const t0 = performance.now();
@@ -1144,8 +1157,8 @@ function buildGround(m, lit, sig, dark, now) {
   g.clearRect(0, 0, c.width, c.height);
   g.imageSmoothingEnabled = false;
   g.setTransform(m);
-  if (dark > 0.5) {
-    const mw = moonPicture(paving.praca === "earth");
+  if (dark > 0.5 && paving.praca !== "earth") {
+    const mw = moonPicture(false);
     g.drawImage(mw.c, mw.x, mw.y);
   }
   for (const [s, e, shop] of lit) {
