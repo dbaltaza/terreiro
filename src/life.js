@@ -100,8 +100,10 @@ function composeRowboat(along, paint, k, stroke) {
     const strip = personStripFor(["sailor", "labourer", "galego"][(k + i) % 3], 300 + k * 7 + i);
     const [x, y] = at(u, 0, deck);
     const f = LAYOUT.idle[0]; // the view towards us, sitting still
-    // (the feet stand 5 px below the thwart, under the hull's near side)
-    g.drawImage(strip, f * FW_, 0, FW_, FIG.foot + 1, x - FW_ / 2, y + 5 - FIG.foot + (stroke ? 1 : 0), FW_, FIG.foot + 1);
+    // seated: the feet 7 px below the thwart (hidden by the hull), drawn only down to y + 1 so they cannot
+    // poke out under her; the head sits where it did at 16 x 24
+    const rows = FIG.foot - 6;
+    g.drawImage(strip, f * FW_, 0, FW_, rows, x - FW_ / 2, y + 7 - FIG.foot + (stroke ? 1 : 0), FW_, rows);
     const from = Math.max(0, y - top - 1);
     g.drawImage(hull.canvas, x - pad - FW_ / 2, from, FW_, hull.h - from, x - FW_ / 2, top + from, FW_, hull.h - from);
   });
