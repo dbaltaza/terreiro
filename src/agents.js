@@ -7,6 +7,7 @@
 // everyone at once. Decisions are made from beliefs, not from the true state, and are checked again
 // as the walk goes on: when a belief changes, the plan can change.
 import { toScreen, rng, hash } from "./iso.js";
+import { personFx } from "./npcfx.js";
 import { M, matAt } from "./world.js";
 import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walkState, reachable } from "./grid.js";
 import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
@@ -3317,6 +3318,7 @@ export function personDrawables() {
       shadow: [Math.round(sx), Math.round(sy), 9],
       person: p,
     });
+    if (!anim.fast) out.push(...personFx(p, sx, sy, anim.t, p.moving && running(p), 140 + (p.id % 5) * 15));
   }
   return out;
 }
