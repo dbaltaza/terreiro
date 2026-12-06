@@ -64,3 +64,22 @@ test("a courtyard pine is never a crown on a bare pole: a short pine where its f
     for (const c of complexes) prepareWalls(c);
   }
 });
+
+// (A gable end over a lower roof took the full light of its face: on a south face, with its coping of pale stone along the slope,
+// it read as a pale ski-ramp lying across the terracotta.)
+import { gableColor } from "../src/buildings.js";
+import { shade } from "../src/iso.js";
+const lum = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b;
+test("a gable end over a lower roof is in the shade on either face, darker than the house's own shaded front, its coping darker still", () => {
+  let n = 0;
+  for (const c of complexes)
+    for (const l of c.lots) {
+      if (l.state !== "done" || !l.color) continue;
+      n++;
+      const g = gableColor(l, false),
+        cap = gableColor(l, true);
+      assert.ok(lum(g) < lum(shade(l.color, 0.98)) * 0.8, `${l.x0},${l.y0}: the gable ${g} against the front ${l.color}`);
+      assert.ok(lum(cap) < 135, `the coping ${cap}`);
+    }
+  assert.ok(n > 100);
+});

@@ -1683,6 +1683,13 @@ export function gableEnd(l, x, y, z) {
   return shade(mix(l.worn ? mix(l.color, WORN, 0.42) : l.color, GABLE, 0.45), 0.72);
 }
 
+// A blind gable end as drawn over a lower roof, and its coping: the same on both faces, in the shade (lit on its south face, it
+// read as a pale plank lying on the roof), and the coping darker still, never a lit edge along the slope.
+export const GABLE_SHADE = 0.84;
+export function gableColor(l, coping) {
+  return coping ? shade(CANT_D, 0.66) : shade(gableEnd(l), GABLE_SHADE);
+}
+
 // The walls of a parish bell tower, seen `p` px left or right of its middle (it is 19 px wide), `z` px up: ashlar in courses, quoins in
 // the corners, a belfry under the cornice with one arch and its bell, a string course, a clock, two slit windows; and on the front, at
 // its foot, a portal in a stone surround (the house's own front being flush with the tower's).
@@ -1932,7 +1939,7 @@ function renderPart(g, rect) {
         open[j * w + i] = 1;
       } else if (face !== "top" && z > l.eave + 0.2 && l.state === "done" && l.style !== "castle" && l.roof !== "flat" && !isDome(l)) {
         // where a taller house stands beside a lower one under the same run of roof: its blind gable end
-        col = shade(!solid(g, x, y, z + 1.5) ? CANT_D : gableEnd(l, x, y, z), LIGHT[face]); // (with a 1 px coping of stone along its top)
+        col = gableColor(l, !solid(g, x, y, z + 1.5)); // (with a 1 px coping of stone along its top)
         code = face === "S" ? 1 : 2;
       } else if (face !== "top" && (z <= l.eave + 0.2 || l.style === "castle")) {
         litSpot = false;
