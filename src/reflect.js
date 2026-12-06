@@ -33,20 +33,27 @@ export const waterGlow = (h) => Math.min(between(16.8, 18.3, h), 1 - between(18.
 
 // The water's own colour at evening. The hour's tint takes blue fastest, and the river is mostly blue: what is left of it
 // is mostly green, a dark sage. So under the tint, on the water alone, a colour is laid that the tint then brings to the
-// colour wanted: a dark gold-bronze towards the sun, a slate between, a dusk blue-violet away from it. Water at evening is
+// colour wanted: a dark gold-bronze towards the sun, a dusky rose between, a mauve away from it. Water at evening is
 // darker than the sky and the stone, with one bright path under the sun: so the grade is dark, and only half covers
 // the river's own tones (its teal, its bands and ripples show through), and the light is the path's (the glow, the glints).
 const SUN_SIDE = [140, 110, 86],
-  MIDDLE = [96, 92, 104],
-  AWAY_SIDE = [64, 60, 96],
+  MIDDLE = [124, 100, 100],
+  AWAY_SIDE = [80, 60, 82],
   GRADE_ALPHA = 0.5, // how much of the river's own tones is covered: enough to turn them, and they still show
   GRADE_REACH = 120; // over how many tiles either way along the sun, from the middle of the river (smooth: in flat bands it is stripes across the river)
 const DEEP = [47, 95, 115];
 // (Quickly up: part way from blue to gold it is grey, and the less time it spends there the better.)
-export const waterGrade = (h) => Math.min(between(16.9, 17.6, h), 1 - between(19.4, 20.6, h));
+export const waterGrade = (h) => Math.min(between(16.9, 17.6, h), 1 - between(19.8, 21, h)); // (held into the dusk: the teal under the violet tint is a cold grey)
 // What to lay on the deep tone, at alpha `alpha`, for the tint `t` to bring it to a colour.
 const gradeFor = (t, final) => final.map((v, i) => Math.max(0, Math.min(255, Math.round(((v * 255) / t[i] - (1 - GRADE_ALPHA) * DEEP[i]) / GRADE_ALPHA))));
-export const eveningWater = (t) => ({ near: gradeFor(t, SUN_SIDE), middle: gradeFor(t, MIDDLE), far: gradeFor(t, AWAY_SIDE), alpha: GRADE_ALPHA });
+// (As the dusk darkens the tint, the colours wanted go down with it: else what must be laid under the tint to reach them
+// passes white, is cut there, and the river goes back to a cold grey-teal as the grade fades out.)
+const DUSK = skyTint(19.2).reduce((a, v) => a + v, 0);
+const dimmed = (t, c) => {
+  const k = Math.min(1, t.reduce((a, v) => a + v, 0) / DUSK);
+  return c.map((v) => v * k);
+};
+export const eveningWater = (t) => ({ near: gradeFor(t, dimmed(t, SUN_SIDE)), middle: gradeFor(t, dimmed(t, MIDDLE)), far: gradeFor(t, dimmed(t, AWAY_SIDE)), alpha: GRADE_ALPHA });
 // (On the plane of the water, `unit` to the tile, with its corner at (ox, oy).)
 function gradeAlong(g, sun, h, unit, ox, oy) {
   const n = Math.hypot(sun.dx, sun.dy) || 1,
@@ -61,9 +68,15 @@ function gradeAlong(g, sun, h, unit, ox, oy) {
   grad.addColorStop(1, `rgba(${w.far},${GRADE_ALPHA})`);
   return grad;
 }
-const GLOW = [255, 190, 110];
-const GLOW_ALPHA = 0.14, // the path is lighter than the rest of the river, and its glints lighter still
-  GLOW_HALF = 4; // and narrow, in tiles either way
+// The glow along the path: lighter than the rest of the river, its glints lighter still; and as the sun goes down it
+// deepens and grows, so the path is gold under the tint of the dusk and not a white haze.
+const GLOW = [255, 190, 110],
+  GLOW_LOW = [255, 140, 60],
+  GLOW_HALF = 4; // narrow, in tiles either way
+export function pathGlow(h) {
+  const k = between(18.4, 19.4, h);
+  return { rgb: GLOW.map((v, i) => Math.round(v + (GLOW_LOW[i] - v) * k)), alpha: waterGlow(h) * (0.14 + 0.12 * k) };
+}
 function onWaterPicture(mask, key, slot, paint) {
   if (key === slot.key) return slot.layer;
   slot.key = key;
@@ -81,24 +94,24 @@ const gradeSlot = {},
   glowSlot = {};
 const sunKey = (mask, sun) => `${mask.stamp}|${Math.round(Math.atan2(sun.dy, sun.dx) * 40)}`;
 // Soft across the sun's path, and nothing past its edges.
-function glowAcross(g, sun, unit, ox, oy) {
+function glowAcross(g, sun, unit, ox, oy, rgb) {
   const n = Math.hypot(sun.dx, sun.dy) || 1,
     ax = (-sun.dy / n) * unit * GLOW_HALF,
     ay = (sun.dx / n) * unit * GLOW_HALF,
     cx = (PIVOT[0] - ox) * unit,
     cy = (PIVOT[1] - oy) * unit,
     grad = g.createLinearGradient(cx - ax, cy - ay, cx + ax, cy + ay);
-  grad.addColorStop(0, `rgba(${GLOW},0)`);
-  grad.addColorStop(0.5, `rgb(${GLOW})`);
-  grad.addColorStop(1, `rgba(${GLOW},0)`);
+  grad.addColorStop(0, `rgba(${rgb},0)`);
+  grad.addColorStop(0.5, `rgb(${rgb})`);
+  grad.addColorStop(1, `rgba(${rgb},0)`);
   return grad;
 }
 // The way from the water's picture, a cell to a tile's fourth, to the screen.
 const waterPlane = (ctx) => ctx.transform(TW / R, TH / R, TW / R, -TH / R, TW * (W.x0 + W.y0), TH * (W.x0 - W.y0) - WATER_Z);
 export function drawRiverLight(ctx, h, sun, now) {
   const grade = waterGrade(h),
-    glow = waterGlow(h);
-  if (!grade && !glow) return;
+    glow = pathGlow(h);
+  if (!grade && !glow.alpha) return;
   const mask = maskOfWater(now);
   ctx.save();
   waterPlane(ctx);
@@ -106,10 +119,10 @@ export function drawRiverLight(ctx, h, sun, now) {
     ctx.globalAlpha = grade;
     ctx.drawImage(onWaterPicture(mask, `${sunKey(mask, sun)}|${Math.round(h * 20)}`, gradeSlot, (g) => gradeAlong(g, sun, h, R, W.x0, W.y0)), 0, 0);
   }
-  if (glow) {
+  if (glow.alpha) {
     ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = glow * GLOW_ALPHA;
-    ctx.drawImage(onWaterPicture(mask, sunKey(mask, sun), glowSlot, (g) => glowAcross(g, sun, R, W.x0, W.y0)), 0, 0);
+    ctx.globalAlpha = glow.alpha;
+    ctx.drawImage(onWaterPicture(mask, `${sunKey(mask, sun)}|${glow.rgb}`, glowSlot, (g) => glowAcross(g, sun, R, W.x0, W.y0, glow.rgb)), 0, 0);
   }
   ctx.restore();
 }
@@ -150,16 +163,16 @@ export function drawRiverBeyond(ctx, paths, h, sun, dark) {
   ctx.fillStyle = FAR_WATER;
   ctx.fill(paths.deep);
   const grade = waterGrade(h),
-    glow = waterGlow(h);
+    glow = pathGlow(h);
   if (grade) {
     ctx.globalAlpha = grade;
     ctx.fillStyle = gradeAlong(ctx, sun, h, 1, 0, 0);
     ctx.fill(paths.rim);
   }
-  if (glow) {
+  if (glow.alpha) {
     ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = glow * GLOW_ALPHA;
-    ctx.fillStyle = glowAcross(ctx, sun, 1, 0, 0);
+    ctx.globalAlpha = glow.alpha;
+    ctx.fillStyle = glowAcross(ctx, sun, 1, 0, 0, glow.rgb);
     ctx.fill(paths.rim);
     ctx.globalCompositeOperation = "source-over";
   }
@@ -180,6 +193,69 @@ export const swellColour = (h) => {
   const k = waterGrade(h);
   return SWELL_DAY.map((v, i) => (i < 3 ? Math.round(v + (SWELL_EVENING[i] - v) * k) : v + (SWELL_EVENING[i] - v) * k));
 };
+
+// ---- the evening's own marks on the water ----
+// Under the grade the ripples baked into the water by day are half lost, and away from the path the river would be an
+// empty sheet. So at evening short darker rows are laid on it: 1 px, 3 to 7 long, every other row on a lattice 12 px
+// across, thinned by a hash and clumped by a slow noise, as chop is, a few hundredths of the water. Flat, in threes: x, y,
+// length, on the screen of the map; `area` how much water was looked over, in pixels. (Once, and drawn as one path.)
+const CHOP_W = 12,
+  CHOP_H = 2;
+export function eveningRipples(isWater) {
+  const out = [];
+  let cells = 0;
+  // (the map's river and the river beyond it, as far out as the camera goes at evening's zooms)
+  const FAR = 60,
+    x0 = TW * (W.x0 - FAR + W.y0 - FAR),
+    x1 = TW * (W.x1 + FAR + 6),
+    y0 = TH * (W.x0 - FAR - 6),
+    y1 = TH * (W.x1 + FAR - W.y0 + FAR);
+  for (let sy = Math.ceil(y0 / CHOP_H) * CHOP_H; sy < y1; sy += CHOP_H) {
+    const r = sy / CHOP_H,
+      shift = Math.floor(hash(r, 1, 80) * CHOP_W),
+      B = (sy - 8) / TH;
+    for (let sx = Math.floor(x0 / CHOP_W) * CHOP_W + shift; sx < x1; sx += CHOP_W) {
+      const A = sx / TW,
+        x = (A + B) / 2,
+        y = (A - B) / 2;
+      if (y > 6 || x < W.x0 - FAR || x > W.x1 + FAR || y < W.y0 - FAR) continue; // (the river lies south of the quays)
+      const c = Math.floor(sx / CHOP_W),
+        roll = hash(c, r, 82);
+      // (how much water was looked over is counted on one cell in four, for the cost)
+      if (!(c & 3) && isWater(x, y)) cells += 4;
+      if (roll >= 0.28 || roll >= 0.12 + 0.16 * noise(x * 0.12, y * 0.3, 81) || !isWater(x, y)) continue;
+      out.push(sx + Math.floor(hash(c, r, 83) * 5), sy, 3 + Math.floor(hash(c, r, 84) * 5));
+    }
+  }
+  out.area = cells * CHOP_W * CHOP_H;
+  return out;
+}
+const CHOP = "rgb(40,40,66)",
+  PIECE = 512; // (kept in pieces of the screen of the map, so only those in view are drawn)
+let chop = null;
+export function drawEveningRipples(ctx, h, v, isWater) {
+  const grade = waterGrade(h);
+  if (!grade) return;
+  if (!chop) {
+    chop = new Map();
+    const list = eveningRipples(isWater);
+    for (let k = 0; k < list.length; k += 3) {
+      const key = `${Math.floor(list[k] / PIECE)},${Math.floor(list[k + 1] / PIECE)}`;
+      let p = chop.get(key);
+      if (!p) chop.set(key, (p = new Path2D()));
+      p.rect(list[k], list[k + 1], list[k + 2], 1);
+    }
+  }
+  ctx.save();
+  ctx.globalAlpha = grade * 0.45;
+  ctx.fillStyle = CHOP;
+  for (let j = Math.floor(v.y0 / PIECE); j <= Math.floor(v.y1 / PIECE); j++)
+    for (let i = Math.floor((v.x0 - 8) / PIECE); i <= Math.floor(v.x1 / PIECE); i++) {
+      const p = chop.get(`${i},${j}`);
+      if (p) ctx.fill(p);
+    }
+  ctx.restore();
+}
 
 // ---- the sun's path: light broken on the water ----
 // Rows of glints on the pixel grid, every ROW pixels down and COL across, each row shifted half a step, thinned by an ordered

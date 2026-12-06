@@ -11,7 +11,7 @@ import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, 
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year, sunAt, darkness } from "./time.js";
-import { drawRiverLight, drawRiverDark, drawRiverBeyond, drawSunPath, swellColour, glintWeight, glintsMost, goldenHour } from "./reflect.js";
+import { drawRiverLight, drawRiverDark, drawRiverBeyond, drawSunPath, drawEveningRipples, swellColour, glintWeight, glintsMost, goldenHour } from "./reflect.js";
 import { beyondRiver, riverPaths } from "./backdrop.js";
 import { hiddenWater } from "./boatshadow.js";
 import { paving, pavingFor, footwaysFor, CALCADA_WAYS, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
@@ -2007,6 +2007,7 @@ export function drawWater(ctx, v, t) {
   drawRiverLight(ctx, h, sun, t);
   drawRiverDark(ctx, darkness(h), t);
   drawRiverBeyond(ctx, (riverBeyond ||= riverPaths()), h, sun, darkness(h));
+  drawEveningRipples(ctx, h, v, onOpenWater);
   drawSunPath(ctx, h, sun, t, v, onOpenWater);
   // the swell: long low ridges drifting slowly downriver, a shade lighter than the water
   ctx.fillStyle = `rgba(${swellColour(h)})`;

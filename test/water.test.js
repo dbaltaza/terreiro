@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { waterTone, WATER_STEPS, belowWall, runsOutSoft, rippleAt } from "../src/ground.js";
-import { glintWeight, waterGlow, mirrored, rowShift, PIVOT, eveningWater, waterGrade, pathRows, swellColour } from "../src/reflect.js";
+import { glintWeight, waterGlow, mirrored, rowShift, PIVOT, eveningWater, waterGrade, pathRows, swellColour, eveningRipples, pathGlow } from "../src/reflect.js";
 import { RIG_LEFT, hiddenWater } from "../src/boatshadow.js";
 import { sunAt, skyTint } from "../src/time.js";
 import { W } from "../src/world.js";
@@ -240,6 +240,8 @@ test("the water turns quickly, for on the way from blue to gold it is grey: in h
 // ---- the river at evening is darker than the stone, and its light is in the sun's path ----
 const lum = ([r, g, b]) => 0.299 * r + 0.587 * g + 0.114 * b;
 const QUAY = hex("#cdc4ad");
+// (This guards the grade's values, under the tint alone: the path's glow, the paler ripple row and the scene's own
+// darkening are not in it. The picture is judged from shots.)
 test("at every hour of the evening the open water stays at least 15% darker than the quay's paving", () => {
   for (let h = 16.5; h <= 21; h += 0.1) {
     const t = skyTint(h),
@@ -314,4 +316,35 @@ test("ripples are thicker near the quay than offshore, and none on the rim", () 
   assert.ok(count(20) > 0);
   assert.equal(count(0.3), 0);
   assert.equal(rippleAt(17.5, 40.5, 2), rippleAt(17, 40, 2), "a pixel sampled at its middle is the same pixel");
+});
+
+test("away from the sun the evening water is a dusky rose and a mauve, not a neutral slate", () => {
+  for (const h of [17.8, 18.5, 19.2, 19.8, 20.1]) {
+    const t = skyTint(h),
+      w = eveningWater(t),
+      mid = underTint(TONES[1], w.middle, w.alpha, t),
+      far = underTint(TONES[1], w.far, w.alpha, t);
+    assert.ok(mid[0] > mid[2] + 4 && mid[0] > mid[1] + 8, `middle at ${h}: ${mid.map(Math.round)}`);
+    assert.ok(far[2] > far[1] && far[0] > far[1] + 4, `away at ${h}: ${far.map(Math.round)}`);
+  }
+});
+test("the evening water has its own marks: darker ripple rows over a few hundredths of it, only on the water", () => {
+  const all = eveningRipples(() => true),
+    none = eveningRipples(() => false);
+  assert.equal(none.length, 0);
+  let px = 0;
+  for (let k = 0; k < all.length; k += 3) {
+    assert.ok(Number.isInteger(all[k]) && Number.isInteger(all[k + 1]));
+    assert.ok(all[k + 2] >= 2 && all[k + 2] <= 7);
+    px += all[k + 2];
+  }
+  const area = all.area;
+  assert.ok(px / area > 0.03 && px / area < 0.1, `${px / area}`);
+});
+test("the path's glow deepens to gold as the sun goes down: stronger, and less white", () => {
+  const a = pathGlow(18),
+    b = pathGlow(19.3);
+  assert.ok(b.alpha > a.alpha, `${a.alpha} ${b.alpha}`);
+  assert.ok(b.rgb[1] / b.rgb[0] < a.rgb[1] / a.rgb[0] && b.rgb[2] < a.rgb[2]);
+  assert.equal(pathGlow(12).alpha, 0);
 });

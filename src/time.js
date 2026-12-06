@@ -73,12 +73,13 @@ function shadeTint(h) {
 // The sun at hour h, and the shadows it throws: (dx, dy) points towards it, in the map's axes; `rise` is the
 // pixels of height that throw one tile of shadow, small when the sun is low; `strength` is how much of the
 // shadows shows, coming and going with the light (at night the tint is all there is; in the morning it comes quickly,
-// near full by half past six, as the game opens: the square has its light from the first); `tint` their colour.
+// from the sunrise at six to full by half past, as the game opens: the square has its light from the first, and no sun
+// under the horizon throws one); `tint` their colour.
 // It rises in the east at six, stands due south at noon, and sets in the west at six.
 export function sunAt(h = hour()) {
   const a = ((h - 6) / 12) * Math.PI,
     up = Math.max(0, Math.sin(a));
-  const strength = h < 12 ? Math.min(1, Math.max(0, (h - 5.6) / 0.8)) : Math.min(1, Math.max(0, (19.6 - h) / 0.7));
+  const strength = h < 12 ? Math.min(1, Math.max(0, (h - 6) / 0.45)) : Math.min(1, Math.max(0, (19.6 - h) / 0.7));
   return { dx: Math.cos(a), dy: -Math.sin(a), rise: Math.max(4, 22.63 * up), strength, tint: shadeTint(h) };
 }
 export function advance(dt) {

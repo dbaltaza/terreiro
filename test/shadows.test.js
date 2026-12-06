@@ -142,6 +142,7 @@ test("with the sun low the long edge of a shadow is stippled across a cell or so
     }
     return most;
   };
-  assert.ok(runs(shadeMap(sunAt(18.8)), 77, 92, 17, 22) > 1);
+  const low = runs(shadeMap(sunAt(18.8)), 77, 92, 17, 22);
+  assert.ok(low > 1 && low <= 6, `${low}`); // (a stipple a cell or two across, not noise)
   assert.equal(runs(shadeMap(sunAt(12)), 74, 79, 21, 26), 1);
 });
