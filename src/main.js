@@ -1092,6 +1092,7 @@ function groundLight(v) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = amb;
+  ctx.imageSmoothingEnabled = false; // (carried through a glide by its nearest pixels, as the ground under it is)
   if (r === 1) ctx.drawImage(L.c, Math.round(m.e - L.e), Math.round(m.f - L.f));
   else ctx.drawImage(L.c, 0, 0, L.w, L.h, Math.round(m.e - L.e * r), Math.round(m.f - L.f * r), Math.round(L.w * r), Math.round(L.h * r));
   ctx.restore();
@@ -1362,6 +1363,8 @@ function draw(d) {
     else a = Math.max(0, f);
   }
   // a boat coming round: the old view gives way to the new
+  // (what stands on both sides of the change, as a block's washing, keeps the alpha it had before the mix: it does not dip)
+  const kept = a;
   if (d.prev && d.mix < 1) {
     ctx.globalAlpha = a * (1 - d.mix);
     blit(d.prev);
@@ -1376,11 +1379,12 @@ function draw(d) {
   if (d.cid !== undefined && d.reveal === undefined) {
     for (const k of siteKitsOf(d)) draw(k); // (the builders' kit at a house's door, with the house)
     // the washing in its courtyards, as faded in as its block is (or it would show whole over a block coming in)
+    const wa = d.prev?.cid === d.cid ? kept : a;
     for (const k of washOf(d, anim.t)) {
-      if (a < 1) ctx.globalAlpha = a;
+      if (wa < 1) ctx.globalAlpha = wa;
       blit(k);
       ctx.globalAlpha = 1;
-      shadeWash(d, k, a);
+      shadeWash(d, k, wa);
     }
   }
 }

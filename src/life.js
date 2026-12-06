@@ -1965,9 +1965,27 @@ function fireDrawable(f, t) {
 
 // Dust from the building sites, rising and thinning: each little cloud drawn in its place among the
 // houses (a house in front of a site hides its dust).
-function dustDrawables() {
+// A builder's puff, alone, is one of a few small pictures (its size and its alpha in hundredths), made once and shared by
+// every puff of that age, rather than a canvas made for it each frame.
+const dustStamps = new Map();
+function dustPaint(g, x, y, t) {
+  // a body of dust a shade darker than the stone and lime it rises against, and its top catching the light
+  const a = (0.85 * (1 - t / 1.4)).toFixed(2),
+    s = 2 + Math.floor(t * 2);
+  g.fillStyle = `rgba(178,160,128,${a})`;
+  g.fillRect(x, y, s, s);
+  g.fillStyle = `rgba(238,230,210,${a})`;
+  g.fillRect(x, y, s - 1, 1);
+}
+function dustStamp(t) {
+  const key = 2 + Math.floor(t * 2) + "|" + (0.85 * (1 - t / 1.4)).toFixed(2);
+  let c = dustStamps.get(key);
+  if (!c) dustPaint((c = new OffscreenCanvas(7, 7)).getContext("2d"), 1, 1, t), dustStamps.set(key, c);
+  return c;
+}
+export function dustDrawables(all = city.dust || []) {
   const groups = new Map();
-  for (const d of city.dust || []) {
+  for (const d of all) {
     // (each builder's puff sorted on its own ground point, as a person is, so that a house in front of it hides it;
     // the earthquake's, many at once, a tile's together)
     const k = d.quake ? Math.floor(d.x) * 1024 + Math.floor(d.y) : d;
@@ -1977,22 +1995,19 @@ function dustDrawables() {
   const out = [];
   for (const list of groups.values()) {
     const pts = list.map((d) => [...toScreen(d.x, d.y, (d.z ?? 6) + d.t * 14).map(Math.round), d.t]);
+    const d0 = list[0];
+    if (pts.length === 1) {
+      const [sx, sy, t] = pts[0];
+      out.push({ canvas: dustStamp(t), sx: sx - 1, sy: sy - 1, w: 7, h: 7, rect: [d0.x, d0.y, d0.x, d0.y] });
+      continue;
+    }
     const x0 = Math.min(...pts.map((p) => p[0])) - 1,
       y0 = Math.min(...pts.map((p) => p[1])) - 1,
       w = Math.max(...pts.map((p) => p[0])) - x0 + 6,
       h = Math.max(...pts.map((p) => p[1])) - y0 + 6;
     const c = new OffscreenCanvas(w, h),
       g = c.getContext("2d");
-    for (const [sx, sy, t] of pts) {
-      // a body of dust a shade darker than the stone and lime it rises against, and its top catching the light
-      const a = (0.85 * (1 - t / 1.4)).toFixed(2),
-        s = 2 + Math.floor(t * 2);
-      g.fillStyle = `rgba(178,160,128,${a})`;
-      g.fillRect(sx - x0, sy - y0, s, s);
-      g.fillStyle = `rgba(238,230,210,${a})`;
-      g.fillRect(sx - x0, sy - y0, s - 1, 1);
-    }
-    const d0 = list[0];
+    for (const [sx, sy, t] of pts) dustPaint(g, sx - x0, sy - y0, t);
     out.push({ canvas: c, sx: x0, sy: y0, w, h, rect: [d0.x, d0.y, d0.x, d0.y] });
   }
   return out;
