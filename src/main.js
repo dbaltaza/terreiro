@@ -1092,6 +1092,7 @@ function groundLight(v) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = amb;
+  ctx.imageSmoothingEnabled = false; // (carried through a glide by its nearest pixels, as the ground under it is)
   if (r === 1) ctx.drawImage(L.c, Math.round(m.e - L.e), Math.round(m.f - L.f));
   else ctx.drawImage(L.c, 0, 0, L.w, L.h, Math.round(m.e - L.e * r), Math.round(m.f - L.f * r), Math.round(L.w * r), Math.round(L.h * r));
   ctx.restore();
