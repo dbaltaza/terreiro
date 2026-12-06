@@ -240,19 +240,22 @@ export function drawEveningRipples(ctx, h, v, isWater) {
     chop = new Map();
     const list = eveningRipples(isWater);
     for (let k = 0; k < list.length; k += 3) {
-      const key = `${Math.floor(list[k] / PIECE)},${Math.floor(list[k + 1] / PIECE)}`;
+      const key = `${Math.floor(list[k] / PIECE)},${Math.floor(list[k + 1] / PIECE)},${(k / 3) & 1}`;
       let p = chop.get(key);
       if (!p) chop.set(key, (p = new Path2D()));
       p.rect(list[k], list[k + 1], list[k + 2], 1);
     }
   }
+  const half = ctx.getTransform().a < 0.75 ? 1 : 2; // (from afar half of them, drawn half a pixel tall: they are as dense to the eye)
   ctx.save();
   ctx.globalAlpha = grade * 0.45;
   ctx.fillStyle = CHOP;
   for (let j = Math.floor(v.y0 / PIECE); j <= Math.floor(v.y1 / PIECE); j++)
     for (let i = Math.floor((v.x0 - 8) / PIECE); i <= Math.floor(v.x1 / PIECE); i++) {
-      const p = chop.get(`${i},${j}`);
-      if (p) ctx.fill(p);
+      for (let n = 0; n < half; n++) {
+        const p = chop.get(`${i},${j},${n}`);
+        if (p) ctx.fill(p);
+      }
     }
   ctx.restore();
 }
