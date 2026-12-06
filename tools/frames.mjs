@@ -74,6 +74,8 @@ const FRAMES = [
   ["arcade-night", 64, 33, 3, 22],
   // a street of the Baixa close, its footways along the fronts (the Rua Augusta, where the calçada comes after 1850: street-1860)
   ["street-close", 76.5, 56, 3, 12],
+  // the Baixa from afar, its quarters as bands of colour along their streets
+  ["baixa-half", 76, 70, 0.5, 12.5],
 ];
 
 // A person in the Baixa, walled in: set down in a street with a tall house just in front of them (nearer the viewer),

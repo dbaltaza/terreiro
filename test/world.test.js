@@ -161,7 +161,7 @@ test("a parish tower's dark crown stands at least 5 px high at zoom 0.25 (the cu
 });
 
 // ---- courtyards and streets (visual pass, task 9) ----
-import { FACADES, STREETS, streetOf, templateOf, mat } from "../src/world.js";
+import { FACADES, STREETS, streetOf, quarterOf, templateOf, mat } from "../src/world.js";
 
 // What the people's side of the game counts on, as one number each: which cells can be walked, the buildings by number,
 // the homes and the shops. Task 9 draws only; these are as they were at its base (8881ff3).
@@ -186,11 +186,12 @@ test("the streets' colours and the houses' fronts change no walkable cell, no bu
 
 import { yardOf, yardLines, LINE_Z } from "../src/buildings.js";
 const key = (c) => c.join(",");
-// the houses of the blocks of the grid that take their plaster from their street (the Arsenal's take its own)
+// the houses of the blocks of the grid that take their plaster from their street (the Arsenal's take its own), with their block
 const streetHouses = () =>
   complexes
     .flatMap((c) => c.lots)
     .filter((l) => l.style === "pombal" && !l.tower && (l.y0 >= 47.5 || l.x0 >= 105) && l.y0 >= 13.5);
+const ofHouse = (l) => quarterOf(complexes.find((c) => c.lots.includes(l)).bbox);
 
 test("every house of a street has one of that street's three plasters, the Rua Augusta's fronts their own one, and the eight are all used", () => {
   const eight = new Set(FACADES.map(key));
@@ -202,9 +203,9 @@ test("every house of a street has one of that street's three plasters, the Rua A
         continue;
       }
     }
-    const pal = streetOf(l).pal.map((i) => key(FACADES[i]));
+    const pal = ofHouse(l).pal.map((i) => key(FACADES[i]));
     assert.equal(pal.length, 3);
-    assert.ok(pal.includes(key(l.color)), `${l.x0},${l.y0}: ${key(l.color)} not of its street at x ${streetOf(l).x}`);
+    assert.ok(pal.includes(key(l.color)), `${l.x0},${l.y0}: ${key(l.color)} not of its street at x ${ofHouse(l).x}`);
     used.add(key(l.color));
   }
   assert.deepEqual([...used].sort(), [...eight].sort(), "the same eight plasters overall");
@@ -212,18 +213,35 @@ test("every house of a street has one of that street's three plasters, the Rua A
   for (let k = 1; k < STREETS.length; k++) assert.notDeepEqual(STREETS[k].pal, STREETS[k - 1].pal, `streets ${k - 1} and ${k}`);
 });
 
+// (From afar a block is seen by its south and east fronts. Split down its middle between the streets either side of it, each
+// half in another street's plasters, it read as a patchwork and no street as a colour: a whole block goes with the street its
+// east front looks on, the one that is seen.)
+test("a block is of one quarter: all its houses take the plasters of the street on its east side, or of the last street for the last blocks", () => {
+  let blocks = 0;
+  for (const c of complexes) {
+    const ls = streetHouses().filter((l) => c.lots.includes(l) && !(l.x1 === 75 || l.x0 === 78));
+    if (ls.length < 4) continue;
+    blocks++;
+    const s = quarterOf(c.bbox);
+    const east = STREETS.find((t) => Math.abs(t.x0 - c.bbox[2]) < 0.6);
+    assert.equal(s, east || STREETS[STREETS.length - 1], `the block at ${c.bbox}`);
+    for (const l of ls) assert.ok(s.pal.map((i) => key(FACADES[i])).includes(key(l.color)), `${l.x0},${l.y0} in the block at ${c.bbox}`);
+  }
+  assert.ok(blocks >= 25, `${blocks} blocks`);
+});
+
 test("a street's houses are mostly its own plaster, so that the street shows from afar", () => {
   const by = new Map();
   for (const l of streetHouses()) {
     if (l.x1 === 75 || l.x0 === 78) continue;
-    const s = streetOf(l);
+    const s = ofHouse(l);
     const n = by.get(s) || [0, 0];
     n[0]++;
     if (key(l.color) === key(FACADES[s.pal[0]])) n[1]++;
     by.set(s, n);
   }
   const all = [...by.values()].reduce((a, [n, m]) => [a[0] + n, a[1] + m], [0, 0]);
-  assert.ok(all[1] / all[0] > 0.55 && all[1] / all[0] < 0.78, `${all[1]} of ${all[0]}`);
+  assert.ok(all[1] / all[0] > 0.74 && all[1] / all[0] < 0.92, `${all[1]} of ${all[0]}`);
 });
 
 test("the three fronts are chosen from where a house stands in its block, the same however it is built", () => {

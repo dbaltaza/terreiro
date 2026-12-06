@@ -67,7 +67,7 @@ const r = rng(1765); // the city of 1765 is the same in every run
 const pick = (a) => a[Math.floor(r() * a.length)];
 
 // Lisbon plaster colours: limewash whites, ochres, rose, sea-green and blue.
-export const FACADES = ["#d9b878", "#e8dcbf", "#d38d7c", "#efe9db", "#aebd9a", "#9fb7c1", "#e0c686", "#c48165"].map(hex);
+export const FACADES = ["#d9b878", "#e8dcbf", "#d8867a", "#efe9db", "#9fc096", "#9db5c3", "#e4c376", "#c4775a"].map(hex);
 const OCHRE = hex("#dcae5c");
 const WHITE = hex("#e2dccb");
 const STONE = hex("#cfc6ae");
@@ -75,7 +75,7 @@ const STONE = hex("#cfc6ae");
 // The blocks of the grid, west to east; the streets that run north from the river between them.
 const COLS = [[0, 11], [13, 24], [26, 37], [39, 47], [50, 63.5], [66, 75], [78, 86.5], [89, 102], [105, 116], [118, 129], [131, 142], [144, 150]];
 // Each of those streets has its own three plasters, neighbours among the eight (as FACADES' places: the first is the
-// street's own, on about two houses in three), and its houses draw from those alone, so that from afar the quarters show as bands
+// street's own, on about four houses in five), and its houses draw from those alone, so that from afar the quarters show as bands
 // of colour along their streets: golds, reds, sea-greens and blues, whites. The Rua Augusta keeps the one plaster of its
 // fronts (frame, below); the houses of its quarter that are not on it take the pale straws and whites round that plaster.
 const GOLDS = [0, 6, 1], // ochre, yellow, cream
@@ -88,16 +88,22 @@ export const STREETS = COLS.slice(1).map(([a], k) => {
   return { x0, x1: a, x: (x0 + a) / 2, pal: [GOLDS, COOLS, REDS, GOLDS, REDS, STRAWS, COOLS, GOLDS, REDS, WHITES, GOLDS][k] };
 });
 // The street a house belongs to: the nearest of those to its middle (the houses on the short streets across, between
-// them, go with the nearer end). A house's colour and its front's template depend on where it stands and nothing else.
+// them, go with the nearer end). Its front's template depends on where it stands and nothing else.
 export function streetOf(l) {
   const mx = (l.x0 + l.x1) / 2;
   return STREETS.reduce((a, s) => (Math.abs(s.x - mx) < Math.abs(a.x - mx) ? s : a));
 }
+// The quarter a block is of, and so whose plasters its houses take: the street on its east side, which its east front looks
+// on (the front that is seen, with its south one); the last blocks, with no street east of them, the last street. A block is of
+// one quarter all through: split down its middle between the streets either side of it, it read from afar as a patchwork.
+export function quarterOf([, , x1]) {
+  return STREETS.reduce((a, s) => (Math.abs(s.x0 - x1) < Math.abs(a.x0 - x1) ? s : a));
+}
 const lotHash = (l, k) => hash(Math.round(l.x0 * 8), Math.round(l.y0 * 8), k);
-export function streetColor(l) {
+export function streetColor(l, bbox) {
   const h = lotHash(l, 90),
-    pal = streetOf(l).pal;
-  return FACADES[pal[h < 0.65 ? 0 : h < 0.9 ? 1 : 2]];
+    pal = quarterOf(bbox).pal;
+  return FACADES[pal[h < 0.82 ? 0 : h < 0.95 ? 1 : 2]];
 }
 // Which of three fronts a house of a block has, by where it stands in its block: on a corner, seen from two streets,
 // the noble house with a stone balcony across its first floor; on a lot of two and a half tiles of front or less,
@@ -230,7 +236,7 @@ function block(x0, y0, x1, y1, o = {}) {
   // rest of the city is laid out as it was; the street's is the one used.)
   for (const g of groups) {
     const l = g.lots[0];
-    if (!o.color) l.color = streetColor(l);
+    if (!o.color) l.color = streetColor(l, [x0, y0, x1, y1]);
     l.tpl = templateOf(l, [x0, y0, x1, y1]);
   }
   if (y0 >= 47.5) frame(groups, x0, y0, x1, y1);

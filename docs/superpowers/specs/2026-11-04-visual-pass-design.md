@@ -74,7 +74,7 @@ Values are starting points tuned by eye on screen; a change of value needs only 
 
 ### 8. Courtyards and streets
 - Life at height, since about two-thirds of courtyard floors cannot be seen: in one yard in three, 1-2 clotheslines at z = 32 px across 4-8 tiles, with swaying rags, and a vine or orange crown on the far wall. Floor scenes only in yards of at least 8 x 8 tiles.
-- Each street draws from three neighbouring colours, so quarters show at zoom 0.5, with the same eight plasters.
+- Each street draws from three neighbouring colours, so quarters show at zoom 0.5, with the same eight plasters. (Fix round 1: a whole block takes the plasters of the street its east front looks on, the street's own on about four houses in five; framing `baixa-half`.)
 - Three templates: noble corner (a stone balcony across the first floor), narrow tall house (iron on every floor), plain back-street house.
 - Pavements (passeios), added at the owner's request (2026-11-05):
   - **Pavements along the Baixa's streets**, as the Pombaline plan made them, among the first in Europe. A raised footway along each house front, about 0.6 to 0.8 tile wide, of pale limestone slabs (lioz) with a 1 px darker kerb line and a 1 px lit edge where the light falls. The carriageway between them is the existing cobbles, a little darker and rougher, so that each street reads as pavement, road, pavement at zoom 1 and as pale lines along the blocks at zoom 0.5.
