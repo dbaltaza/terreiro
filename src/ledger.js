@@ -7,6 +7,7 @@ import { governorFor } from "./eras.js";
 import { AREAS } from "./world.js";
 import { status } from "./governor.js";
 import { ageOf, newsLine, portrait, opinion } from "./agents.js";
+import { FW, FH } from "./people.js";
 import { RUN } from "./run.js";
 import { aimLine } from "./psyche.js";
 import { whenSaid, rumour, showBelievers, believers, inFact } from "./thread.js";
@@ -578,7 +579,7 @@ function inspector(p) {
   const age = Number.isFinite(p.born) ? ageOf(p) : null;
   // the story first (what they are doing, why, and what it won over); the rest of them under "More"
   const html = `<button type="button" class="close" aria-label="${T("ui.closePanel")}">×</button>
-    <canvas class="portrait" width="48" height="72"></canvas>
+    <canvas class="portrait" width="${FW * 3}" height="${FH * 3}"></canvas>
     <h2><bdi>${esc(named(p.name))}</bdi></h2>
     ${pick?.id === p.id ? `<p class="picked">${T("ui.pick." + pick.why)}</p>` : ""}
     <p class="role">${T("role." + ((["nun", "fisherman", "beggar", "maid", "elder"].includes(p.kind) && p.role !== "seller") || (p.kind === "lady" && p.role === "resident") ? p.kind : p.role))}${p.stall ? ` · ${stallName(p.stall)}` : ""}${age !== null && age >= 0 ? ` · ${T("ui.age")} ${age}` : ""}</p>

@@ -4,9 +4,9 @@ import { ghost } from "./seen.js";
 import { toScreen, rng, noise, hex, hash, shade } from "./iso.js";
 import { W, M, matAt, complexes, buildings, buildingLots, setBuilding, WATER_Z, findBuilding, waterAt, paint, BELFRY, LANTERN } from "./world.js";
 import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rewalk } from "./grid.js";
-import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
-const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
-const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
+import { FIG, FW as FW_, LAYOUT, baseStrip } from "./people.js";
+const personStripFor = (kind, seed) => baseStrip(kind, seed, null, 1765);
+const HEAD = FIG.headTop; // from the feet to the top of the head, hat and all (the frame has room above it)
 import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderWallScaffold, renderLadder, renderSheerlegs, renderLime, renderTiles, siteScaffold, siteKit, siteDoors, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal, speechNow as speechClock } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
@@ -99,10 +99,13 @@ function composeRowboat(along, paint, k, stroke) {
   [-0.33, 0.33].forEach((u, i) => {
     const strip = personStripFor(["sailor", "labourer", "galego"][(k + i) % 3], 300 + k * 7 + i);
     const [x, y] = at(u, 0, deck);
-    const f = IDLE_; // the view towards us, sitting still
-    g.drawImage(strip, f * FW_, 0, FW_, 19, x - FW_ / 2, y - 17 + (stroke ? 1 : 0), FW_, 19);
+    const f = LAYOUT.idle[0]; // the view towards us, sitting still
+    // seated: the feet 7 px below the thwart (hidden by the hull), drawn only down to y + 1 so they cannot
+    // poke out under her; the head sits where it did at 16 x 24
+    const rows = FIG.foot - 6;
+    g.drawImage(strip, f * FW_, 0, FW_, rows, x - FW_ / 2, y + 7 - FIG.foot + (stroke ? 1 : 0), FW_, rows);
     const from = Math.max(0, y - top - 1);
-    g.drawImage(hull.canvas, x - pad - 8, from, 16, hull.h - from, x - 8, top + from, 16, hull.h - from);
+    g.drawImage(hull.canvas, x - pad - FW_ / 2, from, FW_, hull.h - from, x - FW_ / 2, top + from, FW_, hull.h - from);
   });
   oars(false);
   return { canvas: c, w: c.width, h: c.height, sx: hull.sx - pad, sy: hull.sy - top };

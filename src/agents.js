@@ -9,7 +9,9 @@
 import { toScreen, rng, hash } from "./iso.js";
 import { M, matAt } from "./world.js";
 import { cellAt, cellXY, path, taken, free, nearestFree, nearestWalk, walk, walkState, reachable } from "./grid.js";
-import { personStrip, pickKind, fashionOf, FW, FH, WALK, ACT, IDLE, PER_VIEW } from "./people.js";
+import { pickKind, fashionOf } from "./people.js";
+import { personDrawables as drawablesOf, personAt as personAtIn, running, RUNNING } from "./figures.js";
+export { portrait } from "./figures.js";
 import * as E from "./economy.js";
 import { voiceFor, line } from "./lines.js";
 import { feel, stepPsyche, bend, makeHabits, keptHabits, shiftedHour, habitPlace, pauseRate, distraction, viewOf as view, swayView, aimOf, endAim, keptAim, standing, AIM_KINDS } from "./psyche.js";
@@ -46,49 +48,6 @@ let homes = [];
 let nextId = 1;
 
 const ROLE = { galego: "porter", sailor: "porter", fisherman: "porter", labourer: "builder", varina: "varina", soldier: "guard", friar: "friar", nun: "friar", gentleman: "merchant", lady: "resident", capote: "resident", maid: "resident", elder: "resident", beggar: "resident", crier: "crier", marques: "marques", tourist: "tourist" };
-
-// ---- the strips, one per look and load ----
-const strips = new Map();
-function stripOf(p) {
-  const load = loadOf(p);
-  const action = p.moving ? (running(p) ? "run" : null) : p.act?.anim || null;
-  const key = `${p.kind}:${p.look}:${load}:${p.era}:${action}`;
-  if (!strips.has(key)) strips.set(key, personStrip(p.kind, p.look, load, p.era, action));
-  return strips.get(key);
-}
-// Running, not walking: away from the river or a fire, after a thief, or away with what he snatched.
-const RUNNING = new Set(["flee", "fleeFire", "runAway", "chase"]);
-const running = (p) => RUNNING.has(p.whyKey);
-// The frame to draw: the walk (by the ground covered, or by the clock at speed, so the legs never blur),
-// the work in hand at its own pace, or standing, with a blink now and then.
-function frameOf(p) {
-  const base = p.view * PER_VIEW;
-  if (p.moving) {
-    const run = running(p);
-    const step = anim.fast ? Math.floor(anim.t * (run ? 14 : 9) + p.id) : Math.floor(p.walked / (run ? 0.13 : 0.11));
-    return base + (step % WALK);
-  }
-  if (p.act?.anim) return base + ACT + (Math.floor((anim.t * 1000) / (140 + (p.id % 5) * 15) + p.id) % 4);
-  return base + IDLE + ((anim.t + p.id * 0.37) % 4.3 < 0.13 ? 1 : 0);
-}
-function loadOf(p) {
-  if (p.carry) return E.RES[p.carry.res].load;
-  switch (p.role) {
-    case "guard":
-      return "musket";
-    case "crier":
-      return "scroll";
-    case "marques":
-      return "cane";
-    case "varina":
-      return p.fish > 0 ? undefined : "empty";
-    case "friar":
-      return p.bread > 0 ? "bread" : null;
-  }
-  if (p.water) return "barrel";
-  if (p.bag && p.bag.until > clock.t) return p.bag.load;
-  return null;
-}
 
 // ---- the people's knowledge ----
 function learn(p, key, v, from) {
@@ -3298,57 +3257,13 @@ function follow(p, dt) {
   p.moving = q.moving;
 }
 
-// ---- drawing ----
-export function personDrawables() {
-  const out = [];
-  for (const p of people) {
-    if (p.inside) continue;
-    const [sx, sy] = toScreen(p.x, p.y);
-    const f = frameOf(p);
-    out.push({
-      canvas: stripOf(p),
-      src: f * FW,
-      flip: p.flip,
-      sx: Math.round(sx) - FW / 2,
-      sy: Math.round(sy) - (FH - 2),
-      w: FW,
-      h: FH,
-      rect: [p.x, p.y, p.x, p.y],
-      shadow: [Math.round(sx), Math.round(sy), 9],
-      person: p,
-    });
-  }
-  return out;
-}
-
-// Draw someone at three times their size into a small canvas (for the inspector).
-export function portrait(p, cv) {
-  const g = cv.getContext("2d");
-  g.imageSmoothingEnabled = false;
-  g.clearRect(0, 0, cv.width, cv.height);
-  const f = frameOf(p);
-  g.save();
-  if (p.flip) g.translate(cv.width, 0), g.scale(-1, 1);
-  g.drawImage(stripOf(p), f * FW, 0, FW, FH, 0, 0, FW * 3, FH * 3);
-  g.restore();
-}
+// ---- drawing: in figures.js ----
+export const personDrawables = () => drawablesOf(people);
 export let selected = null;
 export function select(p) {
   selected = p;
 }
-// The person under a screen point (in map pixels), front-most first.
-export function personAt(mx, my) {
-  let best = null,
-    bd = Infinity;
-  for (const p of people) {
-    if (p.inside) continue;
-    const [sx, sy] = toScreen(p.x, p.y);
-    if (mx < sx - FW / 2 - 2 || mx > sx + FW / 2 + 2 || my < sy - FH || my > sy + 3) continue;
-    const d = Math.abs(mx - sx) + Math.abs(my - (sy - FH / 2)) * 0.5 - (p.x - p.y) * 0.01;
-    if (d < bd) (bd = d), (best = p);
-  }
-  return best;
-}
+export const personAt = (mx, my) => personAtIn(people, mx, my);
 
 // Someone worth following just now, for a watcher who does not know whom to click: whoever has just been
 // sent to an empty stall on someone's word, has just changed their mind, is acting on what they were told
