@@ -16,6 +16,11 @@ export const LAYOUT = { walk: [0, WALK_N], idle: [WALK_N, IDLE_N], sit: [WALK_N 
 // the picture of an action at which its work lands: the blow, the saw's full push, the pail's fling, the bow, the point made
 export const HIT = { hammer: 2, saw: 2, lift: 2, pray: 1, bucket: 2, talk: 2, cry: 1 };
 
+// The skeleton: the legs are LEG rows, from the belt to the feet (it was 3), and the torso gains TORSO row (people.js lengthens
+// it); together they make the figure two rows taller (21 px with a hat).
+export const LEG = 4,
+  TORSO = 1;
+
 // The walk, frame by frame: a foot down, lifting, passing; the other. Running: higher, longer, the arms pumping.
 const WALK_LIFT = { L: [0, 1, 1, 0, 0, 0], R: [0, 0, 0, 0, 1, 1] },
   RUN_LIFT = { L: [0, 2, 1, 0, 0, 0], R: [0, 0, 0, 0, 2, 1] },
@@ -132,7 +137,7 @@ export function paintLimbs(put, rect, p, look, k, layer) {
     const legs = hex(k.legs),
       shoe = k.bare ? look.skin : SHOE;
     for (const { x, lift, bend } of p.legs) {
-      if (!long && !p.kneel) rect(x, -3, x + 1, -1 - lift, legs);
+      if (!long && !p.kneel) rect(x, -LEG, x + 1, -1 - lift, legs);
       put(x, -lift, shoe);
       put(x + 1, -lift, shoe);
       if (bend !== null && !long) put(bend, -1, legs);

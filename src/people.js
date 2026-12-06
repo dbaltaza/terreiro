@@ -2,7 +2,8 @@
 // Each person has a base strip (walking, standing, sitting; towards the viewer and away) and, while at work or running, an
 // action strip. The limbs and what the hands hold are in poses.js; the dress, the head, the hats and the loads are here.
 import { hex, rng } from "./iso.js";
-import { pose, paintLimbs, WALK_N, ACT_N, IDLE_N, SIT_N, BASE_N, LAYOUT, HIT } from "./poses.js";
+import { pose, paintLimbs, WALK_N, ACT_N, IDLE_N, SIT_N, BASE_N, LAYOUT, HIT, LEG, TORSO } from "./poses.js";
+const RISE = LEG - 3 + TORSO; // how much higher the head stands than it did with a torso of 8 rows and legs of 3
 export { WALK_N, ACT_N, IDLE_N, SIT_N, BASE_N, LAYOUT, HIT };
 
 export const FW = 20,
@@ -14,11 +15,11 @@ const GEO = { FW, FH, ox: 4, oy: 7 }; // the figure's left margin, and the room 
 // of where the work lands at its HIT picture, facing right (the effects of npcfx.js play there).
 export const FIG = {
   foot: FH - 2,
-  headTop: 24,
-  mid: 12,
-  body: [-7, -25, 8, 2],
+  headTop: 26,
+  mid: 13,
+  body: [-7, -26, 8, 2],
   shadowR: 10,
-  hand: { hammer: [6, -3], saw: [4, -3], pray: [0, -5], bucket: [5, -10], talk: [4, -9] },
+  hand: { hammer: [6, -5], saw: [4, -5], pray: [0, -7], bucket: [5, -12], talk: [4, -11] },
 };
 const OUT = hex("#2a1e1f");
 const SKIN = ["#f1c9a3", "#dba67c", "#b5784f", "#80502f", "#5c3a24"].map(hex);
@@ -97,8 +98,10 @@ const kindIn = (kind, era) => ({ ...KINDS[kind], ...(FASHION[era]?.[kind] || {})
 // Draws one picture of someone. `geo` is the frame: { FW, FH, ox, oy }, the figure's left margin and the room above it.
 function draw(kind, k, look, view, mode, i, geo) {
   const { FW, FH, ox, oy } = geo;
-  const grid = new Map();
-  const put = (x, y, c) => x >= 0 && y >= 0 && x < FW && y < FH && grid.set(y * FW + x, c);
+  const grid = new Array(FW * FH); // the colour of each pixel, or nothing
+  const put = (x, y, c) => {
+    if (x >= 0 && y >= 0 && x < FW && y < FH) grid[y * FW + x] = c;
+  };
   const rect = (x0, y0, x1, y1, c) => {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) put(x, y, c);
   };
@@ -111,7 +114,8 @@ function draw(kind, k, look, view, mode, i, geo) {
   const liftL = P.legs[0].lift,
     liftR = P.legs[1].lift;
   const blink = mode === "idle" && i === 1;
-  const foot = FH - 2;
+  const foot = FH - 2,
+    hip = foot - 1 - LEG; // the belt, where the torso ends and the legs begin
   const coat = look.coat,
     dark = coat.map((v) => v * 0.72),
     skin = look.skin,
@@ -121,11 +125,11 @@ function draw(kind, k, look, view, mode, i, geo) {
 
   limbs("under", ox, foot);
   // body
-  const top = 9 + oy + b;
+  const top = 9 + oy + b - RISE; // (the torso's top: a row longer, and the legs a row longer, push it up)
   if (k.body === "coat") {
-    rect(ox + 3, top, ox + 8, foot - 4, coat);
-    rect(ox + 3, foot - 4, ox + 8, foot - 3, coat); // tails
-    rect(ox + 4, foot - 4, ox + 7, foot - 3, hex("#5b4a3a")); // breeches
+    rect(ox + 3, top, ox + 8, hip, coat);
+    rect(ox + 3, hip, ox + 8, foot - LEG, coat); // tails
+    rect(ox + 4, hip, ox + 7, foot - LEG, hex("#5b4a3a")); // breeches
     if (front) {
       rect(ox + 5, top, ox + 6, top + 1, hex("#efe9da"));
       put(ox + 5, top + 3, hex("#d8b25a"));
@@ -133,9 +137,9 @@ function draw(kind, k, look, view, mode, i, geo) {
     }
     if (k.belts) for (let i = 0; i < 4; i++) put(ox + 3 + i + (front ? 1 : 0), top + i, hex("#efe9da"));
   } else if (k.body === "shirt" || k.body === "stripes") {
-    rect(ox + 3, top, ox + 8, foot - 4, coat);
-    if (k.body === "stripes") for (let y = top + 1; y < foot - 4; y += 2) rect(ox + 3, y, ox + 8, y, look.stripe);
-    rect(ox + 3, foot - 4, ox + 8, foot - 3, legs);
+    rect(ox + 3, top, ox + 8, hip, coat);
+    if (k.body === "stripes") for (let y = top + 1; y < hip; y += 2) rect(ox + 3, y, ox + 8, y, look.stripe);
+    rect(ox + 3, hip, ox + 8, foot - LEG, legs);
     rect(ox + 3, top + 4, ox + 8, top + 4, hex("#5b4a3a")); // sash
   } else {
     // dresses, skirts and habits reach the ground
@@ -153,7 +157,7 @@ function draw(kind, k, look, view, mode, i, geo) {
   limbs("over", ox, top);
 
   // head: a big round chibi head
-  const h0 = 2 + oy + b + hb;
+  const h0 = 2 + oy + b + hb - RISE;
   rect(ox + 3, h0 + 1, ox + 8, h0 + 6, skin);
   rect(ox + 4, h0, ox + 7, h0, skin);
   if (front) rect(ox + 4, h0 + 7, ox + 7, h0 + 7, skin);
@@ -215,8 +219,9 @@ function draw(kind, k, look, view, mode, i, geo) {
     rect(ox + 2, h0 - 4, ox + 9, h0 - 1, c);
     for (let x = ox + 2; x <= ox + 9; x++) put(x, h0 - 3 + (x & 1), d);
     if (look.load !== "empty") {
-      rect(ox + 3, h0 - 6, ox + 8, h0 - 5, hex("#9fb4bd"));
-      for (let i = 0; i < 3; i++) put(ox + 3 + i * 2, h0 - 6, hex("#e8f0f2"));
+      const t = Math.max(h0 - 6, 1); // (a row lower when the walk lifts the head, so the outline above it is not cut off)
+      rect(ox + 3, t, ox + 8, h0 - 5, hex("#9fb4bd"));
+      for (let i = 0; i < 3; i++) put(ox + 3 + i * 2, t, hex("#e8f0f2"));
     }
     rect(ox + 3, h0, ox + 8, h0 + 1, look.scarf);
   } else if (hat === "kerchief") {
@@ -337,7 +342,7 @@ function draw(kind, k, look, view, mode, i, geo) {
     // patches on the shirt and a tear at the hem
     put(ox + 4, top + 2, hex("#a8946a")), put(ox + 5, top + 2, hex("#a8946a"));
     put(ox + 7, top + 5, hex("#5a4636"));
-    put(ox + 8, foot - 4, hex("#c9b48c"));
+    put(ox + 8, hip, hex("#c9b48c"));
   }
   if (look.load === "cane") {
     rect(ox + 11, top + 2, ox + 11, foot, hex("#4a3a30"));
@@ -353,15 +358,15 @@ function draw(kind, k, look, view, mode, i, geo) {
   }
 
   // 1 px dark outline around the figure
-  const out = new Map(grid);
-  for (const n of grid.keys()) {
+  const out = grid.slice();
+  for (let n = 0; n < grid.length; n++) {
+    if (!grid[n]) continue;
     const x = n % FW,
       y = (n - x) / FW;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const xx = x + dx,
-        yy = y + dy;
-      if (xx >= 0 && yy >= 0 && xx < FW && yy < FH && !grid.has(yy * FW + xx)) out.set(yy * FW + xx, OUT);
-    }
+    if (x + 1 < FW && !grid[n + 1]) out[n + 1] = OUT;
+    if (x > 0 && !grid[n - 1]) out[n - 1] = OUT;
+    if (y + 1 < FH && !grid[n + FW]) out[n + FW] = OUT;
+    if (y > 0 && !grid[n - FW]) out[n - FW] = OUT;
   }
   return out;
 }
@@ -403,10 +408,17 @@ function strip(kind, k, look, pictures, geo) {
   const ctx = canvas.getContext("2d");
   const img = ctx.createImageData(FW * n, FH);
   pictures.forEach(([view, mode, i], f) => {
-    for (const [at, c] of draw(kind, k, look, view, mode, i, geo)) {
+    const px = draw(kind, k, look, view, mode, i, geo);
+    for (let at = 0; at < px.length; at++) {
+      const c = px[at];
+      if (!c) continue;
       const x = at % FW,
-        y = (at - x) / FW;
-      img.data.set([c[0], c[1], c[2], 255], (y * FW * n + f * FW + x) * 4);
+        y = (at - x) / FW,
+        o = (y * FW * n + f * FW + x) * 4;
+      img.data[o] = c[0];
+      img.data[o + 1] = c[1];
+      img.data[o + 2] = c[2];
+      img.data[o + 3] = 255;
     }
   });
   ctx.putImageData(img, 0, 0);
@@ -430,22 +442,10 @@ export function actionStrip(kind, seed, era, action, trade = null, load) {
 }
 // For the sheet and the tests: what someone is doing, or else standing about.
 export function personStrip(kind, seed, load, era = 1765, action = null, trade = null) {
-  if (LEGACY_SIZE.on) return legacyStrip(kind, seed, load, era, action);
   return action ? actionStrip(kind, seed, era, action, trade, load) : baseStrip(kind, seed, load, era, trade);
 }
 // The trade someone is dressed for: a pure function of what they are (none until P-A).
 export const tradeOf = (p) => null;
-
-// The strips before the work on size: 16 x 24 frames, 12 pictures a view (6 walking, 4 acting, 2 standing), all in one strip. Kept so
-// that a test can show the refactor changed no pixel (test/figures.test.js); removed with the new proportions.
-export const LEGACY_SIZE = { on: false };
-const LEGACY_GEO = { FW: 16, FH: 24, ox: 2, oy: 3 };
-function legacyStrip(kind, seed, load, era, action) {
-  const k = kindIn(kind, era);
-  const look = lookOf(kind, k, seed, load, action);
-  const pics = [0, 1].flatMap((view) => [...Array.from({ length: 6 }, (_, i) => [view, "walk", i]), ...Array.from({ length: 4 }, (_, i) => [view, "act", i]), ...Array.from({ length: 2 }, (_, i) => [view, "idle", i])]);
-  return strip(kind, k, look, pics, LEGACY_GEO);
-}
 
 export function pickKind(r, era = 1765) {
   const ks = Object.keys(KINDS).map((name) => [name, kindIn(name, era).w]);

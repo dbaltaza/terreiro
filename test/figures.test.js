@@ -1,14 +1,16 @@
-// The people's pictures: the refactor into poses.js, people.js and figures.js changed no pixel (a), the anchors of FIG say where the
+// The people's pictures: the anchors of FIG say where the
 // figure is (b), life.js keeps no number of the figure's height (c), the people of the run are the same (d), and the strips are cheap.
+// (a), that the split into poses.js, people.js and figures.js changed no pixel, was checked against strips-base.json at the old size,
+// and is gone with the old size; test/strips-p0.test.js holds the strips as they were left.
 import "./helpers/seed7.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import "./helpers/pixels.js";
-import { recordStrips, recordRun } from "./helpers/record.js";
+import { recordRun } from "./helpers/record.js";
 import * as P from "../src/people.js";
 
-const { KINDS, FW, FH, FIG, LAYOUT, BASE_N, ACT_N, HIT, LEGACY_SIZE, baseStrip, actionStrip } = P;
+const { KINDS, FW, FH, FIG, LAYOUT, BASE_N, ACT_N, HIT, baseStrip, actionStrip } = P;
 const fixture = (n) => JSON.parse(readFileSync(new URL("./fixtures/" + n, import.meta.url), "utf8"));
 const LOOKS = [1, 77, 4242, 9, 31];
 // every opaque pixel of the first `frames` pictures of a strip, as [frame, x, y]
@@ -18,19 +20,6 @@ function opaque(c, frames) {
   return out;
 }
 const loadsOf = (kind) => [undefined, ...new Set([null, ...(KINDS[kind].load || [])])];
-
-test("(a) at the old size, every strip of the base fixture has the same pixels as before the split", { skip: !LEGACY_SIZE }, () => {
-  const base = fixture("strips-base.json");
-  LEGACY_SIZE.on = true;
-  try {
-    const now = recordStrips();
-    assert.equal(Object.keys(now).length, Object.keys(base).length);
-    const bad = Object.keys(base).filter((k) => base[k] !== now[k]);
-    assert.deepEqual(bad.slice(0, 5), [], `${bad.length} strips changed`);
-  } finally {
-    LEGACY_SIZE.on = false;
-  }
-});
 
 test("(b) FIG.headTop is the top row of the tallest standing figure, and FIG.body holds every pixel of the base strips", () => {
   let top = Infinity;
@@ -75,4 +64,40 @@ test("(c) life.js keeps no literal height of a person", () => {
 
 test("(d) the headless run of the people is the one recorded", async () => {
   assert.deepEqual(await recordRun(), fixture("run-base.json"));
+});
+
+test("the strips the people of the run want (base, and action for those at work) come to at most 24 MB", async () => {
+  const E = await import("../src/economy.js");
+  const { initPeople, stepPeople, people } = await import("../src/agents.js");
+  const { stripOf } = await import("../src/figures.js");
+  const { clock } = await import("../src/time.js");
+  const city = E.createCity(E.makeSites(), { stock: { grain: 40, fish: 40 } });
+  initPeople(city, {}, 160);
+  clock.t = 360 * 0.2;
+  const seen = new Set();
+  let acting = 0;
+  for (let i = 0; i < 600; i++) {
+    stepPeople(1 / 30);
+    if (i % 60 === 0) for (const p of people) if (!p.inside) (seen.add(stripOf(p)), (acting += p.moving ? 0 : p.act?.anim ? 1 : 0));
+  }
+  // and everyone at work with a hammer, in case nobody was: the worst the city could ask for
+  const bytes = [...seen].reduce((s, c) => s + c.width * c.height * 4, 0);
+  const worst = bytes + people.length * 2 * ACT_N * FW * FH * 4;
+  assert.ok(bytes <= 24 * 2 ** 20, `${(bytes / 2 ** 20).toFixed(1)} MB for ${seen.size} strips`);
+  assert.ok(worst <= 24 * 2 ** 20, `with everyone at work: ${(worst / 2 ** 20).toFixed(1)} MB`);
+  assert.ok(acting >= 0);
+});
+
+test("building a strip takes at most 2 ms (mean of 50)", () => {
+  const kinds = Object.keys(KINDS);
+  baseStrip("labourer", 1, undefined, 1765); // (warm up)
+  let t = performance.now();
+  for (let i = 0; i < 50; i++) baseStrip(kinds[i % kinds.length], 100 + i, undefined, i % 2 ? 1850 : 1765);
+  const base = (performance.now() - t) / 50;
+  t = performance.now();
+  for (let i = 0; i < 50; i++) actionStrip(kinds[i % kinds.length], 100 + i, 1765, ["hammer", "saw", "pray", "run"][i % 4]);
+  const act = (performance.now() - t) / 50;
+  console.log(`# base strip ${base.toFixed(2)} ms, action strip ${act.toFixed(2)} ms`);
+  assert.ok(base <= 2, `a base strip takes ${base.toFixed(2)} ms`);
+  assert.ok(act <= 2, `an action strip takes ${act.toFixed(2)} ms`);
 });
