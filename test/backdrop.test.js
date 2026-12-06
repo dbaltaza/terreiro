@@ -1,10 +1,11 @@
 // The world past the edge of the map: a far city in haze, three landmarks in their right places, the river going on.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { backdropLayout, farShore, beyondRiver, aerial, farClearness, eveningLight, landDim, crest, skyLight, skyBand, airColour, eveningTone, dayTone, farFade, farHaze, farWarmth, BACKDROP, FAR_WATER, HAZE } from "../src/backdrop.js";
+import { backdropLayout, farShore, beyondRiver, aerial, farClearness, eveningLight, landDim, crest, skyLight, skyBand, airColour, eveningTone, dayTone, farFade, farHaze, farWarmth, veilSteps, throughVeil, BACKDROP, FAR_WATER, HAZE } from "../src/backdrop.js";
 import { pixel, WATER_TONES, riverRunsOut, WATER_STEPS } from "../src/ground.js";
 import { W } from "../src/world.js";
 import { toScreen, hex } from "../src/iso.js";
+import { skyTint } from "../src/time.js";
 
 const layout = backdropLayout();
 const boxes = layout.tiers.flatMap((t) => t.boxes);
@@ -271,12 +272,40 @@ test("at gold hour the near far city is warm, like the map beside it, not blue-g
   }
   assert.equal(farWarmth(12), 0, "none by day");
   assert.equal(farWarmth(22), 0, "none at night");
-  assert.ok(farWarmth(17.2) > 0, "it comes on before the evening's picture is all there");
+  assert.ok(farWarmth(16.75) > 0, "it comes on with the evening's light, not after it");
+});
+
+// The far city's pictures as they show at an hour, through the veil and under the hour's tint: the day's and the evening's
+// mixed as drawBeyond mixes them (the day's over the air at farClearness, the evening's over it).
+function farOnScreen(c, air, face, zoom, h) {
+  const eve = eveningLight(h),
+    day = parse(dayTone(hex(c), air, face)),
+    evening = parse(eveningTone(hex(c), air, face)),
+    both = evening.map((v, i) => v * eve + day[i] * (1 - eve)),
+    t = skyTint(h);
+  return throughVeil(both, veilSteps(zoom, h)).map((v, i) => (v * t[i]) / 255);
+}
+test("through the veil at gold hour the far city is as warm as the map, from afar and close to", () => {
+  const t = skyTint(17.7),
+    map = hex("#c4b9a2").map((v, i) => (v * t[i]) / 255); // the map's plaster, lit, at 17:42
+  for (const h of [17.2, 17.7, 18.5])
+    for (const zoom of [0.5, 1, 2, 3])
+      for (const face of [0, 1, 3]) {
+        const warmth = (z) => {
+            const [r, , b] = farOnScreen("#c4b9a2", 0.3, face, z, h);
+            return r - b;
+          },
+          // (the side turned from the sun is meant to be cooler, towards violet, but never the air's blue)
+          least = face === 1 ? 20 : 0.65 * (map[0] - map[2]);
+        assert.ok(warmth(zoom) > least, `at ${h}, zoom ${zoom}, face ${face}: ${warmth(zoom)} against ${least}`);
+        assert.ok(warmth(zoom) > 0.8 * warmth(0.5), `at ${h}, face ${face}: close to (zoom ${zoom}) ${warmth(zoom)}, from afar ${warmth(0.5)}`);
+      }
 });
 
 test("close to, the far city goes into the air, so its coarse pixels read as mist", () => {
   assert.equal(farHaze(0.5), 0);
   assert.equal(farHaze(1), 0);
-  assert.ok(Math.abs(farHaze(3) - 0.45) < 1e-9);
-  assert.ok(farHaze(2) > 0.1 && farHaze(2) < farHaze(3));
+  assert.ok(farHaze(1.5) > 0.2, "coming in fast");
+  assert.ok(farHaze(2) >= 0.45, "and all there by zoom 2");
+  assert.equal(farHaze(3), farHaze(2));
 });

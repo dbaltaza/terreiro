@@ -867,34 +867,40 @@ export function darkenLand(ctx, dim) {
   ctx.restore();
 }
 // Close to, the bitmap's pixels (three of the map's) would show as coarse steps beside the map's own: from zoom 1 the far city
-// goes into the air, so they read as mist rather than as a picture drawn small.
-export const farHaze = (zoom) => 0.45 * between(1, 3, zoom);
+// goes into the air, half of it by zoom 2, so they read as mist rather than as a picture drawn small.
+export const farHaze = (zoom) => 0.5 * between(1, 2, zoom);
 // At gold hour. The evening's picture of the far city is made for the tint at sunset (EVE_TINT), and the day's for none:
 // in between, the hour's own tint is weaker, so both would show too cold (the evening's blue was raised for a tint that is
-// not there yet) beside a map already warm. So, from 17:00, the far city takes what the hour's tint still lacks of
+// not there yet) beside a map already warm. So, as the evening's light comes on, the far city takes what the hour's tint still lacks of
 // sunset's: the two are lit by the same sun.
-export const farWarmth = (h) => between(16.8, 17.8, h) * (1 - between(19.2, 19.6, h));
+export const farWarmth = (h) => between(16.6, 17.5, h) * (1 - between(19.2, 19.6, h));
 const warmColour = (h) => {
   const t = skyTint(h);
-  return css(EVE_TINT.map((v, i) => Math.min(255, (255 * v) / Math.max(1, t[i]))));
+  return EVE_TINT.map((v, i) => Math.min(255, (255 * v) / Math.max(1, t[i])));
 };
+// What is laid over the far city and the air, in order: each a colour, how much of it, and whether it is laid over or
+// multiplied in.
+export function veilSteps(zoom, h) {
+  const haze = farHaze(zoom),
+    warm = farWarmth(h),
+    steps = [];
+  // (the air first, then the warmth over both: else, close to, the air's blue would bring back the cold the warmth takes away)
+  if (haze) steps.push({ multiply: false, alpha: haze, colour: airColour(skyLight(h)) });
+  if (warm) steps.push({ multiply: true, alpha: warm, colour: warmColour(h) });
+  return steps;
+}
+// A colour of the far city as it shows through them.
+export const throughVeil = (c, steps) => steps.reduce((c, s) => (s.multiply ? c.map((v, i) => v * (1 - s.alpha + (s.alpha * s.colour[i]) / 255)) : mix(c, s.colour, s.alpha)), c);
 // Over the far city and the air, after them and before the land's darkening.
 export function veilFar(ctx, zoom, h) {
-  const haze = farHaze(zoom),
-    warm = farWarmth(h);
-  if (!haze && !warm) return;
+  const steps = veilSteps(zoom, h);
+  if (!steps.length) return;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (warm) {
-    ctx.globalCompositeOperation = "multiply";
-    ctx.globalAlpha = warm;
-    ctx.fillStyle = warmColour(h);
-    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-    ctx.globalCompositeOperation = "source-over";
-  }
-  if (haze) {
-    ctx.globalAlpha = haze;
-    ctx.fillStyle = airCss(skyLight(h));
+  for (const s of steps) {
+    ctx.globalCompositeOperation = s.multiply ? "multiply" : "source-over";
+    ctx.globalAlpha = s.alpha;
+    ctx.fillStyle = css(s.colour);
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   }
   ctx.restore();
