@@ -1397,10 +1397,13 @@ export function wall(l, k, face, x, y, v) {
       attic = floors > 1 && s >= floors - 1;
     const px = Math.abs(fu - 0.5) * 16,
       narrow = tpl === "narrow",
-      half = (noble ? 3.6 : attic ? 2.9 : 3.3) - (narrow ? 0.6 : 0), // (a narrow house's windows narrower, and so taller to the eye)
+      wide = noble ? 3.6 : attic ? 2.9 : 3.3,
+      // (a narrow house's windows narrower, and so taller to the eye; but no narrower than 3 px each side of the middle, as a narrow
+      // house's bays are narrower too: a window of a short bay, narrowed, was a sliver of glass over its balcony)
+      half = narrow ? Math.min(wide, Math.max(wide - 0.6, 3 / blen)) : wide,
       balcony = (noble || narrow) && street && l.style === "pombal" && tpl !== "plain" && !(noble && tpl === "corner"),
       lo = balcony ? 5.6 : noble || narrow ? (street ? 1.2 : 2.2) : attic ? 2.8 : 2.2,
-      hi = noble || narrow ? 10.4 : attic ? 8.4 : 9.4;
+      hi = balcony ? 11.2 : noble || narrow ? 10.4 : attic ? 8.4 : 9.4; // (a window on to a balcony the taller, standing on its rail)
     if (noble && tpl === "corner" && lv < 4) {
       // the noble house's balcony: a stone slab the length of the front, balusters on it, a stone rail over them
       if (lv < 1) return CANT_D;
