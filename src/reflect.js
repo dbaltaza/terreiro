@@ -33,12 +33,13 @@ export const waterGlow = (h) => Math.min(between(16.8, 18.3, h), 1 - between(18.
 
 // The water's own colour at evening. The hour's tint takes blue fastest, and the river is mostly blue: what is left of it
 // is mostly green, a dark sage. So under the tint, on the water alone, a colour is laid that the tint then brings to the
-// colour wanted: a pale gold-pewter towards the sun, a dusk blue-violet away from it. (Nothing under the tint comes out
-// brighter than the tint itself, so the gold is as pale as that allows.)
-const SUN_SIDE = [206, 170, 122],
-  MIDDLE = [166, 138, 122],
-  AWAY_SIDE = [96, 86, 120],
-  GRADE_ALPHA = 0.8, // how much of the river's own tones is covered: enough to turn them, and they still show
+// colour wanted: a dark gold-bronze towards the sun, a slate between, a dusk blue-violet away from it. Water at evening is
+// darker than the sky and the stone, with one bright path under the sun: so the grade is dark, and only half covers
+// the river's own tones (its teal, its bands and ripples show through), and the light is the path's (the glow, the glints).
+const SUN_SIDE = [140, 110, 86],
+  MIDDLE = [96, 92, 104],
+  AWAY_SIDE = [64, 60, 96],
+  GRADE_ALPHA = 0.5, // how much of the river's own tones is covered: enough to turn them, and they still show
   GRADE_REACH = 120; // over how many tiles either way along the sun, from the middle of the river (smooth: in flat bands it is stripes across the river)
 const DEEP = [47, 95, 115];
 // (Quickly up: part way from blue to gold it is grey, and the less time it spends there the better.)
@@ -61,8 +62,8 @@ function gradeAlong(g, sun, h, unit, ox, oy) {
   return grad;
 }
 const GLOW = [255, 190, 110];
-const GLOW_ALPHA = 0.06, // weak: the path is the glints
-  GLOW_HALF = 3; // and narrow, in tiles either way
+const GLOW_ALPHA = 0.14, // the path is lighter than the rest of the river, and its glints lighter still
+  GLOW_HALF = 4; // and narrow, in tiles either way
 function onWaterPicture(mask, key, slot, paint) {
   if (key === slot.key) return slot.layer;
   slot.key = key;
@@ -171,6 +172,15 @@ export function drawRiverBeyond(ctx, paths, h, sun, dark) {
   ctx.restore();
 }
 
+// The swell's colour: a shade lighter than the water by day, a pale gold on the evening's, and by degrees between, as the
+// evening comes on (a jump shows in a time-lapse). [r, g, b, alpha]
+const SWELL_DAY = [120, 170, 176, 0.35],
+  SWELL_EVENING = [232, 190, 140, 0.26];
+export const swellColour = (h) => {
+  const k = waterGrade(h);
+  return SWELL_DAY.map((v, i) => (i < 3 ? Math.round(v + (SWELL_EVENING[i] - v) * k) : v + (SWELL_EVENING[i] - v) * k));
+};
+
 // ---- the sun's path: light broken on the water ----
 // Rows of glints on the pixel grid, every ROW pixels down and COL across, each row shifted half a step, thinned by an ordered
 // dither from thick down the middle of the path to none at its edge, and broken up by the same long noise as the river's own
@@ -208,7 +218,12 @@ export function pathRows(sun, isWater) {
       const along = Math.abs((x - PIVOT[0]) * ux + (y - PIVOT[1]) * uy),
         thick = (1 - off / PATH_HALF) ** 1.3 * (1 - between(150, PATH_FAR, along)) * (0.6 + noise(x * 0.05, y * 0.35, 30));
       if (thick <= (BAYER[(r & 3) * 4 + (c & 3)] + 0.5) / 16 || !isWater(x, y)) continue;
-      out.push(sx, sy, 3 + Math.floor(hash(c, r, 65) * 5), hash(c, r, 66) * 3);
+      // shaken off the lattice by up to half a step, and of three lengths, the long ones down the middle of the path: so it
+      // sparkles, and does not tile
+      const centre = 1 - off / PATH_HALF,
+        l = hash(c, r, 65),
+        len = l < 0.08 + 0.55 * centre * centre ? 6 : l > 0.55 + 0.4 * centre ? 1 : 3;
+      out.push(sx + Math.round((hash(c, r, 67) - 0.5) * COL), sy, len, hash(c, r, 66) * 3);
     }
   }
   return out;

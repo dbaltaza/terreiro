@@ -11,7 +11,7 @@ import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, 
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
 import { initEvents, stepEvents } from "./events.js";
 import { hour, clock, DAY, anim, year, sunAt, darkness } from "./time.js";
-import { drawRiverLight, drawRiverDark, drawRiverBeyond, drawSunPath, waterGrade, glintWeight, glintsMost, goldenHour } from "./reflect.js";
+import { drawRiverLight, drawRiverDark, drawRiverBeyond, drawSunPath, swellColour, glintWeight, glintsMost, goldenHour } from "./reflect.js";
 import { beyondRiver, riverPaths } from "./backdrop.js";
 import { hiddenWater } from "./boatshadow.js";
 import { paving, pavingFor, footwaysFor, CALCADA_WAYS, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
@@ -2009,7 +2009,7 @@ export function drawWater(ctx, v, t) {
   drawRiverBeyond(ctx, (riverBeyond ||= riverPaths()), h, sun, darkness(h));
   drawSunPath(ctx, h, sun, t, v, onOpenWater);
   // the swell: long low ridges drifting slowly downriver, a shade lighter than the water
-  ctx.fillStyle = waterGrade(h) > 0.5 ? "rgba(255,240,214,0.3)" : "rgba(120,170,176,0.35)";
+  ctx.fillStyle = `rgba(${swellColour(h)})`;
   for (const g of swells) {
     const x = g.x + ((t * 0.12 + g.p) % 6) - 3;
     const [sx, sy] = toScreen(x, g.y, WATER_Z);

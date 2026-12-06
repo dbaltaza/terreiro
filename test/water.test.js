@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { waterTone, WATER_STEPS, belowWall, runsOutSoft } from "../src/ground.js";
-import { glintWeight, waterGlow, mirrored, rowShift, PIVOT, eveningWater, waterGrade, pathRows } from "../src/reflect.js";
+import { glintWeight, waterGlow, mirrored, rowShift, PIVOT, eveningWater, waterGrade, pathRows, swellColour } from "../src/reflect.js";
 import { RIG_LEFT, hiddenWater } from "../src/boatshadow.js";
 import { sunAt, skyTint } from "../src/time.js";
 import { W } from "../src/world.js";
@@ -207,8 +207,8 @@ test("the sun's path is rows of glints on the pixel grid, thick in the middle an
       off = Math.abs((x - PIVOT[0]) * west.dy - (y - PIVOT[1]) * west.dx) / n;
     assert.ok(Number.isInteger(sx) && Number.isInteger(sy));
     assert.equal(Math.abs(sy % 6), 0, "rows");
-    assert.ok(len >= 3 && len <= 7);
-    assert.ok(off < 9.01, `${off}`);
+    assert.ok([1, 3, 6].includes(len));
+    assert.ok(off < 9.4, `${off}`); // (a glint is shaken up to half a step off its place)
     across[off < 3 ? 0 : off < 6 ? 1 : 2]++;
   }
   assert.ok(across[0] > across[1] && across[1] > across[2], `${across}`);
@@ -235,4 +235,50 @@ test("towards the map's ends a tone dissolves over many more tiles than off the 
 test("the water turns quickly, for on the way from blue to gold it is grey: in hand by the time the tint has begun", () => {
   assert.ok(waterGrade(17) < 0.2, "at five it has barely begun");
   assert.equal(waterGrade(17.7), 1);
+});
+
+// ---- the river at evening is darker than the stone, and its light is in the sun's path ----
+const lum = ([r, g, b]) => 0.299 * r + 0.587 * g + 0.114 * b;
+const QUAY = hex("#cdc4ad");
+test("at every hour of the evening the open water stays at least 15% darker than the quay's paving", () => {
+  for (let h = 16.5; h <= 21; h += 0.1) {
+    const t = skyTint(h),
+      quay = lum(QUAY.map((v, i) => (v * t[i]) / 255)),
+      g = waterGrade(h),
+      w = eveningWater(t);
+    for (const c of [w.near, w.middle, w.far])
+      for (const tone of TONES.slice(1)) {
+        const water = lum(underTint(tone, c, w.alpha * g, t));
+        assert.ok(water <= 0.85 * quay, `${h.toFixed(1)}: ${water.toFixed(0)} against ${quay.toFixed(0)}`);
+      }
+  }
+});
+test("the evening's grade lets the teal show through, and the glow is the path's", () => {
+  assert.ok(eveningWater(skyTint(18.5)).alpha <= 0.55);
+});
+test("the path's glints sparkle: shaken off the lattice, and of three lengths, the long ones down its middle", () => {
+  const rows = path(west),
+    n = Math.hypot(west.dx, west.dy),
+    phase = new Set(),
+    lens = { mid: [], edge: [] };
+  for (let k = 0; k < rows.length; k += 4) {
+    const [sx, sy, len] = rows.slice(k, k + 4),
+      x = (sx / 16 + (sy - 8) / 8) / 2,
+      y = (sx / 16 - (sy - 8) / 8) / 2,
+      off = Math.abs((x - PIVOT[0]) * west.dy - (y - PIVOT[1]) * west.dx) / n;
+    phase.add(((sx % 10) + 10) % 10);
+    assert.ok([1, 3, 6].includes(len), `${len}`);
+    (off < 3 ? lens.mid : off > 6 ? lens.edge : []).push(len);
+  }
+  assert.ok(phase.size >= 8, `${[...phase]}`);
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  assert.ok(mean(lens.mid) > mean(lens.edge) + 1, `${mean(lens.mid)} ${mean(lens.edge)}`);
+});
+test("the swell takes the evening's colour by degrees, never at a jump", () => {
+  for (let h = 16; h < 21; h += 0.02) {
+    const a = swellColour(h),
+      b = swellColour(h + 0.02);
+    for (let i = 0; i < 4; i++) assert.ok(Math.abs(a[i] - b[i]) <= (i < 3 ? 6 : 0.02), `${h.toFixed(2)}: ${a} → ${b}`);
+  }
+  assert.notDeepEqual(swellColour(12), swellColour(19));
 });
