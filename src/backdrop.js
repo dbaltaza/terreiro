@@ -901,7 +901,7 @@ export function veilFar(ctx, zoom, h) {
 }
 // The windows lit at night, over the tint: each a short warm bar with a dim rim, and over the lit quarters a faint glow
 // in the air, made once from where the lights are.
-const GLOW = { scale: 8, reach: 70, most: 0.22 };
+const GLOW = { scale: 8, reach: 56, most: 0.3 };
 let glow = null,
   glowOf = null;
 function glowPicture(lights) {
