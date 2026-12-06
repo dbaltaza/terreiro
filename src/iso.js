@@ -35,6 +35,11 @@ export function noise(x, y, k = 0) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
+// An ordered dither of 4 x 4, thresholds 0 to 15. Its coarse order is in the 2 x 2 blocks and its fine order within them, not
+// the usual way about: from zoom 1/2 the screen takes every other pixel, and the usual matrix's every other pixel holds only
+// its four lowest thresholds, so a dither would close to a hard, smooth line. Each of these four lattices holds thresholds
+// spread evenly.
+export const BAYER = [0, 2, 8, 10, 3, 1, 11, 9, 12, 14, 4, 6, 15, 13, 7, 5];
 export const frac = (v) => v - Math.floor(v);
 export const shade = (c, f) => [c[0] * f, c[1] * f, c[2] * f];
 export const mix = (a, b, t) => [

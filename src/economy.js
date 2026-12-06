@@ -51,7 +51,8 @@ export const PHASES = {
 
 // How a finished Pombaline house changes with the times. Deterministic per building, so a jump in time
 // and a city that lived through the years end up alike.
-export const TILE_KINDS = ["blue", "blue", "green", "yellow", "pink"];
+// (blue and yellow together is the loudest front there is: one tiled house in twenty, no more)
+export const TILE_KINDS = [...Array(9).fill("blue"), ...Array(5).fill("green"), ...Array(5).fill("pink"), "yellow"];
 export const FRESH = ["#e8c46a", "#e7d9c2", "#e4a98f", "#f0e8d8", "#c7d3a8", "#b9cdd6", "#f2d9a0"];
 const hexColor = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
 // `l` is the building's first lot (all its lots share a look); `k` its id.

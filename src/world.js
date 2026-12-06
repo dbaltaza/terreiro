@@ -3,7 +3,7 @@
 // and the arch begun at the head of the Rua Augusta, the royal shipyard of the Ribeira das Naus to the
 // west, the customs warehouses and the Casa dos Bicos to the east, and the new grid of the Baixa going
 // up to the north, house by house, among ruins and timber cages.
-import { rng, hex } from "./iso.js";
+import { rng, hex, hash } from "./iso.js";
 
 export const R = 4; // ground cells per tile
 export const W = { x0: 0, x1: 152, y0: -36, y1: 92 };
@@ -67,10 +67,57 @@ const r = rng(1765); // the city of 1765 is the same in every run
 const pick = (a) => a[Math.floor(r() * a.length)];
 
 // Lisbon plaster colours: limewash whites, ochres, rose, sea-green and blue.
-export const FACADES = ["#d9b878", "#e8dcbf", "#d38d7c", "#efe9db", "#aebd9a", "#9fb7c1", "#e0c686", "#c48165"].map(hex);
+export const FACADES = ["#d9b878", "#e8dcbf", "#d8867a", "#efe9db", "#9fc096", "#9db5c3", "#e4c376", "#c4775a"].map(hex);
 const OCHRE = hex("#dcae5c");
 const WHITE = hex("#e2dccb");
 const STONE = hex("#cfc6ae");
+
+// The blocks of the grid, west to east; the streets that run north from the river between them.
+const COLS = [[0, 11], [13, 24], [26, 37], [39, 47], [50, 63.5], [66, 75], [78, 86.5], [89, 102], [105, 116], [118, 129], [131, 142], [144, 150]];
+// Each of those streets has its own three plasters, neighbours among the eight (as FACADES' places: the first is the
+// street's own, on about four houses in five), and its houses draw from those alone, so that from afar the quarters show as bands
+// of colour along their streets: golds, reds, sea-greens and blues, whites. The Rua Augusta keeps the one plaster of its
+// fronts (frame, below); the houses of its quarter that are not on it take the pale straws and whites round that plaster.
+const GOLDS = [0, 6, 1], // ochre, yellow, cream
+  REDS = [7, 2, 0], // terracotta, rose, ochre
+  COOLS = [4, 5, 3], // sea-green, blue, white
+  WHITES = [3, 1, 5], // white, cream, blue
+  STRAWS = [1, 6, 3]; // cream, yellow, white
+export const STREETS = COLS.slice(1).map(([a], k) => {
+  const x0 = COLS[k][1];
+  return { x0, x1: a, x: (x0 + a) / 2, pal: [GOLDS, COOLS, REDS, GOLDS, REDS, STRAWS, COOLS, GOLDS, REDS, WHITES, GOLDS][k] };
+});
+// The street a house belongs to: the nearest of those to its middle (the houses on the short streets across, between
+// them, go with the nearer end). Its front's template depends on where it stands and nothing else.
+export function streetOf(l) {
+  const mx = (l.x0 + l.x1) / 2;
+  return STREETS.reduce((a, s) => (Math.abs(s.x - mx) < Math.abs(a.x - mx) ? s : a));
+}
+// The quarter a block is of, and so whose plasters its houses take: the street on its east side, which its east front looks
+// on (the front that is seen, with its south one); the last blocks, with no street east of them, the last street. A block is of
+// one quarter all through: split down its middle between the streets either side of it, it read from afar as a patchwork.
+export function quarterOf([, , x1]) {
+  return STREETS.reduce((a, s) => (Math.abs(s.x0 - x1) < Math.abs(a.x0 - x1) ? s : a));
+}
+const lotHash = (l, k) => hash(Math.round(l.x0 * 8), Math.round(l.y0 * 8), k);
+export function streetColor(l, bbox) {
+  const h = lotHash(l, 90),
+    pal = quarterOf(bbox).pal;
+  return FACADES[pal[h < 0.82 ? 0 : h < 0.95 ? 1 : 2]];
+}
+// Which of three fronts a house of a block has, by where it stands in its block: on a corner, seen from two streets,
+// the noble house with a stone balcony across its first floor; on a lot of two and a half tiles of front or less,
+// the narrow tall house with an iron balcony on every floor; on a back street (two tiles wide), most often the plain
+// house with no balcony at all. The rest keep the Pombaline front as it was. (`bbox`: the block.)
+export function templateOf(l, [x0, y0, x1, y1]) {
+  const row = l.y0 === y0 || l.y1 === y1,
+    col = l.x0 === x0 || l.x1 === x1;
+  if (row && col) return "corner";
+  if ((row ? l.x1 - l.x0 : l.y1 - l.y0) <= 2.5) return "narrow";
+  const s = streetOf(l);
+  if (s.x1 - s.x0 <= 2 && lotHash(l, 92) < 0.6) return "plain";
+  return null;
+}
 
 export const complexes = [];
 export const empties = []; // (kept for old callers: cleared plots are buildings in the "plan" state)
@@ -124,7 +171,7 @@ function complex(groups, opts = {}) {
     const b = building(g.lots, g);
     g.lots.forEach((l, k) => {
       b.lis.push(lots.length);
-      lots.push({ ...l, b: b.id, group: g.lots.length > 1 ? b.id * 4 + k : b.id });
+      lots.push({ ...l, b: b.id, group: g.lots.length > 1 ? b.id * 4 + k : b.id, found: l.state }); // (`found`: what it was in 1765, for how it goes up)
     });
   }
   const bbox = lots.reduce((b, l) => [Math.min(b[0], l.x0), Math.min(b[1], l.y0), Math.max(b[2], l.x1), Math.max(b[3], l.y1)], [Infinity, Infinity, -Infinity, -Infinity]);
@@ -151,6 +198,20 @@ const STATE = {
   site: () => (r() < 0.3 ? "cage" : r() < 0.55 ? "ruin" : "plan"),
 };
 
+// The Rua Augusta is the street the Baixa is built to show: the fronts on both its sides stand 64 px to the eave, and
+// the lots at the corners of a block, which are seen from two streets, 8 px higher, each under a hip roof of its own
+// (a steeper pitch keeps it from joining the run of roof beside it). This changes heights only: no lot is added,
+// moved or dropped, and nothing here draws from `r`, so the city is laid out as it was.
+const AUGUSTA = hex("#e6d6a8");
+function frame(groups, x0, y0, x1, y1) {
+  for (const g of groups) {
+    const l = g.lots[0];
+    if (l.x1 === 75 || l.x0 === 78) (l.eave = 64), (l.color = AUGUSTA); // one plaster all along it, so that the street reads as a band from afar
+    const sides = (l.x0 === x0 || l.x1 === x1) + (l.y0 === y0 || l.y1 === y1);
+    if (sides === 2) (l.eave += 8), (l.slope = 10);
+  }
+}
+
 // A Pombaline block: lots around an inner courtyard. Cleared plots in it are walked into, so a block
 // with plots is sorted lot by lot, not as one box.
 function block(x0, y0, x1, y1, o = {}) {
@@ -171,6 +232,14 @@ function block(x0, y0, x1, y1, o = {}) {
   } else if (x1 - x0 > y1 - y0) for (const [a, b] of cuts(x0, x1)) add(a, y0, b, y1);
   else for (const [a, b] of cuts(y0, y1)) add(x0, a, x1, b);
   paint(M.LOT, x0, y0, x1, y1);
+  // Each house takes its street's plaster, and its front's template. (A colour is still drawn from `r` in `add`, so that the
+  // rest of the city is laid out as it was; the street's is the one used.)
+  for (const g of groups) {
+    const l = g.lots[0];
+    if (!o.color) l.color = streetColor(l, [x0, y0, x1, y1]);
+    l.tpl = templateOf(l, [x0, y0, x1, y1]);
+  }
+  if (y0 >= 47.5) frame(groups, x0, y0, x1, y1);
   const plots = groups.some((g) => g.lots[0].state === "plan");
   complex(groups, { parts: plots ? groups.map((g) => [g.lots[0].x0, g.lots[0].y0, g.lots[0].x1, g.lots[0].y1]) : undefined });
 }
@@ -217,7 +286,8 @@ paint(M.PIER, 112, -14, 114.5, 0);
     ],
   });
   // The two towers on the river front, with steep slate roofs.
-  const tower = { ...wing, eave: 64, slope: 13, cap: 60, roof: "slate" };
+  // (84 to the eave and a dome of 56 on it, 46 in the spec: with the 12 px balustrade hiding its steep foot, 46 read as a pyramid. About one and three quarter times the wing, so that they stand out over the roofs from far off)
+  const tower = { ...wing, eave: 84, slope: 13, cap: 56, roof: "slate" };
   complex([{ name: "Torreão do Paço", lots: [lot(50, 4, 59, 12.5, tower)] }]);
   complex([{ name: "Torreão Oriental", lots: [lot(93, 4, 102, 12.5, { ...tower, state: "cage" })] }]);
 }
@@ -242,7 +312,7 @@ function archOpening(b) {
 archOpening(buildings[buildings.length - 1]);
 
 // ---- Baixa: the new grid north of the square ----
-const cols = [[0, 11], [13, 24], [26, 37], [39, 47], [50, 63.5], [66, 75], [78, 86.5], [89, 102], [105, 116], [118, 129], [131, 142], [144, 150]];
+const cols = COLS;
 const rows = [[47.5, 61], [63.5, 77], [79.5, 90]];
 for (const [y0, y1] of rows)
   for (const [x0, x1] of cols) {
@@ -258,13 +328,44 @@ complex([
     landmark: true,
     lots: [
       lot(79, 66, 85.5, 76, { style: "church", color: WHITE, eave: 56, slope: 10, cap: 22 }),
-      lot(79, 63.5, 81.5, 66, { style: "church", color: WHITE, eave: 104, slope: 16, cap: 58, roof: "slate" }),
-      lot(83, 63.5, 85.5, 66, { style: "church", color: WHITE, eave: 104, slope: 16, cap: 58, roof: "slate" }),
+      // the towers two tiles wide with a porch of two and a half tiles between them, so that the portal is seen
+      lot(79, 63.5, 81, 66, { style: "church", color: WHITE, eave: 112, slope: 16, cap: 58, roof: "slate" }),
+      lot(83.5, 63.5, 85.5, 66, { style: "church", color: WHITE, eave: 112, slope: 16, cap: 58, roof: "slate" }),
+      // The front of the church between the towers, flush with theirs, so that it is seen whole: the portal, its pediment and the
+      // round window over it. People come to it across the forecourt painted in front.
+      lot(81, 63.5, 83.5, 66, { style: "church", color: WHITE, eave: 84, slope: 8, cap: 12, front: true }),
     ],
   },
 ]);
 paint(M.LOT, 78, 63.5, 86.5, 77);
-paint(M.SQUARE, 81.5, 63.5, 83, 66); // the porch between the towers
+paint(M.SQUARE, 80, 62.5, 84.5, 63.5); // the forecourt (adro) in front of the portal, a tile deep
+
+// Three parish towers over the roofs of the Baixa, each in the place of one house (a house finished in 1765, the nearest
+// to the place given: one that was a ruin or a plot stays what it was, so no home, shop or building site is lost).
+// The house keeps its number, its door, its shop and its roof; a bell tower rises out of the middle of the roof (a campanário,
+// as on the parish houses of Lisbon), two tiles square, with its belfry, a clock and a spire. (Over the whole lot, which is
+// three or four tiles wide, a tower of this height came out as a squat block, not a tower.)
+// A tall slender tower, 1.2 tiles square, on the front of the house on the street: from the cobbles to the cupola, the portal at its
+// foot (the house's front being flush with it). Walls to 120, a bell cupola of 34 on them; seen over the 64 to 72 px roofs of the Augusta.
+// The lantern on a river tower's dome: 26 px of wall and a cap of 12 over it, 38 over the dome, with a gilt ball on the point.
+export const LANTERN = { wall: 26, rise: 12 };
+export const BELFRY = { wall: 120, rise: 34, hw: 0.6 };
+function parishTower(at, name, cap) {
+  const [px, py] = at;
+  const sideOf = (l) => (matAt((l.x0 + l.x1) / 2, l.y0 - 0.3) === M.STREET ? "S" : matAt(l.x1 + 0.3, (l.y0 + l.y1) / 2) === M.STREET ? "E" : null);
+  const best = buildings
+    .filter((b) => b.zone === "baixa" && b.style === "pombal" && b.state === "done" && !b.landmark && b.lis.length === 1)
+    .map((b) => ({ b, l: complexes[b.ci].lots[b.lis[0]] }))
+    .filter(({ l }) => Math.min(l.x1 - l.x0, l.y1 - l.y0) >= 2.5 && l.x1 !== 75 && l.x0 !== 78 && sideOf(l))
+    .sort((p, q) => Math.hypot(p.b.x - px, p.b.y - py) - Math.hypot(q.b.x - px, q.b.y - py))[0];
+  best.l.tower = true;
+  best.l.capKind = cap; // (each its own cap: a lead cupola, a stone pyramid, an open lantern)
+  best.l.side = sideOf(best.l); // which of the two faces the camera sees is on the street: the tower stands flush with it
+  Object.assign(best.b, { name, landmark: true });
+}
+parishTower([65, 62], "Torre de Santa Justa", "cupola");
+parishTower([112, 58], "Torre da Madalena", "pyramid");
+parishTower([92, 70], "Torre de São Nicolau", "lantern");
 
 // ---- West: the Arsenal behind the shipyard ----
 for (const [y0, y1] of [[22.5, 33], [35.5, 45]])
@@ -287,6 +388,7 @@ export function setBuilding(b, state) {
   b.state = state;
   for (const l of buildingLots(b)) {
     l.state = state;
+    if (state === "ruin") l.found = "ruin"; // (a house that falls is built up again from its ruin, not as the cage it was)
     paint(state === "plan" ? M.SITE : M.LOT, l.x0, l.y0, l.x1, l.y1);
   }
   archOpening(b);

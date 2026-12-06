@@ -1450,7 +1450,7 @@ function remove(p) {
 
 // Doors of finished houses: where people live.
 // Doors of houses standing today: where people live.
-function findHomes() {
+export function findHomes() {
   const out = [[PACO.x, PACO.y]]; // the Paço's door, if nowhere else: the palace houses its clerks
   homeOwner.clear();
   for (const b of buildings) {

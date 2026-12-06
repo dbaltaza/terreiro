@@ -66,7 +66,7 @@ export const CUSTOMS = [110.5, 3.9];
 export const depot = { x: YARD.x, y: YARD.y, door: YARD.door };
 
 // The parish church of São Julião, where the friars say Mass and give out bread.
-export const CHURCH = [82.25, 62.4];
+export const CHURCH = [82.25, 63]; // on the forecourt in front of the church's door
 export const FOUNTAINS = [[76.5, 62.2], [103.5, 12.2]]; // at the crossing of the Rua Augusta, and by the east wing
 const GUARD_POSTS = { stalls: [83.5, 16.5], hall: [83.5, 16.5], arcades: [82.5, 31] };
 // where a soldier keeps watch over the market of the day (an object, so it follows the market when it moves)
@@ -79,4 +79,11 @@ export const PATROL = [[76, 28], [66, 12], [86, 22], [76.5, 46], [64.75, 55], [8
 export const STROLL = [
   [68, 20], [84, 22], [70, 10], [82, 28], [62, 6], [76.5, 46], [64.75, 62], [87.75, 62], [76.5, 78], [103.5, 46],
   [48.5, 30], [30, 8], [120, 2], [140, 2], [117, 29.2], [130, 46], [12, 46], [38, 62.2], [112, 62.2], [103.5, 78.2],
+];
+
+// Votive lanterns at street corners, lit at night before the oil lamps of the public work come. Each
+// stands at the foot of a house corner where two streets cross (found on the map): drawing only.
+export const LANTERNS = [
+  [65.65, 63.15], [72.85, 63.15], [88.65, 63.15], [99.85, 63.15], [72.85, 79.15], [65.65, 47.15], [88.65, 47.15],
+  [44.85, 47.15], [117.65, 43.35], [117.65, 26.35], [104.65, 27.35], [130.65, 43.35], [38.65, 59.35], [25.65, 43.35], [12.65, 31.35], [117.65, 75.35],
 ];

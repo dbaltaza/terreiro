@@ -3,7 +3,7 @@
 // the buildings' heights for their shadows, how the squares are paved), brought up to date by messages
 // from the main thread, which always come before the chunks that need them.
 import { mat, shown, NX, NY } from "./world.js";
-import { renderChunk, renderShadows, renderShadeOver, buildShore, setShadowCasters, paving, CHUNK } from "./ground.js";
+import { renderChunk, renderShadows, renderShadeOver, buildShore, setShadowCasters, paving, CHUNK, groundChanged } from "./ground.js";
 import { overviewGround } from "./overview.js";
 
 const receivers = new Map(); // what takes the shadows on itself, as well as the ground
@@ -11,7 +11,10 @@ const heights = new Float32Array(NX * 2 * NY * 2); // (on the shadows' grid, twi
 setShadowCasters(heights);
 
 onmessage = ({ data }) => {
-  if (data.mat) mat.set(data.mat);
+  if (data.mat) {
+    mat.set(data.mat);
+    groundChanged(); // (the footways are found again along the fronts)
+  }
   if (data.shown) shown.set(data.shown);
   if (data.water) buildShore(); // where the river's edge is, for its bands of colour
   if (data.paving) Object.assign(paving, data.paving);

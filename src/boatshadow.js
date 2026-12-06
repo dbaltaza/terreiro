@@ -3,7 +3,7 @@
 // length and falls away from her along the way the sun sends it, lighter the further it goes, shaken row by row
 // by the ripples, and broken where the crests catch the light. Only the water takes it.
 import { TW, TH, hash } from "./iso.js";
-import { W, M, R, NX, NY, matAt, WATER_Z, version } from "./world.js";
+import { W, M, R, NX, NY, matAt, groundH, WATER_Z, version } from "./world.js";
 
 // The way a shadow runs on the screen, in pixels for each pixel of height.
 export const shadowRun = (sun) => [(TW * (-sun.dx - sun.dy)) / sun.rise, (TH * (-sun.dx + sun.dy)) / sun.rise];
@@ -104,17 +104,36 @@ function anatomy(d) {
 let waterMask = null,
   waterV = -1,
   waterAt = -99;
-function maskOfWater(now) {
+// Water lies 8 pixels below the ground: a pier or a step stands in front of what lies just behind it on the screen, up
+// to half a tile off. That part of the water cannot be seen, and is not in the picture.
+export function hiddenWater(x, y) {
+  for (let d = 0.125; d <= 0.5; d += 0.125) if (groundH(x + d, y - d) >= WATER_Z + 16 * d) return true;
+  return false;
+}
+export function maskOfWater(now) {
   if (waterMask && (waterV === version.mat || now - waterAt < 3)) return waterMask;
   waterV = version.mat;
   waterAt = now;
   waterMask ||= new OffscreenCanvas(NX, NY);
+  waterMask.stamp = (waterMask.stamp || 0) + 1;
   const g = waterMask.getContext("2d"),
     img = g.createImageData(NX, NY);
   for (let j = 0; j < NY; j++)
-    for (let i = 0; i < NX; i++) if (matAt(W.x0 + (i + 0.5) / R, W.y0 + (j + 0.5) / R) === M.WATER) img.data[(j * NX + i) * 4 + 3] = 255;
+    for (let i = 0; i < NX; i++) {
+      const x = W.x0 + (i + 0.5) / R,
+        y = W.y0 + (j + 0.5) / R;
+      if (matAt(x, y) === M.WATER && !hiddenWater(x, y)) img.data[(j * NX + i) * 4 + 3] = 255;
+    }
   g.putImageData(img, 0, 0);
   return waterMask;
+}
+// Cuts what is on `g`, whose corner lies at (wx0, wy0) on the screen, to the water.
+export function cutToWater(g, wx0, wy0, now) {
+  g.globalCompositeOperation = "destination-in";
+  g.globalAlpha = 1;
+  g.setTransform(TW / R, TH / R, TW / R, -TH / R, TW * (W.x0 + W.y0) - wx0, TH * (W.x0 - W.y0) - WATER_Z - wy0);
+  g.drawImage(maskOfWater(now), 0, 0);
+  g.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 // ---- her shadow ----
@@ -133,7 +152,9 @@ function boxOf(a, run, axis) {
 }
 // What stands above the hull, its shape whole, shaken by the ripples more the further it falls (`t`: the moment;
 // none, still), then thinned: the further from her, the more the water's own light fills it in. (Laid down at full
-// strength and thinned afterwards: rows at part strength would overlap in stripes.)
+// strength and thinned afterwards: rows at part strength would overlap in stripes.) `RIG_LEFT`: how much of it is left
+// close to her and far off. It is a faint thing, not a stain: her hull's shadow is what holds her to the water.
+export const RIG_LEFT = [0.35, 0.1];
 function layRig(g, a, run, axis, box, t, phase) {
   const len = Math.hypot(...run);
   g.globalCompositeOperation = "source-over";
@@ -151,8 +172,8 @@ function layRig(g, a, run, axis, box, t, phase) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalCompositeOperation = "destination-out";
   const fade = g.createRadialGradient(-box.x0, -box.y0, 0, -box.x0, -box.y0, Math.max(40, a.tallest * len));
-  fade.addColorStop(0, "rgba(0,0,0,0.3)");
-  fade.addColorStop(1, "rgba(0,0,0,0.8)");
+  fade.addColorStop(0, `rgba(0,0,0,${1 - RIG_LEFT[0]})`);
+  fade.addColorStop(1, `rgba(0,0,0,${1 - RIG_LEFT[1]})`);
   g.fillStyle = fade;
   g.fillRect(0, 0, box.w, box.h);
 }
@@ -194,7 +215,7 @@ function tintIt(g, box, tint) {
   g.fillRect(0, 0, box.w, box.h);
 }
 // Does any of the box lie off the water? (Most of the time none of it does, and the cutting can be spared.)
-function offWater(wx0, wy0, box) {
+export function offWater(wx0, wy0, box) {
   const nx = Math.ceil(box.w / 24),
     ny = Math.ceil(box.h / 24);
   for (let j = 0; j <= ny; j++)
@@ -205,7 +226,7 @@ function offWater(wx0, wy0, box) {
     }
   return false;
 }
-function canvasFor(slot, w, h) {
+export function canvasFor(slot, w, h) {
   if (!slot.g || slot.g.canvas.width < w || slot.g.canvas.height < h) {
     slot.g = new OffscreenCanvas(Math.max(w, slot.g?.canvas.width || 0, 64), Math.max(h, slot.g?.canvas.height || 0, 64)).getContext("2d");
     slot.g.imageSmoothingEnabled = false;
@@ -258,11 +279,7 @@ export function drawBoatShadow(ctx, d, sun, t, view, base) {
       layHull(g, a, run, box);
     } else g.drawImage(pic, 0, 0, box.w, box.h, 0, 0, box.w, box.h);
     if (cut) {
-      // only on the water
-      g.globalCompositeOperation = "destination-in";
-      g.globalAlpha = 1;
-      g.setTransform(TW / R, TH / R, TW / R, -TH / R, TW * (W.x0 + W.y0) - wx0, TH * (W.x0 - W.y0) - WATER_Z - wy0);
-      g.drawImage(maskOfWater(t), 0, 0);
+      cutToWater(g, wx0, wy0, t); // only on the water
     }
     if (near) tintIt(g, box, sun.tint);
     pic = g.canvas;

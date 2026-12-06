@@ -1,23 +1,33 @@
 // Everything that moves or stands on the ground: props, the markets, the harbour, gulls, smoke and glints.
 // The people themselves live in agents.js.
-import { toScreen, rng, noise, hex, hash } from "./iso.js";
-import { W, M, matAt, complexes, buildings, buildingLots, setBuilding, WATER_Z, findBuilding, waterAt, paint } from "./world.js";
+import { ghost } from "./seen.js";
+import { toScreen, rng, noise, hex, hash, shade } from "./iso.js";
+import { W, M, matAt, complexes, buildings, buildingLots, setBuilding, WATER_Z, findBuilding, waterAt, paint, BELFRY, LANTERN } from "./world.js";
 import { cellAt, cellXY, block, blockRect, keepReachable, path, nearestWalk, rewalk } from "./grid.js";
 import { FH, FW as FW_, IDLE as IDLE_, personStrip } from "./people.js";
 const personStripFor = (kind, seed) => personStrip(kind, seed, null, 1765, null);
 const HEAD = FH - 3; // from the feet to the top of the head, hat and all (the frame has room above it)
+<<<<<<< HEAD
 import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
 import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal, speechNow as speechClock } from "./agents.js";
+=======
+import { VESSEL, renderParterre, renderBench, renderGardenFountain, renderHull, renderScaffold, renderFountain, renderCrane, renderStall, renderArcadeStall, renderLoft, renderRowboat, ROWBOAT, renderParapet, renderPumpHouse, renderStones, renderRubble, renderTimber, renderWallScaffold, renderLadder, renderSheerlegs, renderLime, renderTiles, siteScaffold, siteKit, siteDoors, renderColumn, renderMarketHall, renderTree, renderWorkshop, renderSteamCrane, renderGantrySide, renderVessel, funnelTop, renderCafeTable } from "./solids.js";
+import { initPeople, stepPeople, personDrawables, people, selected, ICON, feelQuake, hurtAt, fireOut, spawnPreacher, removePreacher, launchSeen, rehouse, refreshHomes, waveHits, stepOut, hops, closeArsenal } from "./agents.js";
+>>>>>>> terreiro-visual
 import { initEvents, stepEvents } from "./events.js";
-import { hour, clock, DAY, anim, year } from "./time.js";
-import { paving, pavingFor, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
+import { hour, clock, DAY, anim, year, sunAt, darkness } from "./time.js";
+import { drawRiverLight, drawRiverDark, drawRiverBeyond, drawSunPath, drawEveningRipples, swellColour, glintWeight, glintsMost, goldenHour } from "./reflect.js";
+import { beyondRiver, riverPaths } from "./backdrop.js";
+import { hiddenWater } from "./boatshadow.js";
+import { paving, pavingFor, footwaysFor, CALCADA_WAYS, PRACA_AREA, RIBEIRA_GROUND } from "./ground.js";
 import { YARD_WORKS, YARD_ERAS, yardEra, hullKind, shipName, ENGINE_SHOP, FOUNDRY, GANTRY_X, fleetFor, riverEra, VESSELS, SMOKES, FITTED } from "./ribeira.js";
 import { seeded } from "./run.js";
 import { threadFor, rumour, believers, inFact } from "./thread.js";
 import * as E from "./economy.js";
 import { T, res as resName, districtName, hullStage } from "./text.js";
-import { CAFES, STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
+import { LANTERNS, CAFES, STALLS, ARCADE_SHOPS, marketMovedTo, BERTHS, FISH_LANDING, BOARD, YARD, YARD_PILES, venue, COLUMNS, STATUE, PRACA_C, stand, FOUNTAINS, MERCADO_HALL, STROLL } from "./places.js";
 import { makeWork, districtRect, WORKS, possibleWorks, STATUES, renewable } from "./works.js";
+import { scaffoldTop, HANG } from "./buildings.js";
 
 export { path, cellAt, STATUE };
 
@@ -538,14 +548,28 @@ function openPlots(dt) {
   E.note(city, "plot", T("ev.plot", { district: districtName(s.district) }), { at: [s.x, s.y] });
 }
 
-// Scaffolds against the street side of a building being worked on; they come down when it is finished.
+// Scaffolding against the street fronts of a building being worked on (siteScaffold), 8 px higher than what stands of
+// it, and so at last its eaves and 8 px more; it goes up with the house and comes down when the house is finished.
+// Drawn once for each length, side, height and way it falls on the pixel grid.
+const onStreet = (x, y) => matAt(x, y) === M.STREET;
+const wallScafs = new Map();
+function wallScaffoldAt([face, x0, y0, x1, y1], H) {
+  const fx = (((16 * (x0 + y0)) % 1) + 1) % 1,
+    fy = (((8 * (x0 - y0)) % 1) + 1) % 1;
+  const k = `${face},${(x1 - x0).toFixed(3)},${(y1 - y0).toFixed(3)},${H},${fx.toFixed(3)},${fy.toFixed(3)}`;
+  let base = wallScafs.get(k);
+  if (!base) wallScafs.set(k, (base = { d: renderWallScaffold(x0, y0, x1, y1, face, H), x: x0, y: y0 }));
+  const ox = x0 - base.x,
+    oy = y0 - base.y;
+  return { ...base.d, sx: base.d.sx + Math.round(16 * (ox + oy)), sy: base.d.sy + Math.round(8 * (ox - oy)), rect: [base.d.rect[0] + ox, base.d.rect[1] + oy, base.d.rect[2] + ox, base.d.rect[3] + oy] };
+}
 export function scaffold(s) {
   const b = s.b;
   s.scaffolds = [];
-  const H = s.lot.eave + 8;
-  for (const [x, y] of [[(b.bbox[0] * 2 + b.bbox[2]) / 3, b.bbox[1] - 0.55], [(b.bbox[0] + b.bbox[2] * 2) / 3, b.bbox[1] - 0.55], [b.bbox[2] + 0.55, b.y]]) {
-    if (matAt(x, y) !== M.STREET) continue;
-    const sc = withShadow(scaffoldAt(x, y, H), x, y, 14);
+  const H = scaffoldTop(s.lot);
+  for (const sec of siteScaffold(b.bbox, onStreet)) {
+    const [, x0, y0, x1, y1] = sec;
+    const sc = withShadow(wallScaffoldAt(sec, H), (x0 + x1) / 2, (y0 + y1) / 2, 14);
     s.scaffolds.push(sc);
     eraProps.push(sc);
   }
@@ -554,17 +578,134 @@ function unscaffold(s) {
   for (const sc of s.scaffolds || []) eraProps.includes(sc) && eraProps.splice(eraProps.indexOf(sc), 1);
   s.scaffolds = [];
 }
-// The site of a building in the works has a small pile of what it is waiting for at its door.
+// A piece of a site's kit, drawn once for each kind, side and way it falls on the pixel grid (the sites' boxes are on
+// the half tile, so that is a handful in all), and then only moved.
+const kitArts = new Map();
+function kitArt({ kind, face, x, y }) {
+  const fx = (((16 * (x + y)) % 1) + 1) % 1,
+    fy = (((8 * (x - y)) % 1) + 1) % 1;
+  const key = `${kind},${face},${fx.toFixed(3)},${fy.toFixed(3)}`;
+  let base = kitArts.get(key);
+  if (!base) {
+    const d = kind === "ladder" ? renderLadder(x, y, face) : kind === "sheerlegs" ? renderSheerlegs(x, y, face) : kind === "lime" ? renderLime(x, y) : kind === "tiles" ? renderTiles(x, y, face) : renderTimber(x, y, 0.3, [[2, 0], [1, 4.5]]);
+    kitArts.set(key, (base = { d, x, y }));
+  }
+  const ox = x - base.x,
+    oy = y - base.y;
+  return { ...base.d, sx: base.d.sx + Math.round(16 * (ox + oy)), sy: base.d.sy + Math.round(8 * (ox - oy)), rect: [base.d.rect[0] + ox, base.d.rect[1] + oy, base.d.rect[2] + ox, base.d.rect[3] + oy] };
+}
+// A site's kit (along one front), as one picture: the pieces from the back to the front, the box of their ground
+// together, and the foot of its bulkiest piece for the shade it stands in.
+function kitSprite(pieces) {
+  const arts = pieces.map((k) => ({ k, a: kitArt(k) })).sort((p, q) => p.k.x - p.k.y - (q.k.x - q.k.y));
+  const sx = Math.min(...arts.map(({ a }) => a.sx)),
+    sy = Math.min(...arts.map(({ a }) => a.sy)),
+    w = Math.max(...arts.map(({ a }) => a.sx + a.w)) - sx,
+    h = Math.max(...arts.map(({ a }) => a.sy + a.h)) - sy;
+  const canvas = new OffscreenCanvas(w, h),
+    g = canvas.getContext("2d");
+  for (const { a } of arts) g.drawImage(a.canvas, a.sx - sx, a.sy - sy);
+  const rect = [Math.min(...arts.map(({ a }) => a.rect[0])), Math.min(...arts.map(({ a }) => a.rect[1])), Math.max(...arts.map(({ a }) => a.rect[2])), Math.max(...arts.map(({ a }) => a.rect[3]))];
+  const big = pieces.find((k) => k.kind !== "ladder" && k.kind !== "sheerlegs") || pieces[0];
+  const [fx, fy] = toScreen(big.x, big.y);
+  return { canvas, sx, sy, w, h, rect, shadow: [Math.round(fx), Math.round(fy), 4] };
+}
+// The kit at the doors of the sites in a block, to be drawn straight after the piece of the block (`part`, its sprite)
+// that holds each site's house: a hundred little things among the houses cost the frame too dear to sort one by one,
+// and what stands at a house's foot is drawn with it. (Made again each frame by drawables.)
+const kitsByCi = new Map();
+export function siteKitsOf(part) {
+  const list = kitsByCi.get(part.cid);
+  if (!list) return [];
+  const [x0, y0, x1, y1] = part.rect;
+  return list.filter(([s]) => s.lot.x0 < x1 && s.lot.x1 > x0 && s.lot.y0 < y1 && s.lot.y1 > y0 && (s.lot.x0 + s.lot.x1) / 2 >= x0 && (s.lot.x0 + s.lot.x1) / 2 < x1 && (s.lot.y0 + s.lot.y1) / 2 >= y0 && (s.lot.y0 + s.lot.y1) / 2 < y1).map(([, k]) => k);
+}
+// The washing on the lines across a courtyard, drawn straight after the piece of the block that holds it, over it and under whatever
+// stands in front (the block's own houses cut it already: `wash` on the sprite, buildings.js). Each line is hung once in four
+// pictures, each rag in its own step of a slow sway: its lower half a pixel to one side, then back, then to the other; the
+// pictures are taken in turn, each line in its own time.
+const RAGS = ["#efe9da", "#e6dfcd", "#9ab8d0", "#c4553f", "#efe9da", "#d8b25a", "#6f8fb5", "#e9e4d6"].map(hex);
+const ROPE = hex("#6f6254");
+const SWAY = [0, 1, 0, -1];
+const washFrames = new WeakMap();
+export function washOf(part, t) {
+  if (!part.wash?.length) return [];
+  return part.wash.map((w) => {
+    let frames = washFrames.get(w);
+    if (!frames) washFrames.set(w, (frames = hang(w)));
+    return frames[Math.floor(t * 1.6 + (w.seed % 97) / 24) & 3];
+  });
+}
+function hang(w) {
+  const rand = rng(w.seed),
+    [ax, ay] = w.a,
+    [bx, by] = w.b,
+    lo = Math.round(Math.min(ax, bx)),
+    hi = Math.round(Math.max(ax, bx));
+  const ropeY = (i) => {
+    const s = (i - ax) / (bx - ax || 1);
+    return Math.round(ay + (by - ay) * s + w.sag * 4 * s * (1 - s));
+  };
+  // the pieces along the line: a gap of one to four pixels, then a shirt, a sheet or a cloth, three to seven wide, four to eight long
+  const rags = [];
+  for (let i = lo + 3 + Math.floor(rand() * 3); i < hi - 4; ) {
+    const wd = 3 + Math.floor(rand() * 5),
+      len = Math.min(HANG - 1, 4 + Math.floor(rand() * 5));
+    if (i + wd > hi - 3) break;
+    rags.push({ i, wd, len, col: RAGS[Math.floor(rand() * RAGS.length)], phase: Math.floor(rand() * 4) });
+    i += wd + 1 + Math.floor(rand() * 4);
+  }
+  return SWAY.map((_, f) => {
+    const canvas = new OffscreenCanvas(w.w, w.h),
+      g = canvas.getContext("2d"),
+      img = g.createImageData(w.w, w.h),
+      px = img.data;
+    const put = (i, j, c) => {
+      if (i < 0 || j < 0 || i >= w.w || j >= w.h || !w.mask[j * w.w + i]) return;
+      const n = (j * w.w + i) * 4;
+      px[n] = c[0];
+      px[n + 1] = c[1];
+      px[n + 2] = c[2];
+      px[n + 3] = 255;
+    };
+    for (let i = lo; i <= hi; i++) put(i, ropeY(i), ROPE);
+    for (const r of rags) {
+      const dx = SWAY[(f + r.phase) & 3];
+      for (let c = 0; c < r.wd; c++) {
+        const top = ropeY(r.i + c) + 1;
+        for (let k = 0; k < r.len; k++) {
+          const sway = k >= r.len >> 1 ? dx : 0;
+          // lit on its left, the far edge and the hem in shade; a peg at the top of each end
+          const tone = k === 0 && (c === 0 || c === r.wd - 1) ? ROPE : c === 0 ? shade(r.col, 1.04) : c === r.wd - 1 || k === r.len - 1 ? shade(r.col, 0.84) : r.col;
+          put(r.i + c + sway, top + k, tone);
+        }
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return { canvas, sx: w.sx, sy: w.sy, w: w.w, h: w.h, at: w.at };
+  });
+}
+
+// The site of a building in the works: while the ruin is cleared, a heap of its rubble at the door; from then on the
+// builders' kit, one of each, along its fronts (siteKit): a ladder against the wall, the sheerlegs, lime, tiles and
+// timber. Each drawn once for the site.
 const sitePiles = new Map();
 function sitePile(s) {
-  if (!sitePiles.has(s.bid)) {
-    const [x, y] = [s.b.x, s.b.bbox[1] - 0.7];
-    if (matAt(x, y) !== M.STREET) return sitePiles.set(s.bid, null), null;
-    const seed = Math.floor(hash(s.bid, 3, 3) * 1e9);
-    const kind = s.state === "ruin" ? (s.phase ? "stones" : "rubble") : "timber";
-    sitePiles.set(s.bid, withShadow(kind === "timber" ? renderTimber(x, y) : kind === "stones" ? renderStones(x, y, seed) : renderRubble(x, y, seed), x, y, 18));
+  const clearing = s.state === "ruin" && !s.phase;
+  const key = s.bid * 2 + (clearing ? 0 : 1);
+  if (!sitePiles.has(key)) {
+    const out = [];
+    if (clearing) {
+      const [x, y] = [s.b.x, s.b.bbox[1] - 0.7];
+      if (onStreet(x, y)) out.push(withShadow(renderRubble(x, y, Math.floor(hash(s.bid, 3, 3) * 1e9)), x, y, 18));
+    } else {
+      const kit = siteKit(s.b.bbox, onStreet, siteDoors(s.b, buildingLots(s.b), buildings), siteScaffold(s.b.bbox, onStreet));
+      if (kit.length) out.push(kitSprite(kit));
+    }
+    sitePiles.delete(s.bid * 2 + (clearing ? 1 : 0)); // (the other's, if it was made)
+    sitePiles.set(key, out);
   }
-  return sitePiles.get(s.bid);
+  return sitePiles.get(key);
 }
 
 // ---- boats ----
@@ -954,6 +1095,7 @@ function stepBuilding() {
     // how far this stage stands: for the walls and the frame their height, for the roof its tiles
     const f = ph.name === "clear" || ph.name === "roof" ? q / 3 : (q + 1) / 3;
     for (const l of buildingLots(s.b)) l.build = { ph: ph.name, f };
+    if (s.scaffolds?.length) unscaffold(s), scaffold(s); // (the scaffold goes up with the house)
     hooksRef?.onBuild?.(s.b.ci);
   }
 }
@@ -1126,6 +1268,27 @@ function addAmbient() {
       y = W.y0 + r() * -W.y0;
     if (waterAt(x, y) && noise(x * 0.05, y * 0.35, 30) > 0.6) glints.push({ x, y, p: r() * 10, len: 2 + Math.floor(r() * 2) });
   }
+  // and as many again three times over, for when the sun is low: not by the river's chance, which others go on to use.
+  // `k`: how late a glint comes out as the river's store of them is drawn on (see glintWeight), the first lot first of all.
+  // In that order, so a frame need only go as far as the hour lets it.
+  glints.forEach((g, n) => (g.k = hash(n, 3, 61) * 0.25));
+  for (let n = 0, more = glints.length * 3; more > 0 && n < 40000; n++) {
+    const x = W.x0 + hash(n, 1, 62) * (W.x1 - W.x0),
+      y = W.y0 + hash(n, 2, 62) * -W.y0;
+    if (!waterAt(x, y) || noise(x * 0.05, y * 0.35, 30) < 0.42) continue;
+    glints.push({ x, y, p: hash(n, 3, 62) * 10, len: 2 + Math.floor(hash(n, 4, 62) * 2), k: 0.25 + hash(n, 5, 62) * 0.75 });
+    more--;
+  }
+  // and the river past the map, thinner: else the sun's path would stop at the map's south edge
+  for (let n = 0, more = 6000; more > 0 && n < 40000; n++) {
+    const x = -150 + hash(n, 1, 64) * 450,
+      y = -130 + hash(n, 2, 64) * 170;
+    if (!beyondRiver(x, y) || noise(x * 0.05, y * 0.35, 30) < 0.42) continue;
+    glints.push({ x, y, p: hash(n, 3, 64) * 10, len: 2 + Math.floor(hash(n, 4, 64) * 2), k: hash(n, 5, 64) });
+    more--;
+  }
+  for (const g of glints) (g.at = toScreen(g.x, g.y, WATER_Z)), (g.gold = 3 + Math.floor(hash(g.x * 64, g.y * 64, 63) * 5));
+  glints.sort((a, b) => a.k - b.k);
   for (let k = 0; k < 4000 && swells.length < 360; k++) {
     const x = W.x0 + Math.random() * (W.x1 - W.x0),
       y = W.y0 + Math.random() * -W.y0;
@@ -1305,6 +1468,12 @@ function applyArcades() {
 // The Terreiro's ground, as the years and the city's own work have it (see pavingFor); the square drawn
 // again when it changes. Paved by the years rather than by the city, it is said in the ledger.
 function pave(said = true) {
+  // the footways of the Augusta and round the arcades in calçada from 1850 (footwaysFor)
+  const f = footwaysFor(year());
+  if (f !== paving.footways) {
+    paving.footways = f;
+    for (const r of CALCADA_WAYS) hooksRef?.onGround?.(r);
+  }
   const v = pavingFor(year(), city.paved);
   if (v === paving.praca) return;
   if (said && v === "calcada" && !city.paved) E.note(city, "phase", T("ev.pavedByYears"));
@@ -1352,7 +1521,7 @@ function claimBlock(s, quiet) {
   const main = buildings[c.lots[0].b];
   c.lots.forEach((l, k) => {
     if (k) return Object.assign(l, { x1: l.x0, y1: l.y0, state: "plan" });
-    Object.assign(l, { x0, y0, x1, y1, state: "plan", style: W.style || "pombal", eave: W.eave || l.eave, color: W.color ? hex(W.color) : l.color, roof: W.roof || l.roof, slope: W.slope ?? l.slope, cap: W.cap ?? l.cap, tiles: undefined });
+    Object.assign(l, { x0, y0, x1, y1, state: "plan", pavilion: ["theatre", "palace", "praca", "warehouse"].includes(W.style), style: W.style || "pombal", eave: W.eave || l.eave, color: W.color ? hex(W.color) : l.color, roof: W.roof || l.roof, slope: W.slope ?? l.slope, cap: W.cap ?? l.cap, tiles: undefined });
   });
   for (const bid of bids) Object.assign(buildings[bid], { state: "plan", opened: true, gone: bid !== main.id });
   Object.assign(main, { name: T("work." + s.job), project: s.job, bbox: [x0, y0, x1, y1], x: (x0 + x1) / 2, y: (y0 + y1) / 2, style: W.style || "pombal" });
@@ -1451,7 +1620,7 @@ function layGarden([x0, y0, x1, y1], quietGround) {
 }
 let treeArt = null;
 function treeAt(x, y, v) {
-  treeArt ||= [renderTree("green", 0), renderTree("green2", 1), renderTree("green", 2)];
+  treeArt ||= [renderTree("orange", 0), renderTree("green2", 1), renderTree("cypress", 2)]; // (an avenue of oranges and cypresses among the rounder trees)
   const art = treeArt[v % 3];
   const [px, py] = toScreen(x, y);
   return { canvas: art.canvas, sx: Math.round(px + art.sx), sy: Math.round(py + art.sy), w: art.w, h: art.h, rect: [x - 0.25, y - 0.25, x + 0.25, y + 0.25], shadow: [Math.round(px), Math.round(py), Math.round(art.w * 0.45)] };
@@ -1472,7 +1641,7 @@ function finishFate(s) {
   } else if (s.job === "fatePalace") {
     // the King's palace rebuilt on the west side: taller, its front in the new manner, its tower higher
     lots(/Paço da Ribeira/, (l) => Object.assign(l, { style: "palace", eave: 64, color: hex("#dfae9c"), roof: "slate", cap: 24 }));
-    lots(/Torreão do Paço/, (l) => Object.assign(l, { eave: 78, cap: 66 }));
+    lots(/Torreão do Paço/, (l) => Object.assign(l, { eave: 100, cap: 56 }));
     city.squareFate = "palace";
   } else if (s.job === "fateGarden") {
     // a garden on the square: four lawns round the middle, planted with trees, the walks between them open
@@ -1663,6 +1832,46 @@ export function stepLife(dt, t) {
   }
   const dust = (city.dust = city.dust || []);
   for (let k = dust.length - 1; k >= 0; k--) if ((dust[k].t += dt) > 1.4) dust.splice(k, 1);
+  // a puff a builder's hammer has just raised (somewhere over the middle of the house he works on) comes off the timber
+  // he is at, by his hands, at the builder hammering at that house nearest it; one that
+  // no builder there accounts for is let go (the earthquake's dust stays where it rose)
+  for (let n = dust.length - 1; n >= 0; n--) {
+    const d = dust[n];
+    if (d.at || d.quake || d.t > 0.3) continue;
+    d.at = 1;
+    let best = null,
+      bd = Infinity;
+    for (const p of people) {
+      if (!p.site || (p.act?.anim !== "hammer" && p.act?.anim !== "saw") || Math.hypot(p.site.x - d.x, p.site.y - d.y) > 1.2) continue;
+      const e = Math.hypot(p.x - d.x, p.y - d.y);
+      if (e < bd) (bd = e), (best = p);
+    }
+    if (!best) {
+      dust.splice(n, 1);
+      continue;
+    }
+    // (beside his hands, to one side and a little towards the wall: straight behind him his own body and the hammer
+    // over his head would hide it. Not the run's chance: this is only drawn)
+    const s = best.site,
+      to = Math.hypot(s.x - best.x, s.y - best.y) || 1,
+      ux = (s.x - best.x) / to,
+      uy = (s.y - best.y) / to,
+      side = (Math.random() < 0.5 ? -1 : 1) * (0.28 + Math.random() * 0.15),
+      inward = 0.12 + Math.random() * 0.15;
+    d.x = best.x + ux * inward - uy * side;
+    d.y = best.y + uy * inward + ux * side;
+    d.z = 5 + Math.random() * 3;
+    // (and on his side of the wall: inside the house its own walls would hide it)
+    const bb = s.b?.bbox || [s.lot.x0, s.lot.y0, s.lot.x1, s.lot.y1];
+    if (d.x > bb[0] && d.x < bb[2] && d.y > bb[1] && d.y < bb[3]) {
+      const out = [d.x - bb[0], bb[2] - d.x, d.y - bb[1], bb[3] - d.y],
+        m = out.indexOf(Math.min(...out));
+      if (m === 0) d.x = bb[0] - 0.1;
+      else if (m === 1) d.x = bb[2] + 0.1;
+      else if (m === 2) d.y = bb[1] - 0.1;
+      else d.y = bb[3] + 0.1;
+    }
+  }
 }
 
 // Something put up in the scene (a scaffold, a pile of goods, a statue, a stall) fades in over half a
@@ -1676,8 +1885,32 @@ function fresh(d) {
   }
   return d;
 }
+// A votive lantern: an iron post, and a small glass lit from within. Made once.
+let lanternArt = null;
+function lanternSprite(x, y) {
+  if (!lanternArt) {
+    const c = new OffscreenCanvas(5, 15),
+      g = c.getContext("2d");
+    g.fillStyle = "#2c2622";
+    g.fillRect(2, 5, 1, 10); // the post
+    g.fillRect(1, 4, 3, 1); // the cap
+    g.fillRect(1, 8, 3, 1); // the foot of the glass
+    g.fillRect(1, 5, 1, 3);
+    g.fillRect(3, 5, 1, 3);
+    g.fillStyle = "#ffd890";
+    g.fillRect(2, 5, 1, 3); // the flame
+    lanternArt = c;
+  }
+  const [px, py] = toScreen(x, y);
+  const sx = Math.round(px) - 2,
+    sy = Math.round(py) - 14;
+  return { canvas: lanternArt, sx, sy, w: 5, h: 15, rect: [x - 0.15, y - 0.15, x + 0.15, y + 0.15], light: [Math.round(px), Math.round(py) - 7] };
+}
+// Before the public lamps: a lantern at each corner not already lit by one of the oil lamps.
+const lanterns = LANTERNS.map(([x, y]) => lanternSprite(x, y));
+const lanternsLit = () => (year() >= 1850 ? [] : lanterns.filter((l, k) => !lamps.some((m) => Math.hypot(m.x - LANTERNS[k][0], m.y - LANTERNS[k][1]) < 4)));
 export function drawables(t) {
-  const out = [...props, ...eraProps, ...shipyardProps].map(fresh);
+  const out = [...props, ...eraProps, ...shipyardProps, ...lanternsLit()].map(fresh);
   for (const h of hulls) if (h.d) out.push(h.slide !== undefined ? slidHull(h) : h.d);
   // a stall shows what it has: full baskets, a few, or none
   const level = (st) => st.levels[Math.min(2, Math.ceil(st.s.goods.reduce((n, g) => n + Math.max(0, city.stock[g] || 0), 0) / 6))];
@@ -1685,11 +1918,10 @@ export function drawables(t) {
   if (venue.kind === "arcades") for (const st of arcadeStalls) out.push(level(st));
   // the works yard's piles
   for (const p of piles) if (city.stock[p.res] >= p.mark) out.push(fresh(p.s));
-  // what a building site is waiting for lies at its door until the work is done
-  for (const s of city.sites) if (!s.done && s.state !== "renovate" && s.b) {
-    const pl = sitePile(s);
-    if (pl) out.push(fresh(pl));
-  }
+  // what a building site is waiting for lies at its door until the work is done: drawn with its house (siteKitsOf)
+  kitsByCi.clear();
+  for (const s of city.sites)
+    if (!s.done && s.state !== "renovate" && s.b) for (const pl of sitePile(s)) (kitsByCi.get(s.b.ci) || (kitsByCi.set(s.b.ci, []), kitsByCi.get(s.b.ci))).push([s, fresh(pl)]);
   firstDrawn = true;
   out.push(...personDrawables());
   for (const f of city.fires || []) out.push(fireDrawable(f, t));
@@ -1738,37 +1970,67 @@ function fireDrawable(f, t) {
 
 // Dust from the building sites, rising and thinning: each little cloud drawn in its place among the
 // houses (a house in front of a site hides its dust).
-function dustDrawables() {
+// A builder's puff, alone, is one of a few small pictures (its size and its alpha in hundredths), made once and shared by
+// every puff of that age, rather than a canvas made for it each frame.
+const dustStamps = new Map();
+function dustPaint(g, x, y, t) {
+  // a body of dust a shade darker than the stone and lime it rises against, and its top catching the light
+  const a = (0.85 * (1 - t / 1.4)).toFixed(2),
+    s = 2 + Math.floor(t * 2);
+  g.fillStyle = `rgba(178,160,128,${a})`;
+  g.fillRect(x, y, s, s);
+  g.fillStyle = `rgba(238,230,210,${a})`;
+  g.fillRect(x, y, s - 1, 1);
+}
+function dustStamp(t) {
+  const key = 2 + Math.floor(t * 2) + "|" + (0.85 * (1 - t / 1.4)).toFixed(2);
+  let c = dustStamps.get(key);
+  if (!c) dustPaint((c = new OffscreenCanvas(7, 7)).getContext("2d"), 1, 1, t), dustStamps.set(key, c);
+  return c;
+}
+export function dustDrawables(all = city.dust || []) {
   const groups = new Map();
-  for (const d of city.dust || []) {
-    const k = Math.floor(d.x) * 1024 + Math.floor(d.y);
+  for (const d of all) {
+    // (each builder's puff sorted on its own ground point, as a person is, so that a house in front of it hides it;
+    // the earthquake's, many at once, a tile's together)
+    const k = d.quake ? Math.floor(d.x) * 1024 + Math.floor(d.y) : d;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(d);
   }
   const out = [];
   for (const list of groups.values()) {
-    const pts = list.map((d) => [...toScreen(d.x, d.y, 6 + d.t * 14).map(Math.round), d.t]);
+    const pts = list.map((d) => [...toScreen(d.x, d.y, (d.z ?? 6) + d.t * 14).map(Math.round), d.t]);
+    const d0 = list[0];
+    if (pts.length === 1) {
+      const [sx, sy, t] = pts[0];
+      out.push({ canvas: dustStamp(t), sx: sx - 1, sy: sy - 1, w: 7, h: 7, rect: [d0.x, d0.y, d0.x, d0.y] });
+      continue;
+    }
     const x0 = Math.min(...pts.map((p) => p[0])) - 1,
       y0 = Math.min(...pts.map((p) => p[1])) - 1,
-      w = Math.max(...pts.map((p) => p[0])) - x0 + 5,
-      h = Math.max(...pts.map((p) => p[1])) - y0 + 5;
+      w = Math.max(...pts.map((p) => p[0])) - x0 + 6,
+      h = Math.max(...pts.map((p) => p[1])) - y0 + 6;
     const c = new OffscreenCanvas(w, h),
       g = c.getContext("2d");
-    for (const [sx, sy, t] of pts) {
-      g.fillStyle = `rgba(214,200,170,${(0.8 * (1 - t / 1.4)).toFixed(2)})`;
-      const s = 1 + Math.floor(t * 2);
-      g.fillRect(sx - x0, sy - y0, s, s);
-    }
-    const d0 = list[0];
+    for (const [sx, sy, t] of pts) dustPaint(g, sx - x0, sy - y0, t);
     out.push({ canvas: c, sx: x0, sy: y0, w, h, rect: [d0.x, d0.y, d0.x, d0.y] });
   }
   return out;
 }
 
 // Drawn on the water, under every sprite.
+let riverBeyond = null;
+const onOpenWater = (x, y) => (waterAt(x, y) ? !hiddenWater(x, y) : beyondRiver(x, y));
 export function drawWater(ctx, v, t) {
+  const h = hour(),
+    sun = sunAt(h);
+  drawRiverLight(ctx, h, sun, t);
+  drawRiverDark(ctx, darkness(h), t);
+  drawRiverBeyond(ctx, (riverBeyond ||= riverPaths()), h, sun, darkness(h));
+  drawEveningRipples(ctx, h, v, onOpenWater);
+  drawSunPath(ctx, h, sun, t, v, onOpenWater);
   // the swell: long low ridges drifting slowly downriver, a shade lighter than the water
-  ctx.fillStyle = "rgba(126,184,212,0.45)";
+  ctx.fillStyle = `rgba(${swellColour(h)})`;
   for (const g of swells) {
     const x = g.x + ((t * 0.12 + g.p) % 6) - 3;
     const [sx, sy] = toScreen(x, g.y, WATER_Z);
@@ -1777,21 +2039,36 @@ export function drawWater(ctx, v, t) {
     if (fade < 0.25) continue;
     ctx.fillRect(Math.round(sx), Math.round(sy), Math.round(g.len * fade), 1);
   }
-  // glints: catching the sun where they are, and going out
+  // glints: catching the sun where they are, and going out; gold and longer on the sun's path when it is low, few and
+  // blue at night (see glintWeight)
+  const gold = goldenHour(h) > 0,
+    dark = darkness(h) > 0.5,
+    most = glintsMost(h);
   for (const g of glints) {
-    const [sx, sy] = toScreen(g.x, g.y, WATER_Z);
-    if (sx < v.x0 - 4 || sx > v.x1 || sy < v.y0 || sy > v.y1 || matAt(g.x, g.y) === -1) continue;
+    if (g.k * 4 >= most) break;
+    const [sx, sy] = g.at;
+    if (sx < v.x0 - 8 || sx > v.x1 || sy < v.y0 || sy > v.y1) continue;
     const ph = (t * 0.45 + g.p) % 3;
     if (ph > 1) continue;
+    const w = g.k < 0.25 && !gold ? most : glintWeight(h, g.x, g.y, sun);
+    if (g.k * 4 >= w) continue;
     const bright = ph > 0.3 && ph < 0.7;
-    ctx.fillStyle = bright ? "#d6eef2" : "#8cc3d8";
-    ctx.fillRect(Math.round(sx) - (bright ? 1 : 0), Math.round(sy), g.len + (bright ? 2 : 0), 1);
+    if (gold) {
+      ctx.fillStyle = bright && w > 1.5 ? "#ffe7b0" : "#f7c27a";
+      ctx.fillRect(Math.round(sx), Math.round(sy), w > 1.5 ? g.gold : g.len, 1);
+    } else if (dark) {
+      ctx.fillStyle = "#7f9ccc";
+      ctx.fillRect(Math.round(sx), Math.round(sy), g.len, 1);
+    } else {
+      ctx.fillStyle = bright ? "#d6eef2" : "#8fbac2";
+      ctx.fillRect(Math.round(sx) - (bright ? 1 : 0), Math.round(sy), g.len + (bright ? 2 : 0), 1);
+    }
   }
   // wakes: spreading out either side behind the boat, and fading
   for (const w of wakes) {
     const spread = w.age * 0.55;
     ctx.globalAlpha = Math.max(0, 1 - w.age / 2.4);
-    ctx.fillStyle = w.age < 0.8 ? "#e3f2f4" : "#b5dbe8";
+    ctx.fillStyle = w.age < 0.8 ? "#e3f2f4" : "#b4d3d6";
     for (const s of [-1, 1]) {
       const [sx, sy] = toScreen(w.x + w.px * spread * s, w.y + w.py * spread * s, WATER_Z + 3); // at the waterline
       ctx.fillRect(Math.round(sx), Math.round(sy), 2, 1);
@@ -1814,9 +2091,9 @@ export function drawWater(ctx, v, t) {
         ctx.fill();
       };
       // the flood over everything that stands at the water's edge, deeper and darker where it is deep
-      sheet([[W.x0, -4.6], [W.x1, -4.6], [W.x1, up], [W.x0, up]], "rgba(77,140,180,0.82)");
-      sheet([[112, -14.2], [114.6, -14.2], [114.6, -4.6], [112, -4.6]], "rgba(77,140,180,0.82)"); // over the pier
-      sheet([[W.x0, Math.max(-4.6, up - 1.2)], [W.x1, Math.max(-4.6, up - 1.2)], [W.x1, up], [W.x0, up]], "rgba(140,196,222,0.55)"); // shallower at the front
+      sheet([[W.x0, -4.6], [W.x1, -4.6], [W.x1, up], [W.x0, up]], "rgba(74,130,146,0.82)");
+      sheet([[112, -14.2], [114.6, -14.2], [114.6, -4.6], [112, -4.6]], "rgba(74,130,146,0.82)"); // over the pier
+      sheet([[W.x0, Math.max(-4.6, up - 1.2)], [W.x1, Math.max(-4.6, up - 1.2)], [W.x1, up], [W.x0, up]], "rgba(140,186,194,0.55)"); // shallower at the front
       // the water running over the stones: ripples going in as it rises, out as it falls
       ctx.fillStyle = "rgba(214,238,244,0.7)";
       for (let y = -4.2; y < up - 0.3; y += 0.7)
@@ -1859,7 +2136,8 @@ export function drawWater(ctx, v, t) {
     ctx.fillRect(Math.round(sx) - 2, Math.round(sy), 4, 1);
   }
   // the person being followed gets a ring at the feet
-  if (selected && !selected.inside) {
+  // (hidden behind a house it would lie on the roof: the ghost in main.js shows them there instead)
+  if (selected && !selected.inside && ghost.a < 0.5) {
     const [sx, sy] = toScreen(selected.x, selected.y);
     ctx.fillStyle = "#f2d16b";
     const X = Math.round(sx),
@@ -1938,7 +2216,7 @@ export function drawAir(ctx, v, t) {
         const [sx, sy] = toScreen(p.x, p.y);
         const X = Math.round(sx),
           Y = Math.round(sy);
-        ctx.fillStyle = "rgba(91,154,192,0.9)";
+        ctx.fillStyle = "rgba(92,146,158,0.9)";
         ctx.fillRect(X - 6, Y - 4, 13, 5);
         ctx.fillStyle = "#e3f2f4";
         ctx.fillRect(X - 6 + Math.round(Math.sin(t * 8 + p.id) * 1), Y - 5, 5, 1);
@@ -1966,22 +2244,23 @@ export function drawAir(ctx, v, t) {
 const towers = () => buildings.filter((b) => /Torreão/.test(b.name) && b.state === "done");
 function drawFlags(ctx, v, t) {
   const col = () => "#f2efe6";
-  for (const [x, yy, z] of towers().map((b) => [b.x, b.y, buildingLots(b)[0].eave + buildingLots(b)[0].cap + 16])) { // (on top of the lantern)
+  for (const [x, yy, z] of towers().map((b) => [b.x, b.y, buildingLots(b)[0].eave + buildingLots(b)[0].cap + LANTERN.wall + LANTERN.rise + 4])) { // (on the gilt ball on the lantern)
     const [sx, sy] = toScreen(x, yy, z).map(Math.round);
     if (sx < v.x0 - 20 || sx > v.x1 + 20 || sy < v.y0 - 30 || sy > v.y1) continue;
     ctx.fillStyle = "#2a1e1f";
-    ctx.fillRect(sx, sy - 16, 1, 16);
-    for (let i = 0; i < 9; i++) {
-      const wave = Math.round(Math.sin(t * 4 - i * 0.7) * 1.2);
-      ctx.fillStyle = col(i / 9);
-      ctx.fillRect(sx + 1 + i, sy - 16 + wave, 1, 6);
+    ctx.fillRect(sx, sy - 20, 1, 20);
+    for (let i = 0; i < 14; i++) {
+      // the flag, 14 px long and 7 high, streaming downwind
+      const wave = Math.round(Math.sin(t * 4 - i * 0.5) * 1.4 * Math.min(1, (i + 1) / 5));
+      ctx.fillStyle = col(i / 14);
+      ctx.fillRect(sx + 1 + i, sy - 20 + wave, 1, 7);
       ctx.fillStyle = "rgba(42,30,31,0.6)";
-      ctx.fillRect(sx + 1 + i, sy - 10 + wave, 1, 1);
+      ctx.fillRect(sx + 1 + i, sy - 13 + wave, 1, 1);
     }
     // the arms, in the middle (or on the line between the colours)
-    const mid = 4;
+    const mid = 6;
     ctx.fillStyle = "#d8b25a";
-    ctx.fillRect(sx + 1 + mid, sy - 14 + Math.round(Math.sin(t * 4 - mid * 0.7) * 1.2), 2, 2);
+    ctx.fillRect(sx + 1 + mid, sy - 18 + Math.round(Math.sin(t * 4 - mid * 0.5) * 1.4), 3, 3);
   }
 }
 // A fountain and the water falling from its spouts: drawn straight after it, in its turn among everything
@@ -2030,7 +2309,7 @@ function fountainWater(ctx, x, y, t) {
 }
 // The bells of São Julião ring the hours by day.
 let bells = null;
-const belfries = () => (bells ||= [findBuilding(/Igreja de São Julião/)].filter(Boolean));
+const belfries = () => (bells ||= [findBuilding(/Igreja de São Julião/), ...buildings.filter((b) => /^Torre /.test(b.name))].filter(Boolean)); // (the church and the three parish towers)
 // The church bells ring the hours by day.
 let lastHour = -1,
   bellT = 0;
@@ -2045,21 +2324,29 @@ function drawBells(ctx, v, dt) {
   bellT -= dt;
   for (const b of belfries()) {
     if (!b.shown) continue;
-    const [sx, sy] = toScreen(b.x, b.y, buildingLots(b)[0].eave + 40).map(Math.round);
-    // the bell swinging in the belfry: tipped one way, the other, the clapper striking
-    const swing = Math.round(Math.sin(bellT * 7) * 1.6);
-    ctx.fillStyle = "#2a1e1f";
-    ctx.fillRect(sx - 4, sy - 6, 9, 1); // the headstock
-    ctx.fillRect(sx - 3 + swing, sy - 5, 7, 6);
-    ctx.fillStyle = "#c9a13c";
-    ctx.fillRect(sx - 2 + swing, sy - 5, 5, 1);
-    ctx.fillRect(sx - 2 + swing, sy - 4, 5, 4);
-    ctx.fillStyle = "#e8c46a";
-    ctx.fillRect(sx - 2 + swing, sy - 4, 1, 3);
-    ctx.fillStyle = "#8a6a2a";
-    ctx.fillRect(sx - 3 + swing * 2, sy, 7, 1);
-    ctx.fillStyle = "#2a1e1f";
-    ctx.fillRect(sx - swing, sy + 1, 1, 1); // the clapper
+    // (a bell in the open belfry of each tower, on the face the street sees. It once hung over the middle
+    // of the church, in the air above the nave, where it was a gold mark on the roof.)
+    for (const l of buildingLots(b)) {
+      if ((l.style !== "church" && !l.tower) || l.state !== "done" || (!l.tower && l.eave < 70) || l.front) continue;
+      // (a parish tower's bell hangs in the arch of its belfry, on the front that is flush with the house)
+      const cx = (l.x0 + l.x1) / 2;
+      const spots = l.tower ? [l.side === "E" ? [l.x1, (l.y0 + l.y1) / 2, BELFRY.wall - 14] : [cx, l.y0, BELFRY.wall - 14]] : [[cx, l.y0, l.eave - 17]];
+      for (const at of spots) {
+        const [sx, sy] = toScreen(...at).map(Math.round);
+        // the bell swinging in the belfry: tipped one way, the other, the clapper striking
+        const swing = Math.round(Math.sin(bellT * 7) * 1.2);
+        ctx.fillStyle = "#2a1e1f";
+        ctx.fillRect(sx - 3, sy - 7, 6, 1); // the headstock
+        ctx.fillStyle = "#c9a13c";
+        ctx.fillRect(sx - 2 + swing, sy - 6, 4, 4);
+        ctx.fillStyle = "#e8c46a";
+        ctx.fillRect(sx - 2 + swing, sy - 5, 1, 3);
+        ctx.fillStyle = "#8a6a2a";
+        ctx.fillRect(sx - 3 + swing * 2, sy - 2, 6, 1);
+        ctx.fillStyle = "#2a1e1f";
+        ctx.fillRect(sx - swing, sy - 1, 1, 1); // the clapper
+      }
+    }
   }
 }
 

@@ -1,15 +1,15 @@
-// Ground, quay walls, water surface and the cut edges of the map, rendered into screen chunks.
-import { TW, TH, hash, noise, shade, mix, hex, frac } from "./iso.js";
-import { W, M, R, NX, NY, matAt, groundH, WATER_Z, shoreY, waterAt } from "./world.js";
+// Ground, quay walls and water surface, rendered into screen chunks.
+import { TW, TH, hash, noise, shade, mix, hex, frac, BAYER } from "./iso.js";
+import { W, M, R, NX, NY, mat, matAt, groundH, WATER_Z, shoreY, waterAt } from "./world.js";
 
 export const CHUNK = 256;
-const SLAB = 40; // depth of the cut edge below the water
+const BELOW = 40; // how far below the map a ray may go: a step runs down under the water
 
 const C = {
   gravel: [hex("#dcd2b6"), hex("#d3c8aa"), hex("#e3dac0")],
   sand: [hex("#cfb98f"), hex("#c6af84"), hex("#d7c39b")],
-  cobble: [hex("#9e9381"), hex("#8f8472"), hex("#aca18d")],
-  gap: hex("#6f665a"),
+  cobble: [hex("#9a8f7d"), hex("#928776"), hex("#a39884")], // (stones close in tone, and joints not far from them: at zoom 1 and less it is a street, not a woven mat)
+  gap: hex("#857a69"),
   quay: hex("#cdc4ad"),
   quayLine: hex("#a59c86"),
   earth: [hex("#8f7457"), hex("#836a4f"), hex("#9b8061")],
@@ -19,13 +19,10 @@ const C = {
   wet: hex("#8d7c5c"),
   grass: [hex("#646b31"), hex("#505f2b"), hex("#727a39")],
   site: [hex("#a48a68"), hex("#968060"), hex("#b29875")],
-  water: [hex("#5b9ac0"), hex("#4583ae"), hex("#3c76a0"), hex("#356b94")],
-  soil: [hex("#6b5040"), hex("#57412f"), hex("#433226"), hex("#33271f")],
+  contact: hex("#2b4a55"), // the line where a quay wall meets the water
+  underWall: hex("#2a4f5c"), // and the dark it throws down it, here and there
   wallStone: hex("#b3a88f"),
   algae: hex("#55684a"),
-  rim: hex("#9fd0e0"),
-  cutTop: hex("#3e7ba3"),
-  cutBottom: hex("#1f3f5c"),
 };
 
 
@@ -55,11 +52,19 @@ export function shadeMap(sun) {
   for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) level[j * NX + i] = groundH(W.x0 + (i + 0.5) / R, W.y0 + (j + 0.5) / R) === 0 ? 1 : 0;
   const reach = Math.min(tallestCaster() / sun.rise, 14); // no shadow runs further than that
   const rays = raysOf(sun);
+  // With the sun low a long edge runs at a shallow slant over the grid, and its cells show as steps (16-20 px teeth at zoom
+  // 2). So each cell looks for the sun from a point moved across the sun's way by an ordered dither, up to a cell either
+  // side: the edge is stippled over two cells instead. Not with the sun high, where the shadows are short and sharp.
+  const n = Math.hypot(sun.dx, sun.dy) || 1,
+    stip = (2 / SHADE_R) * Math.min(1, Math.max(0, (9 - sun.rise) / 4)),
+    sx = (-sun.dy / n) * stip,
+    sy = (sun.dx / n) * stip;
   for (let j = 0; j < FH; j++)
     for (let i = 0; i < FW; i++) {
       if (!level[(j >> 1) * NX + (i >> 1)] || casters[j * FW + i] > 0) continue;
-      const x = W.x0 + (i + 0.5) / SHADE_R,
-        y = W.y0 + (j + 0.5) / SHADE_R;
+      const d = stip ? (BAYER[(j & 3) * 4 + (i & 3)] + 0.5) / 16 - 0.5 : 0,
+        x = W.x0 + (i + 0.5) / SHADE_R + sx * d,
+        y = W.y0 + (j + 0.5) / SHADE_R + sy * d;
       let hits = 0;
       for (let k = 0; k < 3; k++) {
         const [dx, dy] = rays[k];
@@ -164,11 +169,11 @@ export function renderShadows(sun) {
 
 // Distance to land in tiles, for the colour of the water (chamfer distance, 4 cells per tile).
 const SD = 4;
-let shoreD;
+let shoreD, shoreFar;
 export function buildShore() {
   const nx = (W.x1 - W.x0) * SD,
     ny = (W.y1 - W.y0) * SD;
-  shoreD = new Float32Array(nx * ny);
+  const near = (shoreD = new Float32Array(nx * ny));
   for (let j = 0; j < ny; j++)
     for (let i = 0; i < nx; i++) shoreD[j * nx + i] = waterAt(W.x0 + (i + 0.5) / SD, W.y0 + (j + 0.5) / SD) ? 1e9 : 0; // shown or not: the river's bands run on under the cut
   const pass = (j0, j1, dj, i0, i1, di) => {
@@ -184,23 +189,75 @@ export function buildShore() {
         shoreD[n] = v;
       }
   };
-  pass(0, ny, 1, 0, nx, 1);
-  pass(ny - 1, -1, -1, nx - 1, -1, -1);
+  const chamfer = (field) => {
+    shoreD = field;
+    pass(0, ny, 1, 0, nx, 1);
+    pass(ny - 1, -1, -1, nx - 1, -1, -1);
+    return field;
+  };
+  // Out in the river a tone goes by the distance to the shore itself, not to what stands out from it on legs or runs down
+  // into deep water: else the tones go round a pier in a tongue, like the lines of a map.
+  const open = shoreD.slice();
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const m = matAt(W.x0 + (i + 0.5) / SD, W.y0 + (j + 0.5) / SD);
+      if (m === M.PIER || m === M.STEPS) open[j * nx + i] = 1e9;
+    }
+  shoreFar = blurred(chamfer(open), nx, ny, 8);
+  chamfer(near);
 }
-function shoreDist(x, y) {
-  const nx = (W.x1 - W.x0) * SD;
-  const i = Math.floor((x - W.x0) * SD),
-    j = Math.floor((y - W.y0) * SD);
-  if (i < 0 || j < 0 || i >= nx || j >= (W.y1 - W.y0) * SD) return 99;
-  return shoreD[j * nx + i] / SD;
+// A field with its creases taken out: where the distance to two parts of the shore meets it folds sharply, and that fold
+// would show as a corner in the tones. (A box blur, twice, each way: `r` cells either side.)
+function blurred(from, nx, ny, r) {
+  let a = from,
+    out;
+  for (let k = 0; k < 2; k++) {
+    out = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += a[j * nx + Math.max(0, Math.min(nx - 1, i))];
+      for (let i = 0; i < nx; i++) {
+        out[j * nx + i] = sum / (2 * r + 1);
+        sum += a[j * nx + Math.min(nx - 1, i + r + 1)] - a[j * nx + Math.max(0, i - r)];
+      }
+    }
+    a = out;
+    out = new Float32Array(nx * ny);
+    for (let i = 0; i < nx; i++) {
+      let sum = 0;
+      for (let j = -r; j <= r; j++) sum += a[Math.max(0, Math.min(ny - 1, j)) * nx + i];
+      for (let j = 0; j < ny; j++) {
+        out[j * nx + i] = sum / (2 * r + 1);
+        sum += a[Math.min(ny - 1, j + r + 1) * nx + i] - a[Math.max(0, j - r) * nx + i];
+      }
+    }
+    a = out;
+  }
+  return out;
+}
+// A field read smoothly between its cells, so a tone's edge has no teeth, in tiles (99 off the map).
+function shoreDist(field, x, y) {
+  const nx = (W.x1 - W.x0) * SD,
+    ny = (W.y1 - W.y0) * SD;
+  const fx = (x - W.x0) * SD - 0.5,
+    fy = (y - W.y0) * SD - 0.5,
+    i = Math.floor(fx),
+    j = Math.floor(fy);
+  if (i < 0 || j < 0 || i + 1 >= nx || j + 1 >= ny) return 99;
+  const u = fx - i,
+    v = fy - j;
+  return ((field[j * nx + i] * (1 - u) + field[j * nx + i + 1] * u) * (1 - v) + (field[(j + 1) * nx + i] * (1 - u) + field[(j + 1) * nx + i + 1] * u) * v) / SD;
 }
 
 const tri = (a, n) => a[Math.min(a.length - 1, Math.floor(n * a.length))];
 
-// One rule for every ground: a flat base and up to two large patches, no speckle.
+// One rule for every ground: a flat base, and here and there a speck of a darker or paler tone, one or two
+// pixels big (a cell of a sixteenth of a tile is about that on the screen), each only half as far from the
+// base as the ground's own dark and light. Broad smooth patches read as camouflage from a distance.
 function patches(x, y, k, base, dark, light) {
-  const n = noise(x * 0.32, y * 0.32, k) * 0.75 + noise(x * 0.9, y * 0.9, k + 1) * 0.25;
-  return n < 0.3 ? dark : light && n > 0.72 ? light : base;
+  const n = hash(Math.floor(x * 16), Math.floor(y * 16), k);
+  if (n < 0.07) return mix(base, dark, 0.6);
+  return light && n > 0.95 ? mix(base, light, 0.55) : base;
 }
 
 // How the two great squares are paved, which changes with the years (life.js sets the Praça's from
@@ -210,7 +267,7 @@ function patches(x, y, k, base, dark, light) {
 //   the "Mar Largo", the first calçada portuguesa.
 // (`laid`: while the city is paving the Praça, how far the calçada has spread from where the masons
 // began, PAVE_AT, from 0 to 1)
-export const paving = { praca: "earth", rossio: "earth", squares: "earth", laid: 0, ribeira: "yard" };
+export const paving = { praca: "earth", rossio: "earth", squares: "earth", laid: 0, ribeira: "yard", footways: "lioz" };
 export const PAVE_AT = [68, 14];
 // the ground of the Ribeira das Naus: the yard, its slipways and its beach (a lawn and stone steps once it
 // is given back to the city: paving.ribeira, set by life.js)
@@ -294,7 +351,7 @@ function praca(x, y) {
   // the Terreiro: trodden earth in broad soft patches, a pebble here and there, and the paths worn into it
   // by carts and feet, from the Rua Augusta down to the quay and across from the Alfândega to the Paço,
   // with the ruts of the cart wheels along them
-  let c = patches(x, y, 24, C.sand[0], C.sand[1], C.sand[2]);
+  let c = mix(patches(x, y, 24, C.sand[0], C.sand[1], C.sand[2]), hex("#d4ae78"), 0.22); // (a little of the warm earth in it: in shade it goes grey else)
   if (hash(Math.floor(x * 12), Math.floor(y * 12), 25) > 0.997) return shade(c, 0.82);
   const wob = (noise(x * 0.25, y * 0.25, 23) - 0.5) * 1.6;
   const ns = x - sx + wob,
@@ -362,6 +419,136 @@ function riverside(m, x, y) {
   if (y < 1.6) return frac(x * 1.5) < 0.05 ? P.liozLine : stone(43); // the walk along the river
   return patches(x, y, 44, LAWN[0], LAWN[1], LAWN[2]);
 }
+// ---- Footways ----
+// The Pombaline plan gave the streets of the Baixa raised footways along the house fronts, among the first in Europe: here, a
+// strip of pale lioz slabs along every front on a street, 0.6 to 0.8 tile wide as the street is narrow or broad, ending in a
+// 1 px dark kerb line, with a 1 px lit edge on it where its kerb faces the light (and the eye), south or east. They turn round
+// the corners of the blocks, rounded. From about 1850 those of the Rua Augusta and of the streets round the Terreiro's arcaded
+// wings are laid in calçada, white setts with a black wave along them. Drawn only: the street is walked as it was. Not on a
+// square (the Terreiro's ground is its own), nor along the river front, nor in the arch's opening.
+export const KERB = 1 / 16; // a pixel: a band a sixteenth of a tile across is a pixel tall on the screen, along x as along y
+export const footwayWidth = (street) => (!street || (street > 2.25 && street < 2.75) ? 0.7 : street <= 2.25 ? 0.6 : 0.8);
+export const CALCADA_WAYS = [
+  [75, 36, 78, 92], // the Rua Augusta, from the arch
+  [47, 12.5, 50, 47.5], // beside the Paço's wing
+  [47, 45, 105, 47.5], // behind the north wing
+  [102, 12.5, 105, 47.5], // beside the east wing
+];
+export const footwaysFor = (year) => (year >= 1850 ? "calcada" : "lioz");
+export const waysHere = (x, y) => y >= 11 && !(x >= 74 && x < 79 && y >= 34.5 && y < 36.5);
+const isFront = (m) => m === M.LOT || m === M.SITE;
+// Worked out from the ground's materials once, and again whenever they change (groundChanged): for each cell of the street, how
+// many cells to the nearest front west, east, south and north of it (0: none within 15), and the nearest outer corner of a block,
+// with the footway widths of the two streets that meet at it.
+let wayGrid = null;
+export const groundChanged = () => (wayGrid = null);
+function ways() {
+  if (wayGrid) return wayGrid;
+  const N = NX * NY,
+    dW = new Uint8Array(N),
+    dE = new Uint8Array(N),
+    dS = new Uint8Array(N),
+    dN = new Uint8Array(N),
+    corner = new Int32Array(N),
+    front = (i, j) => i >= 0 && j >= 0 && i < NX && j < NY && isFront(mat[j * NX + i]);
+  for (let j = 0; j < NY; j++) {
+    for (let i = 0, last = -99; i < NX; i++) front(i, j) ? (last = i) : i - last <= 15 && (dW[j * NX + i] = i - last);
+    for (let i = NX - 1, next = 1e9; i >= 0; i--) front(i, j) ? (next = i) : next - i <= 15 && (dE[j * NX + i] = next - i);
+  }
+  for (let i = 0; i < NX; i++) {
+    for (let j = 0, last = -99; j < NY; j++) front(i, j) ? (last = j) : j - last <= 15 && (dS[j * NX + i] = j - last);
+    for (let j = NY - 1, next = 1e9; j >= 0; j--) front(i, j) ? (next = j) : next - j <= 15 && (dN[j * NX + i] = next - j);
+  }
+  const across = (d0, d1, n) => (d0[n] && d1[n] ? (d0[n] + d1[n] - 1) / R : 0); // how wide the street is there, in tiles
+  const vx = [],
+    vy = [],
+    wx = [],
+    wy = [],
+    q = [],
+    best = new Float32Array(N).fill(1e9);
+  for (let J = 1; J < NY; J++)
+    for (let I = 1; I < NX; I++) {
+      // a vertex of the grid with a front in exactly one of the four cells round it: the outer corner of a block
+      const f = [front(I - 1, J - 1), front(I, J - 1), front(I - 1, J), front(I, J)];
+      if (f.filter(Boolean).length !== 1) continue;
+      const k = f.indexOf(true),
+        fx = k & 1 ? 1 : -1,
+        fy = k & 2 ? 1 : -1; // (the block's side of it)
+      const ci = (s) => (s < 0 ? I - 1 : I),
+        cj = (t) => (t < 0 ? J - 1 : J);
+      const v = vx.length;
+      vx.push(W.x0 + I / R);
+      vy.push(W.y0 + J / R);
+      wx.push(footwayWidth(across(dW, dE, cj(fy) * NX + ci(-fx)))); // the footway along the block's side that runs along y, and its street
+      wy.push(footwayWidth(across(dS, dN, cj(-fy) * NX + ci(fx))));
+      q.push([-fx, -fy]);
+      for (let j = J - 4; j < J + 4; j++)
+        for (let i = I - 4; i < I + 4; i++) {
+          if (i < 0 || j < 0 || i >= NX || j >= NY) continue;
+          const d = (i + 0.5 - I) ** 2 + (j + 0.5 - J) ** 2;
+          if (d < best[j * NX + i]) (best[j * NX + i] = d), (corner[j * NX + i] = v + 1);
+        }
+    }
+  return (wayGrid = { dW, dE, dS, dN, corner, vx, vy, wx, wy, q, across });
+}
+// The footway at (x, y), or null: how far from the front (`d`, tiles) and how wide it is there (`w`), which way its kerb faces
+// (nx, ny: from the front out into the street), and how far along it (`along`, tiles; NaN round a corner).
+export function footwayAt(x, y) {
+  if (matAt(x, y) !== M.STREET || !waysHere(x, y)) return null;
+  const g = ways(),
+    i = Math.floor((x - W.x0) * R),
+    j = Math.floor((y - W.y0) * R),
+    n = j * NX + i;
+  let best = null;
+  const take = (d, w, nx, ny, along) => {
+    if (d >= 0 && d < w && (!best || d < best.d)) best = { d, w, nx, ny, along };
+  };
+  const sx = footwayWidth(g.across(g.dW, g.dE, n)),
+    sy = footwayWidth(g.across(g.dS, g.dN, n));
+  if (g.dW[n]) take(x - (W.x0 + (i - g.dW[n] + 1) / R), sx, 1, 0, y);
+  if (g.dE[n]) take(W.x0 + (i + g.dE[n]) / R - x, sx, -1, 0, y);
+  const south = W.y0 + (j - g.dS[n] + 1) / R; // (a front on the river side of y 11 has none: the Casa dos Bicos' back)
+  if (g.dS[n] && south >= 11) take(y - south, sy, 0, 1, x);
+  if (g.dN[n]) take(W.y0 + (j + g.dN[n]) / R - y, sy, 0, -1, x);
+  const v = g.corner[n] - 1;
+  if (v >= 0) {
+    const rx = x - g.vx[v],
+      ry = y - g.vy[v],
+      r = Math.hypot(rx, ry);
+    // round the corner, in the quarter away from the block: its width going from one street's footway to the other's
+    if (r > 0 && rx * g.q[v][0] > 0 && ry * g.q[v][1] > 0) take(r, (g.wx[v] * rx * rx + g.wy[v] * ry * ry) / (r * r), rx / r, ry / r, NaN);
+  }
+  return best;
+}
+const FOOT = {
+  lioz: [hex("#dcd6c7"), hex("#d5cebe"), hex("#e1dbcd")],
+  joint: hex("#c4bcaa"),
+  lit: hex("#f1ece0"),
+  kerb: hex("#6f675a"),
+  white: [hex("#e9e3d4"), hex("#e1dac8"), hex("#efeadf")],
+  black: hex("#4d4842"),
+};
+const inCalcada = (x, y) => paving.footways === "calcada" && CALCADA_WAYS.some((a) => within(a, x, y));
+function footway(fw, x, y) {
+  const { d, w, nx, ny, along } = fw;
+  if (d >= w - KERB) return FOOT.kerb;
+  if (d >= w - 2 * KERB && nx - ny > 0.5) return FOOT.lit; // (its kerb towards the south or the east: lit, and seen)
+  if (inCalcada(x, y)) {
+    // small setts, white, and a black wave along the middle of the footway
+    if (!Number.isNaN(along)) {
+      const c = w / 2 + (w / 2 - 0.17) * Math.sin((along * 2 * Math.PI) / 1.6);
+      if (Math.abs(d - c) < KERB) return FOOT.black;
+    }
+    const h = hash(Math.floor(x * 12), Math.floor(y * 12), 47);
+    return FOOT.white[h < 0.7 ? 0 : h < 0.92 ? 1 : 2];
+  }
+  // lioz slabs laid across it, half a tile long, a fine joint between them
+  if (Number.isNaN(along)) return FOOT.lioz[0];
+  if (frac(along * 2) < KERB * 2) return FOOT.joint;
+  const front = Math.round(nx ? (x - d * nx) * 4 : (y - d * ny) * 4); // (which front it runs along: the slabs of the two sides differ)
+  return FOOT.lioz[Math.floor(hash(Math.floor(along * 2), front, 46) * 3)];
+}
+
 function top(m, x, y) {
   if (paving.ribeira === "public" && (m === M.YARD || m === M.SLIP || m === M.BEACH) && within(RIBEIRA_GROUND, x, y)) return riverside(m, x, y);
   switch (m) {
@@ -370,15 +557,18 @@ function top(m, x, y) {
       if (within(ROSSIO_AREA, x, y)) return rossio(x, y) || C.sand[0];
       // the other squares: trodden earth, then from 1849 the white calçada
       if (paving.squares === "calcada") return stones(x, y, CALCADA.white);
-      return noise(x * 0.12, y * 0.12, 1) < 0.28 ? C.sand[1] : C.sand[0];
+      return patches(x, y, 1, C.sand[0], C.sand[1], C.sand[2]);
     case M.STREET: {
-      // irregular cobbles: offset rows of stones about 1 m wide
+      const fw = footwayAt(x, y);
+      if (fw) return footway(fw, x, y);
+      // irregular cobbles: offset rows of stones about 1 m wide (between the footways a little darker and rougher, worn by the wheels)
       const row = Math.floor(y * 3),
         cx = x * 3 + (row % 2) * 0.5 + hash(row, 4) * 0.4;
       const fx = cx - Math.floor(cx),
         fy = y * 3 - row;
-      if (fx < 0.14 || fy < 0.2) return C.gap;
-      return tri(C.cobble, hash(Math.floor(cx), row, 3));
+      const road = waysHere(x, y) ? (hash(Math.floor(cx), row, 39) < 0.2 ? 0.86 : 0.93) : 1;
+      if (fx < 0.14 || fy < 0.2) return road < 1 ? shade(C.gap, 0.9) : C.gap;
+      return shade(tri(C.cobble, hash(Math.floor(cx), row, 3)), road);
     }
     case M.QUAY: {
       const row = Math.floor(y * 1.5),
@@ -390,8 +580,12 @@ function top(m, x, y) {
       return frac((y * 4) / 3) < 0.12 ? C.quayLine : C.quay;
     case M.YARD:
       return patches(x, y, 6, C.earth[0], C.earth[1], C.earth[2]);
-    case M.LOT:
-      return patches(x, y, 6, C.earth[1], C.grass[1]);
+    case M.LOT: {
+      // a yard or a courtyard: earth, and grass coming up in tufts, thicker where the noise says it is damper
+      const n = hash(Math.floor(x * 16), Math.floor(y * 16), 6);
+      const damp = 0.1 + 1.1 * Math.max(0, noise(x * 0.3, y * 0.3, 7) - 0.22);
+      return n < damp ? mix(C.earth[1], C.grass[n < damp * 0.5 ? 1 : n < damp * 0.8 ? 0 : 2], 0.85) : C.earth[1];
+    }
     case M.SLIP:
     case M.PIER: {
       const along = m === M.SLIP ? y : x;
@@ -412,33 +606,107 @@ function top(m, x, y) {
     case M.SITE: {
       // a plot cleared: bare earth, stones and bits of old wall left lying, weeds coming up
       const c = patches(x, y, 11, C.site[0], C.site[1], C.site[2]);
-      const h = hash(Math.floor(x * 6), Math.floor(y * 6), 29);
-      if (h > 0.965) return shade(hex("#c9bea4"), 0.92 + (h - 0.965) * 3);
-      if (h < 0.025) return mix(c, C.grass[0], 0.7);
-      return c;
+      const h = hash(Math.floor(x * 16), Math.floor(y * 16), 29);
+      // (a third of the specks it had, and the weeds in two greens)
+      if (h > 0.988) return shade(hex("#c9bea4"), 0.92 + (h - 0.988) * 3);
+      if (h < 0.009) return mix(c, C.grass[h < 0.0045 ? 0 : 2], 0.7);
+      // and grass coming up in soft drifts, where it is damper
+      const g = 0.03 + 0.7 * Math.max(0, noise(x * 0.22, y * 0.22, 12) - 0.45);
+      return hash(Math.floor(x * 16), Math.floor(y * 16), 30) < g ? mix(c, C.grass[hash(Math.floor(x * 8), Math.floor(y * 8), 31) < 0.5 ? 0 : 2], 0.8) : c;
     }
   }
   return C.sand[0];
 }
 
-// Flat bands of water: a light rim at the shore, then darker with distance.
-function water(x, y) {
-  const d = shoreDist(x, y);
-  return C.water[d < 1 ? 0 : d < 6 ? 1 : d < 14 ? 2 : 3];
+// The Tagus: five tones of green-grey, a narrow pale rim at the shore and darker with distance, each running into the
+// next through a 4 x 4 ordered dither on the pixel grid. `at`: how far from land a tone gives way to the next, `across`:
+// over how many tiles. (The rim's is short: as wide as the others it is a halo round every pier. And the others are thin
+// seams between flat tones: wide, most of the river was dither, a halftone print rather than water.)
+export const WATER_TONES = ["#6f9fa3", "#4a8292", "#417585", "#386878", "#2f5f73"].map(hex);
+export const WATER_STEPS = [
+  { at: 0.35, across: 0.3 },
+  { at: 4.5, across: 0.5 },
+  { at: 14, across: 0.5 },
+  { at: 24, across: 0.5 },
+];
+// `soft`: how many times further than that a tone takes to run into the next (not the rim's).
+function toneIndex(dist, x, y, soft = 1) {
+  const b = (BAYER[(Math.floor(y) & 3) * 4 + (Math.floor(x) & 3)] + 0.5) / 16;
+  let k = 0;
+  for (const s of WATER_STEPS) {
+    if ((dist - s.at) / (k ? s.across * soft : s.across) + 0.5 <= b) break;
+    k++;
+  }
+  return k;
+}
+export const waterTone = (dist, x, y, soft = 1) => WATER_TONES[toneIndex(dist, x, y, soft)];
+// Ripples drawn on the still water: short level dashes, a lighter row with a darker one right under it, scattered by a hash
+// on the pixel grid, thicker within 4 tiles of land and thinning offshore, none on the rim. (The swells and glints, drawn
+// each frame, are what moves.) 1 on the lighter row, -1 on the darker, 0 elsewhere. `d`: how far from land, in tiles.
+const RIPPLE_W = 14,
+  RIPPLE_H = 6;
+export function rippleAt(sx, sy, d) {
+  if (d < 0.6) return 0;
+  sx = Math.floor(sx);
+  sy = Math.floor(sy); // (a pixel is sampled at its middle)
+  const row = Math.floor(sy / RIPPLE_H),
+    x = sx + Math.floor(hash(row, 0, 74) * RIPPLE_W),
+    col = Math.floor(x / RIPPLE_W),
+    u = x - col * RIPPLE_W,
+    v = sy - row * RIPPLE_H;
+  if (v !== 2 && v !== 3) return 0;
+  const p = d < 4 ? 0.3 : Math.max(0.08, 0.3 - (d - 4) * 0.02);
+  if (hash(col, row, 71) >= p) return 0;
+  const from = Math.floor(hash(col, row, 72) * (RIPPLE_W - 5)),
+    len = 3 + Math.floor(hash(col, row, 73) * 3);
+  if (u < from || u >= from + len) return 0;
+  return v === 2 ? 1 : -1;
+}
+// How many pixels a point of the water lies below a quay wall, straight down the screen: 0 if it is further than that.
+// (A beach or the lowest step comes down to the water with no wall to speak of.)
+const WALL_REACH = 8;
+export function belowWall(x, y) {
+  for (let n = 1; n <= WALL_REACH; n++) {
+    const px = x - n / (2 * TH),
+      py = y + n / (2 * TH),
+      m = matAt(px, py);
+    if (m === M.WATER) continue;
+    return m !== -1 && groundH(px, py) >= WATER_Z + 3 ? n : 0;
+  }
+  return 0;
+}
+// Towards the map's east and west ends the bands run out, over 70 tiles: at the end there is only the deepest tone, which
+// is the river beyond the map (backdrop.js). How much further from land that makes a point of the water seem, in tiles.
+const RUNS_OUT = 70;
+const runOut = (x) => Math.max(0, 1 - Math.min(x - W.x0, W.x1 - x) / RUNS_OUT);
+export function riverRunsOut(x) {
+  return runOut(x) ** 3 * 34;
+}
+// And they dissolve as they go, each tone into the next over many tiles: a band has no end to be seen.
+export const runsOutSoft = (x) => 1 + 7 * runOut(x) ** 2; // (late: off the square and the quays the seams stay thin)
+function water(x, y, sx, sy) {
+  // the true distance for the rim, right against what stands in the water; past it the river's own, which wanders a little,
+  // as a current does
+  const near = shoreDist(shoreD, x, y),
+    k = Math.min(1, Math.max(0, (near - 0.5) * 2)),
+    out = riverRunsOut(x),
+    far = shoreDist(shoreFar, x, y) + (noise(x * 0.045, y * 0.13, 52) - 0.5) * 4 * Math.min(1, near / 4) + out * (0.45 + 1.1 * noise(x * 0.07, y * 0.2, 54));
+  const d = near + (far - near) * k * k * (3 - 2 * k),
+    tone = toneIndex(d, sx, sy, runsOutSoft(x)),
+    mark = rippleAt(sx, sy, d);
+  // (a lighter row about two tones up, a darker about one and a half down: a mark has to be seen at zoom 0.5)
+  const c = !mark ? WATER_TONES[tone] : mark > 0 ? mix(WATER_TONES[tone], WATER_TONES[0], 0.42) : shade(WATER_TONES[tone], 0.82);
+  if (near > 1) return c;
+  // under a quay wall: a dark line where it meets the water, and under it a broken band
+  const n = belowWall(x, y);
+  if (!n) return c;
+  if (n === 1) return C.contact;
+  const along = noise((x + y) * 0.8, 3, 53);
+  return along > 0.4 && n <= 3 + along * 6 ? mix(c, C.underWall, 0.35) : c;
 }
 
-// Colour of a vertical face of the ground: quay walls, steps and the cut edges.
-function face(x, y, z, edge) {
-  if (edge) {
-    if (matAt(Math.min(x, W.x1 - 0.01), Math.max(y, W.y0 + 0.01)) === M.WATER && z > -SLAB) {
-      if (z > WATER_Z - 1) return C.rim;
-      const t = (WATER_Z - z) / (SLAB + WATER_Z);
-      return mix(C.cutTop, C.cutBottom, Math.min(1, Math.floor(t * 4) / 3));
-    }
-    const t = -z / SLAB;
-    if (z > -1.5) return shade(top(matAt(x, y), x, y), 0.7);
-    return C.soil[Math.max(0, Math.min(3, Math.floor(t * 3.2 + (noise((x + y) * 0.5, 0, 13) - 0.5) * 0.5)))];
-  }
+// Colour of a vertical face of the ground: quay walls and steps.
+function face(x, y, z) {
   // quay wall: cut stone courses with weed at the waterline
   const u = x + y;
   if (z < WATER_Z + 2) return C.algae;
@@ -449,21 +717,22 @@ function face(x, y, z, edge) {
 
 const inWorld = (x, y) => x >= W.x0 && x < W.x1 && y >= W.y0 && y < W.y1;
 
-function pixel(sx, sy) {
+// (The map has no cut edge: a ray that comes in through one of its sides finds nothing, and what is past the edge shows.)
+export function pixel(sx, sy) {
   const A = sx / TW;
   const Bmin = Math.max(2 * W.x0 - A, A - 2 * W.y1),
     Bmax = Math.min(2 * W.x1 - A, A - 2 * W.y0);
   if (Bmin > Bmax) return null;
   const zt = Math.min(0, TH * Bmax - sy),
-    zb = Math.max(-SLAB, TH * Bmin - sy);
+    zb = Math.max(-BELOW, TH * Bmin - sy);
   if (zt < zb) return null;
-  let prevIn = false; // a ray that enters below the top came in through a cut edge
+  let prevIn = false; // a ray that enters below the top came in through the map's side
   for (let z = Math.ceil(zt * 2) / 2; z >= zb - 0.5; z -= 0.5) {
     const B = (sy + z) / TH,
       x = (A + B) / 2,
       y = (A - B) / 2;
     if (!inWorld(x, y) || matAt(x, y) === -1) {
-      prevIn = false; // off the map, or cut away from it: the ground beyond shows its cut edge
+      prevIn = false; // off the map
       continue;
     }
     const h = groundH(x, y);
@@ -474,12 +743,12 @@ function pixel(sx, sy) {
     // Hit. A surface if we came down onto it, a vertical face if we crossed into it sideways.
     if (z > h - 0.75 && (prevIn || z === 0)) {
       const m = matAt(x, y);
-      if (m === M.WATER) return water(x, y);
+      if (m === M.WATER) return water(x, y, sx, sy);
       return top(m, x, y);
     }
-    const edge = !prevIn;
-    const lit = edge ? (y < W.y0 + 0.05 ? 0.95 : 0.75) : matAt(x + 0.05, y) === M.WATER || matAt(x + 0.05, y) === -1 ? 0.78 : 0.95;
-    return shade(face(x, y, z, edge), lit);
+    if (!prevIn) return null;
+    const lit = matAt(x + 0.05, y) === M.WATER || matAt(x + 0.05, y) === -1 ? 0.78 : 0.95;
+    return shade(face(x, y, z), lit);
   }
   return null;
 }
@@ -489,7 +758,7 @@ export function screenBounds() {
     x0: TW * (W.x0 + W.y0),
     x1: TW * (W.x1 + W.y1),
     y0: TH * (W.x0 - W.y1) - 140,
-    y1: TH * (W.x1 - W.y0) + SLAB + 2,
+    y1: TH * (W.x1 - W.y0) + BELOW + 2,
   };
 }
 
@@ -512,7 +781,7 @@ export function renderGroundIn(x0, y0, x1, y1) {
   const sx0 = Math.min(...pts.map((p) => p[0])) - 8,
     sx1 = Math.max(...pts.map((p) => p[0])) + 8,
     sy0 = Math.min(...pts.map((p) => p[1])) - 16,
-    sy1 = Math.max(...pts.map((p) => p[1])) + SLAB + 16;
+    sy1 = Math.max(...pts.map((p) => p[1])) + BELOW + 16;
   const out = [];
   for (let cy = Math.floor(sy0 / CHUNK); cy * CHUNK < sy1; cy++) for (let cx = Math.floor(sx0 / CHUNK); cx * CHUNK < sx1; cx++) out.push(renderChunk(cx, cy) || { canvas: null, sx: cx * CHUNK, sy: cy * CHUNK });
   return out;
