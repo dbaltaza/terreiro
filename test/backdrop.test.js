@@ -148,6 +148,26 @@ test("lights at night, in clusters by the quarter, a few on the castle hill, and
   }
 });
 
+// The lights in a framing: the camera at (x, y) at a zoom, in a window of 1920 x 993.
+const inFrame = (x, y, z) => {
+  const [cx, cy] = toScreen(x, y);
+  return layout.lights.filter(([sx, sy]) => Math.abs(sx - cx) < 960 / z && Math.abs(sy - cy) < 496 / z);
+};
+const eastBand = ([sx, sy]) => (sx / 16 + sy / 8) / 2 > W.x1;
+test("at night the world does not stop at the map's edge: lights to the north and the west in the framings that matter", () => {
+  const whole = inFrame(76, 28, 0.5).filter((l) => !eastBand(l));
+  assert.ok(whole.length >= 40, `the whole city at 0.5, past the north and west edges: ${whole.length}`);
+  assert.ok(inFrame(76, 92, 1).length >= 15, `the north edge at zoom 1: ${inFrame(76, 92, 1).length}`);
+  assert.ok(inFrame(30, 40, 1).filter((l) => !eastBand(l)).length >= 10, `the west at zoom 1: ${inFrame(30, 40, 1).length}`);
+  // and none where the map's own houses, which stand up to about 80 px over its back edges, could be in front of them
+  for (const l of layout.lights) if (!eastBand(l)) assert.ok(behindMap(...l), `${l}`);
+});
+// Is a point of the screen clear above the map's back edges (the west one and the north one), by 80 px?
+function behindMap(sx, sy) {
+  const top = sx < 16 * W.y1 ? -sx / 2 : sx / 2 - 16 * W.y1;
+  return sx < 16 * W.y0 || sx > 16 * (W.x1 + W.y1) || sy < top - 80;
+}
+
 const side = (b) => Math.min(b.x1 - b.x0, b.y1 - b.y0);
 const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
 

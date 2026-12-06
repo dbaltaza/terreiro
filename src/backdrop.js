@@ -168,7 +168,8 @@ const CLEAR = { castelo: 13, carmo: 9.5 };
 const clearOf = (x, y) => Math.hypot(x - CASTELO.x, y - CASTELO.y) > CLEAR.castelo && Math.hypot(x - CARMO.x, y - CARMO.y) > CLEAR.carmo && (Math.abs(x - SE.x - 0.5) > 7 || Math.abs(y - SE.y) > 5.2);
 const FRONT = 2.9; // how deep the row of low houses along the map's edges is: the rest keeps behind it
 
-const LIT_MOST = 0.2;
+const LIT_MOST = 0.3,
+  LIT_LEAST = 0.3; // (of that, in the darkest quarters)
 // Puts a house down, if it may stand there. `front`: of the row along the map's edge.
 function addHouse(out, r, x0, y0, x1, y1, eave, cap, front) {
   const cx = (x0 + x1) / 2,
@@ -188,12 +189,21 @@ function addHouse(out, r, x0, y0, x1, y1, eave, cap, front) {
     tier = far < TIERS[0].to ? 0 : far < TIERS[1].to ? 1 : 2,
     q = noise(cx * 0.05, cy * 0.05, 93);
   out.tiers[tier].boxes.push({ x0, y0, x1, y1, z, eave, cap, far, air: airOver(cx, cy, TH * (cx - cy) - z), tone: r(), roof: Math.min(3, Math.floor((q * 2.6 + r() * 1.4) % 4)), wall: Math.floor(r() * 3) });
-  // windows lit at night, many in some quarters and few in others: never close to the map, whose roofs might stand in front of them
-  // (past the east edge the far city lies in front of the map, below it on the screen: there it may come close)
-  if (dist > (x0 > W.x1 && y1 < W.y1 ? 3 : 14) && dist < 70 && r() < LIT_MOST * between(0.38, 0.72, noise(cx * 0.045, cy * 0.045, 95))) {
-    const t = (x1 - x0) * 0.4;
-    out.lights.push([Math.round(TW * (x1 + y0 + t)), Math.round(TH * (x1 - y0 - t) - z - eave * 0.55)]);
-  }
+  // windows lit at night, many in some quarters and few in others. Past the east edge the far city lies in front of the map,
+  // below it on the screen: there they may come close. Behind it, to the north and the west, only where the map's own
+  // houses cannot stand in front of them.
+  const t = (x1 - x0) * 0.4,
+    lx = Math.round(TW * (x1 + y0 + t)),
+    ly = Math.round(TH * (x1 - y0 - t) - z - eave * 0.55),
+    near = x0 > W.x1 && y1 < W.y1 ? dist > 3 : dist > 4 && behindMap(lx, ly);
+  if (near && dist < 70 && r() < LIT_MOST * Math.max(LIT_LEAST, between(0.38, 0.72, noise(cx * 0.045, cy * 0.045, 95)))) out.lights.push([lx, ly]);
+}
+// Is a point of the screen clear above the map's two back edges, the west one and the north one, by more than the map's
+// tallest houses stand over them?
+const OVER_EDGE = 80;
+function behindMap(sx, sy) {
+  const top = sx < TW * W.y1 ? -sx / 2 : sx / 2 - TW * W.y1;
+  return sx < TW * W.y0 || sx > TW * (W.x1 + W.y1) || sy < top - OVER_EDGE;
 }
 function addTree(out, r, x, y, far) {
   const z = landHeight(x, y);
@@ -332,17 +342,15 @@ export function backdropLayout() {
   cutUp(out, r, REACH.x0, REACH.y0, REACH.x1, REACH.y1);
   frontage(out, r);
   // and a few on the castle hill, among the pines on the slopes that face the river
-  // (none where, on the screen, it would lie over the map's own ground, whose back roofs might stand in front of it)
+  // (none where, on the screen, the map's own back roofs might stand in front of it)
   for (let n = 0, kept = 0; n < 40 && kept < 8; n++) {
     const a = -2.4 + hash(n, 1, 96) * 3.4,
       d = 9 + hash(n, 2, 96) * 4,
       x = CASTELO.x + Math.cos(a) * d * 1.2,
       y = CASTELO.y + Math.sin(a) * d,
       sx = Math.round(TW * (x + y)),
-      sy = Math.round(TH * (x - y) - landHeight(x, y) - 4),
-      A = sx / TW,
-      B = sy / TH;
-    if ((A - B) / 2 < W.y1 + 3 && (A + B) / 2 < W.x1 + 3) continue;
+      sy = Math.round(TH * (x - y) - landHeight(x, y) - 4);
+    if (!behindMap(sx, sy)) continue;
     out.lights.push([sx, sy]);
     kept++;
   }
@@ -919,9 +927,9 @@ function glowPicture(lights) {
     const cx = (lights[n] - BACKDROP.x0) / GLOW.scale,
       cy = (lights[n + 1] - 14 - BACKDROP.y0) / GLOW.scale; // (a little above the window: it is the air that glows)
     for (let j = Math.max(0, Math.floor(cy - r)); j <= Math.min(h - 1, cy + r); j++)
-      for (let i = Math.max(0, Math.floor(cx - r * 1.6)); i <= Math.min(w - 1, cx + r * 1.6); i++) {
-        const d = ((i - cx) / 1.6) ** 2 + (j - cy) ** 2;
-        if (d < r * r) field[j * w + i] += 0.16 * (1 - d / (r * r));
+      for (let i = Math.max(0, Math.floor(cx - r * 1.3)); i <= Math.min(w - 1, cx + r * 1.3); i++) {
+        const d = ((i - cx) / 1.3) ** 2 + (j - cy) ** 2;
+        if (d < r * r) field[j * w + i] += 0.1 * (1 - d / (r * r));
       }
   }
   const c = new OffscreenCanvas(w, h),
