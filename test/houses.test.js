@@ -83,3 +83,29 @@ test("a gable end over a lower roof is in the shade on either face, darker than 
     }
   assert.ok(n > 100);
 });
+
+// (By 1862 every block was the same terracotta at the same value: from zoom 0.5 a carpet. Each block now has its clay, and its
+// houses are fired near it.)
+import { roofClay } from "../src/buildings.js";
+test("the roofs' clay goes by block: older and browner blocks, a few pale new ones, the houses of a block nearer each other than the blocks are", () => {
+  const means = [];
+  let inside = 0,
+    m = 0;
+  for (const c of complexes) {
+    const ls = c.lots.filter((l) => l.style === "pombal" && !l.landmark);
+    if (ls.length < 4) continue;
+    prepareWalls(c);
+    const v = ls.map((l) => lum(roofClay(l)));
+    const mean = v.reduce((a, b) => a + b) / v.length;
+    means.push(mean);
+    inside += v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length;
+    m++;
+  }
+  const all = means.reduce((a, b) => a + b) / means.length,
+    between = means.reduce((a, b) => a + (b - all) ** 2, 0) / means.length;
+  assert.ok(m > 30, `${m} blocks`);
+  assert.ok(between > (inside / m) * 1.2, `between blocks ${between.toFixed(1)}, inside one ${(inside / m).toFixed(1)}`);
+  const lo = means.filter((x) => x < all * 0.94).length,
+    hi = means.filter((x) => x > all * 1.06).length;
+  assert.ok(lo >= m * 0.2 && hi >= 2, `${lo} dark blocks, ${hi} pale ones, of ${m}`);
+});

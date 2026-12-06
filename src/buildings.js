@@ -65,7 +65,8 @@ function roofGroups(c) {
 
 function prepare(c) {
   roofGroups(c);
-  for (const l of c.lots) l.cs = stageOf(l);
+  const blk = [CLAY[Math.floor(hash(c.bbox[0] * 4, c.bbox[1] * 4, 76) * CLAY.length)], hash(c.bbox[0] * 4, c.bbox[1] * 4, 75)];
+  for (const l of c.lots) (l.cs = stageOf(l)), (l.blk = blk);
   const [bx0, by0, bx1, by1] = c.bbox;
   const nx = Math.round((bx1 - bx0) * G),
     ny = Math.round((by1 - by0) * G);
@@ -1665,9 +1666,24 @@ const AGED = hex("#7d5a44");
 function tone(base, line, hi, old) {
   return { base, line: mix(base, line, 0.36), hi, old };
 }
+// And each block its own clay, the houses of it fired near it, so that from afar the blocks part: a third of them an older, browner,
+// darker clay, about one in eight a pale new one, the rest between. (`l.blk`: the block's [clay, family], set in prepare.) A house
+// built since the city was found has its tiles a little fresher than its neighbours'.
+const OLD_CLAY = hex("#6e4a38"),
+  NEW_CLAY = hex("#d08a5e");
+export function roofClay(l) {
+  if (l.style === "praca") return hex("#ad5838");
+  if (l.landmark || !l.blk) return l.landmark ? TILE.base : CLAY[Math.floor(hash(l.b, 5, 73) * CLAY.length)];
+  const [clay, fam] = l.blk;
+  let base = mix(CLAY[Math.floor(hash(l.b, 5, 73) * CLAY.length)], clay, 0.75);
+  if (fam < 0.33) base = shade(mix(base, OLD_CLAY, 0.45), 0.88);
+  else if (fam > 0.87) base = shade(mix(base, NEW_CLAY, 0.5), 1.08);
+  if (l.found && l.found !== "done" && l.state === "done") base = mix(base, NEW_CLAY, 0.12);
+  return base;
+}
 function toneOf(l) {
   if (l.rt) return l.rt;
-  const base = l.style === "praca" ? hex("#ad5838") : l.landmark ? TILE.base : CLAY[Math.floor(hash(l.b, 5, 73) * CLAY.length)];
+  const base = roofClay(l);
   const b = l.worn ? mix(base, AGED, 0.28) : base;
   return (l.rt = tone(b, shade(b, 0.66), mix(b, hex("#d98a5c"), 0.6), AGED));
 }
