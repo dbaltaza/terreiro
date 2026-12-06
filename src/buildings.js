@@ -1698,8 +1698,10 @@ function tone(base, line, hi, old) {
 // built since the city was found has its tiles a little fresher than its neighbours'.
 const OLD_CLAY = hex("#6e4a38"),
   NEW_CLAY = hex("#d08a5e");
+const CHURCH_CLAY = hex("#81533d");
 export function roofClay(l) {
   if (l.style === "praca") return hex("#ad5838");
+  if (l.style === "church") return CHURCH_CLAY; // (pinned: an older, browner clay of its own, not its block's, so that no change of the layout can turn it)
   if (l.landmark || !l.blk) return l.landmark ? TILE.base : CLAY[Math.floor(hash(l.b, 5, 73) * CLAY.length)];
   const [clay, fam] = l.blk;
   let base = mix(CLAY[Math.floor(hash(l.b, 5, 73) * CLAY.length)], clay, 0.75);

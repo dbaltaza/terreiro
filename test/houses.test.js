@@ -41,7 +41,9 @@ function checkPines(label) {
   for (const c of complexes)
     for (const [x, y, top] of yardPines(c)) {
       n++;
-      const bare = top - PINE.crown - PINE.cover - hiddenUpTo(c, x, y); // the trunk seen between what hides it and the crown's front rim
+      const hz = hiddenUpTo(c, x, y),
+        bare = top - PINE.crown - PINE.cover - hz; // the trunk seen between what hides it and the crown's front rim
+      assert.ok(top - hz >= PINE.crown, `${label}: the pine at ${x.toFixed(1)},${y.toFixed(1)} planted where its crown cannot be seen (top ${top}, hidden to ${hz.toFixed(0)})`);
       if (top <= PINE.short + 4) {
         short++;
         assert.ok(bare <= PINE.short, `${label}: a short pine at ${x.toFixed(1)},${y.toFixed(1)}: ${bare.toFixed(0)} px of trunk`);
@@ -87,6 +89,11 @@ test("a gable end over a lower roof is in the shade on either face, darker than 
 // (By 1862 every block was the same terracotta at the same value: from zoom 0.5 a carpet. Each block now has its clay, and its
 // houses are fired near it.)
 import { roofClay } from "../src/buildings.js";
+test("the church's nave keeps its own clay, whatever block it stands in", () => {
+  const naves = complexes.flatMap((c) => (prepareWalls(c), c.lots)).filter((l) => l.style === "church" && l.roof !== "slate");
+  assert.ok(naves.length >= 2);
+  for (const l of naves) assert.deepEqual(roofClay(l).map(Math.round), [129, 83, 61]);
+});
 test("the roofs' clay goes by block: older and browner blocks, a few pale new ones, the houses of a block nearer each other than the blocks are", () => {
   const means = [];
   let inside = 0,
