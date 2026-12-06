@@ -333,6 +333,8 @@ export function yardOf(c) {
   if (c.lots.some((l) => l.x0 < yd[2] && l.x1 > yd[0] && l.y0 < yd[3] && l.y1 > yd[1])) return null;
   return yd;
 }
+// A stone pine's crown: a flat umbrella `r` tiles across its middle and `crown` px thick; a short pine's top, `short` px up.
+export const PINE = { r: 0.9, crown: 6, short: 26, cover: 8 }; // (`cover`: how much of the trunk under it its own front rim hides, px)
 const pinesIn = (c) => hash(c.bbox[0], c.bbox[1], 81) < 0.5; // (a courtyard with pines in it, about half: see addFeatures)
 export const LINE_Z = 32; // how high the washing lines are strung, px
 export const ORANGE_TOP = 22; // and the top of an orange tree's crown, under them
@@ -522,23 +524,39 @@ function addFeatures(g) {
       if (g.trees.some(([a, b]) => Math.hypot(a - x, b - y) < 1.6)) continue;
       const top = l.eave + 19 + Math.round(hash(x, y, 63) * 6); // (trunks of 10 to 15 px)
       g.trees.push([x, y, top]);
-      for (let j = Math.floor((y - 0.8 - g.by0) * G); j <= Math.floor((y + 0.8 - g.by0) * G); j++)
-        for (let i = Math.floor((x - 0.8 - g.bx0) * G); i <= Math.floor((x + 0.8 - g.bx0) * G); i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] === k) set(i, j, top, 3);
+      for (let j = Math.floor((y - PINE.r - g.by0) * G); j <= Math.floor((y + PINE.r - g.by0) * G); j++)
+        for (let i = Math.floor((x - PINE.r - g.bx0) * G); i <= Math.floor((x + PINE.r - g.bx0) * G); i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] === k) set(i, j, top, 3);
     }
   });
-  // A tree or two in the courtyards of the finished blocks, at the far end, where they show over the roofs.
+  // A stone pine or two in the courtyards, at the far end. Where the houses in front stand finished and hide its trunk, its crown
+  // just clears them (worked out along the line down the screen from the trunk: what stands t tiles nearer hides it up to its height
+  // less 16 px a tile); where its foot is seen, over a cage, a ruin, a cleared plot or a yard big enough to see into, it is a short
+  // pine on the yard's floor. (A crown 60 px up on a bare pole over the open ground in front read as a lollipop.)
   const yard = c.parts.length === 1 && yardOf(c);
   if (yard) {
     const [x0, y0, x1, y1] = yard;
+    const hidden = (x, y) => {
+      let hz = 0;
+      for (let t = 0; t < 8; t += 1 / (2 * G)) {
+        const [i, j] = cellOf(x + t, y - t);
+        if (i < 0 || j < 0 || i >= nx || j >= ny) break;
+        const k = id[j * nx + i];
+        if (k >= 0 && c.lots[k].state === "done") hz = Math.max(hz, roofAt(i, j) - 16 * t);
+      }
+      return hz;
+    };
     if (x1 - x0 >= 1.6 && y1 - y0 >= 1.6 && pinesIn(c)) {
-      const many = x1 - x0 > 3 && hash(c.bbox[0], c.bbox[1], 82) < 0.25 ? 2 : 1;
+      const many = x1 - x0 > 3 && hash(c.bbox[0], c.bbox[1], 82) < 0.25 ? 2 : 1,
+        inX = Math.min(0.9, (x1 - x0) / 2),
+        inY = Math.min(0.9, (y1 - y0) / 2);
       for (let t = 0; t < many; t++) {
-        const x = x0 + 0.7 + t * 1.8,
-          y = y1 - 0.7 - t * 0.5,
-          top = 60 + Math.round(hash(x, y, 83) * 4); // (high enough that the crown clears the roofs; its trunk stays hidden behind the front walls)
-        g.trees.push([x, y, top]);
-        const [i0, j0] = cellOf(x - 0.8, y - 0.8),
-          [i1, j1] = cellOf(x + 0.8, y + 0.8);
+        const x = x0 + inX + t * 1.9,
+          y = y1 - inY - t * 0.5,
+          hz = hidden(x, y),
+          top = hz > PINE.short - PINE.cover ? Math.min(70, Math.ceil(hz) + PINE.crown + PINE.cover + Math.round(hash(x, y, 83) * 3)) : PINE.short + Math.round(hash(x, y, 83) * 4);
+        g.trees.push([x, y, top, undefined, top - PINE.crown - 13]); // (the trunk forks 13 px under the crown, so that the fork shows under its front rim)
+        const [i0, j0] = cellOf(x - PINE.r - 0.1, y - PINE.r - 0.1),
+          [i1, j1] = cellOf(x + PINE.r + 0.1, y + PINE.r + 0.1);
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < nx && j < ny && id[j * nx + i] < 0) (ext[j * nx + i] = top), (extT[j * nx + i] = 3);
       }
     }
@@ -971,9 +989,9 @@ function castle(l, x, y, z) {
 // A stone pine on the castle's hilltop: a bare trunk and a broad flat crown of needles.
 let treePart = "crown";
 function tree(g, x, y, z) {
-  for (const [tx, ty, top, kind] of g.trees) {
+  for (const [tx, ty, top, kind, fork] of g.trees) {
     const r = Math.hypot(x - tx, y - ty);
-    if (r > 0.8) continue;
+    if (r > PINE.r) continue;
     if (kind === "orange") {
       // an orange tree in a courtyard: a round crown 12 px tall on a short trunk
       const k = (z - (top - 6)) / 6;
@@ -981,9 +999,20 @@ function tree(g, x, y, z) {
       if (z < top - 11 && r < 0.07) return (treePart = "trunk"), true;
       continue;
     }
-    if (z > top - 9) {
-      const k = (z - (top - 4.5)) / 4.5;
-      if (r < 0.75 * Math.sqrt(Math.max(0, 1 - k * k)) * (0.85 + 0.15 * hash(Math.floor(Math.atan2(y - ty, x - tx) * 3), Math.floor(z), 59))) return (treePart = "crown"), true;
+    // a stone pine: a flat umbrella of needles, its underside flat and dark, its top a low dome, its rim ragged; a trunk under it that
+    // forks into two limbs a little under the crown (`fork`, px up, where there is one)
+    const cz = top - PINE.crown;
+    if (z > cz) {
+      const k = (z - cz) / PINE.crown,
+        prof = k < 0.4 ? 0.86 + 0.35 * k : Math.sqrt(Math.max(0, 1 - ((k - 0.4) / 0.6) ** 2)),
+        rag = 0.74 + 0.26 * noise((Math.atan2(y - ty, x - tx) + 4) * 2.4, z / 3 + tx * 7, 59); // (in clumps)
+      if (r < PINE.r * prof * rag) return (treePart = k < 0.3 ? "under" : "crown"), true;
+      continue;
+    }
+    if (fork !== undefined && z > fork) {
+      // the two limbs, spread across the screen ((1, 1) is along it), up into the crown
+      const s = ((z - fork) / (cz - fork)) * 0.34;
+      for (const sg of [-1, 1]) if (Math.hypot(x - tx - sg * s, y - ty - sg * s * 0.6) < 0.07) return (treePart = "trunk"), true;
     } else if (r < 0.08) return (treePart = "trunk"), true;
   }
   return false;
@@ -1698,12 +1727,19 @@ function feature(l, t, face, x, y, z) {
   if (t === 3) {
     // a pine: dark green needles, lighter where the sun catches the top
     const n = hash(Math.floor(x * 10), Math.floor(y * 10 + z / 2), 58);
-    if (treePart === "trunk") return hex("#6e4a33"); // its trunk, under the crown
+    if (treePart === "trunk") return face === "E" ? hex("#56392a") : hex("#6e4a33"); // its trunk, under the crown, the shade side darker
+    if (treePart === "under") return n < 0.5 ? hex("#26381d") : LEAF[2]; // the underside of the umbrella, in its own shade
     if (treePart === "orange") {
       // glossy dark leaves, lighter on top, and the fruit here and there
       const f = hash(Math.floor(x * 16), Math.floor(y * 16 + z), 56);
       if (f < 0.07) return ORANGES[f < 0.035 ? 0 : 1];
       return face === "top" ? (n < 0.35 ? hex("#6f9a48") : hex("#4f7a3a")) : n < 0.45 ? hex("#3d6630") : hex("#4f7a3a");
+    }
+    if (treePart === "crown") {
+      // the umbrella's top in clumps, each lit on its sunny side, crumbs of light among them; its rim in shade
+      const q = noise(x * 5.5, y * 5.5, 61);
+      if (face === "top") return q > 0.62 ? (n < 0.5 ? hex("#7f9a46") : hex("#6f8a3e")) : q > 0.42 ? (n < 0.25 ? hex("#6f8a3e") : LEAF[1]) : n < 0.2 ? LEAF[1] : LEAF[0];
+      return n < 0.55 ? LEAF[2] : q > 0.6 ? LEAF[1] : LEAF[0];
     }
     return face === "top" ? (n < 0.3 ? LEAF[1] : n < 0.4 ? hex("#6f8a3e") : LEAF[0]) : n < 0.5 ? LEAF[2] : LEAF[0];
   }

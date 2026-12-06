@@ -1,0 +1,66 @@
+// Houses and trees as they are drawn (visual pass, task 10, group C): the courtyards' pines, the party walls' gables,
+// the roofs' clay by block and age, the parish towers' caps.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { complexes } from "../src/world.js";
+import { prepareWalls, yardOf, PINE } from "../src/buildings.js";
+
+const G = 8; // (the height field's cells per tile, as buildings.js has it)
+
+// How high up a courtyard pine's trunk the block in front of it hides, worked out here on its own: along the line down the screen from
+// the trunk (x + t, y - t), what stands there t tiles nearer the viewer hides the trunk up to its height less 16 px a tile. A house going
+// up, a ruin or a cleared plot hides nothing (a cage is seen through, a ruin's walls are broken, a plot is open).
+function hiddenUpTo(c, x, y) {
+  const g = c.g;
+  let hz = 0;
+  for (let t = 0; t < 8; t += 1 / (2 * G)) {
+    const i = Math.floor((x + t - g.bx0) * G),
+      j = Math.floor((y - t - g.by0) * G);
+    if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) break;
+    const k = g.id[j * g.nx + i];
+    if (k < 0) continue;
+    const l = c.lots[k];
+    if (l.state !== "done") continue;
+    hz = Math.max(hz, l.eave + Math.min(l.slope * Math.max(g.d[j * g.nx + i], 0), l.cap) - 16 * t);
+  }
+  return hz;
+}
+const yardPines = (c) => {
+  const yd = yardOf(c);
+  if (!yd || c.parts.length !== 1) return [];
+  prepareWalls(c);
+  return c.g.trees.filter(([x, y, , kind]) => !kind && x > yd[0] && x < yd[2] && y > yd[1] && y < yd[3]);
+};
+
+// (A pine 60 px up, its trunk to be hidden by the houses in front, stood on a bare pole 40 to 60 px tall over every cage, ruin and
+// cleared plot in front of it, and over any courtyard big enough to see into: a lollipop. A pine is now a short one on the yard's
+// floor where its foot is seen, and where it is not, its crown just clears what hides its trunk.)
+function checkPines(label) {
+  let n = 0,
+    short = 0;
+  for (const c of complexes)
+    for (const [x, y, top] of yardPines(c)) {
+      n++;
+      const bare = top - PINE.crown - PINE.cover - hiddenUpTo(c, x, y); // the trunk seen between what hides it and the crown's front rim
+      if (top <= PINE.short + 4) {
+        short++;
+        assert.ok(bare <= PINE.short, `${label}: a short pine at ${x.toFixed(1)},${y.toFixed(1)}: ${bare.toFixed(0)} px of trunk`);
+      } else assert.ok(bare <= 4, `${label}: a tall pine at ${x.toFixed(1)},${y.toFixed(1)} shows ${bare.toFixed(0)} px of bare trunk`);
+    }
+  return { n, short };
+}
+
+test("a courtyard pine is never a crown on a bare pole: a short pine where its foot is seen, else its crown just over what hides its trunk", () => {
+  const now = checkPines("1765");
+  assert.ok(now.n >= 6, `${now.n} courtyard pines`);
+  assert.ok(now.short >= 1 && now.short < now.n, `${now.short} of ${now.n} short ones in 1765`);
+  // and with every house of the city finished, as in 1862
+  const was = complexes.flatMap((c) => c.lots.map((l) => [l, l.state]));
+  try {
+    for (const [l] of was) if (l.state === "cage" || l.state === "ruin") l.state = "done";
+    checkPines("all built");
+  } finally {
+    for (const [l, s] of was) l.state = s;
+    for (const c of complexes) prepareWalls(c);
+  }
+});
