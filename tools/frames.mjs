@@ -1,5 +1,6 @@
 // Photographs the city at fixed framings, so a change to how it looks can be judged against the same pictures.
 //   node tools/frames.mjs --out DIR [--only name,name] [--root DIR] [--size WxH] [--scale N]
+// (the people-* framings line up one of each kind on the square from --line x,y (64,21), and fail if a spot is not open sand)
 // Each picture is 1920x993 at device scale 1 (or --size and --scale), seed 7, the clock stopped at the hour of the framing, and taken once the
 // light has settled. Writes DIR/<name>.png, and DIR/cost.json: the frames per second at zoom 0.5 and 1 with the
 // processor slowed to a sixth, and how long the city took to load. --root serves another copy of the game (as one taken
@@ -76,6 +77,12 @@ const FRAMES = [
   ["street-close", 76.5, 78.2, 3, 12], // (on its crossing by the church, where the footways show: further south, the houses across hide the street)
   // the Baixa from afar, its quarters as bands of colour along their streets
   ["baixa-half", 76, 70, 0.5, 12.5],
+  // the houses and the roofs close (T11): a front at zoom 4, the same late and at dawn, the shops, the roofs with their dormers and chimneys
+  ["fronts-close", 70, 55, 4, 12],
+  ["fronts-late", 70, 55, 3, 17],
+  ["fronts-dawn", 70, 55, 3, 7],
+  ["shops-close", 76.5, 78.2, 4, 12], // (street-close at 4)
+  ["roofs-close", 74, 52, 4, 12], // (to be moved by eye, so that two or more roofs with dormers and chimneys fill the frame)
 ];
 
 // A person in the Baixa, walled in: set down in a street with a tall house just in front of them (nearer the viewer),
@@ -155,6 +162,7 @@ const LATER = [
   ["later-hospital", 128, 84, 2, 12, block("hospital", 125, 84)],
   ["later-lamps-night", 76, 58, 2, 22, null],
   ["street-1860", 76.5, 78.2, 3, 12, null, { ...LOOKS, year: 1860 }], // (street-close in 1860: the Augusta's footways in calçada)
+  ["fronts-worn-1860", 70, 55, 3, 12, null, { ...LOOKS, year: 1860, worn: 0.55 }],
 ];
 
 // The houses going up near (x, y), put through the stages of building in turn, nearest the viewer last: the stone walls
@@ -193,13 +201,63 @@ const STAGED = [
 
 // The city as it is played: let run for five seconds at speed 1, so that every site has the stage its work has reached
 // (the other framings stop the clock before the first frame, when the cages stand as the city was laid out).
+// name, x, y, zoom, hour, and optionally the hour to play from (12 when left out: so the older framings stay as they were).
+// The chimneys play from their own hour, so that the smoke is the smoke of that morning and not of the noon before it.
 const PLAYED = [
   ["played-noon", 76, 28, 0.5, 12.5],
   ["played-works", 112, 58, 3, 12],
   ["played-tower", 98, 8, 2, 12],
   ["played-close", 115, 53.5, 4, 12],
   ["played-terreiro-late", 76, 40, 1, 17],
+  ["chimneys-morning", 76, 50, 2, 7.5, 7.5],
+  ["chimneys-noon", 76, 50, 2, 12.5, 12.5],
+  // people in place, where they are after five seconds of play
+  ["crowd-quay", 100, -2, 3, 12],
+  ["crowd-baixa", 70, 55, 4, 12],
+  ["crowd-yards", 24, 38, 4, 12], // (the shipwrights)
 ];
+
+// People lined up, one of each kind (later each trade) on open sand of the square, from (64, 21) in steps of (0.75, 0.75): the
+// clock stopped, the poses set by hand. Each spot must be walkable with nothing solid within a tile, or the tool stops.
+// name, zoom, hour, { moving, view (0 front, 1 back), anim, era }. `walked` is staggered by 0.12 a person for the walk, to show the cycle.
+const [LX, LY] = arg("line", "64,21").split(",").map(Number);
+const LINE = { x: LX, y: LY, step: 0.75 };
+const PEOPLE = [
+  ["people-line", 4, 12, {}],
+  ["people-line-back", 4, 12, { view: 1 }],
+  ["people-walk", 4, 12, { moving: true }],
+  ...["hammer", "saw", "lift", "talk", "pray", "cry", "bucket", "sit"].map((a) => [`people-acts-${a}`, 4, 12, { anim: a }]),
+  ["people-line-1850", 4, 12, { era: 1850 }],
+  ["people-line-late", 4, 17, {}],
+  ["people-line-night", 4, 22, {}],
+  ["people-zoom2", 2, 12, {}],
+  ["people-zoom1", 1, 12, {}],
+];
+const setLine = ({ moving = false, view = 0, anim = null, era = 1765 }) => `(async()=>{
+  const G=await import('/src/grid.js'),P=await import('/src/people.js');
+  const ks=Object.keys(P.KINDS),L=${JSON.stringify(LINE)};
+  const spot=(i)=>[L.x+L.step*i,L.y+L.step*i];
+  // the ground: every cell within a tile of each spot is walkable (the props that stand there close theirs)
+  const open=(x,y)=>{for(let dy=-1;dy<=1;dy+=0.5)for(let dx=-1;dx<=1;dx+=0.5){const c=G.cellAt(x+dx,y+dy);if(c<0||!G.walk[c])return false}return true};
+  const line=(x0,y0)=>ks.every((_,i)=>open(x0+L.step*i,y0+L.step*i));
+  if(!line(L.x,L.y)){
+    let best=null,bd=1e9;
+    for(let y=0;y<44;y+=0.5)for(let x=50;x<100;x+=0.5){const d=Math.hypot(x-L.x,y-L.y);if(d<bd&&line(x,y))bd=d,best=[x,y]}
+    throw new Error('people line: a spot from ('+L.x+', '+L.y+') is not open sand; the nearest start that is: '+(best?best.join(', '):'none')+' (--line x,y)');
+  }
+  const ps=people.filter(q=>!q.inside).sort((a,b)=>a.id-b.id).slice(0,ks.length);
+  if(ps.length<ks.length)throw new Error('people line: only '+ps.length+' people for '+ks.length+' kinds');
+  ps.forEach((p,i)=>{
+    const [x,y]=spot(i);
+    G.taken.delete(p.cell);
+    Object.assign(p,{kind:ks[i],era:${era},x,y,moving:${moving},walked:0.12*i,path:null,bubble:null,carry:null,view:${view},flip:false,act:${anim ? `{t:99,anim:${JSON.stringify(anim)}}` : "null"}});
+    p.cell=G.cellAt(x,y);G.taken.add(p.cell);
+  });
+  // everyone else is put out of the picture, a long way off (the clock is stopped, so they stay)
+  people.filter(q=>!ps.includes(q)).forEach(q=>{q.x=150;q.y=-30;q.bubble=null});
+  const a=spot(0),b=spot(ks.length-1);
+  return JSON.stringify([(a[0]+b[0])/2,(a[1]+b[1])/2]);
+})()`;
 
 // The pictures to show the city by (task-10-art-direction.md, the portfolio): taken only when asked for by name, as
 //   node tools/frames.mjs --out docs/superpowers/plans/visual-frames/portfolio --only portfolio
@@ -308,7 +366,7 @@ const frame = async (name, x, y, z, h, calm = false) => {
 };
 const fps = (secs) => ev(`new Promise(r=>{let n=0,t0=performance.now();const f=(t)=>{n++;if(t-t0>=${secs * 1000})r(Math.round(n/((t-t0)/1000)*10)/10);else requestAnimationFrame(f)};requestAnimationFrame(f)})`);
 const want = (n) => (!only ? !n.startsWith("portfolio-") : only.includes(n));
-const names = [...PORTFOLIO_NAMES, ...FRAMES.map((f) => f[0]), "follow", "follow-night", "glide-night", "cost", ...LATER.map((f) => f[0]), ...STAGED.map((f) => f[0]), ...PLAYED.map((f) => f[0])];
+const names = [...PORTFOLIO_NAMES, ...FRAMES.map((f) => f[0]), "follow", "follow-night", "glide-night", "cost", ...LATER.map((f) => f[0]), ...STAGED.map((f) => f[0]), ...PLAYED.map((f) => f[0]), ...PEOPLE.map((f) => f[0])];
 const unknown = (only || []).filter((n) => !names.includes(n));
 if (unknown.length) (console.error(`unknown name: ${unknown.join(", ")}\nthe names are: ${names.join(", ")}`), process.exit(2));
 
@@ -433,14 +491,24 @@ try {
     }
   }
 
-  if (PLAYED.some(([n]) => want(n))) {
+  // (each hour that is played from has a city of its own)
+  for (const from of [...new Set(PLAYED.filter(([n]) => want(n)).map((f) => f[5] ?? 12))]) {
     await open();
-    await setHour(12);
+    await setHour(from);
     await ev("clock.speed=1;clock.paused=false;1");
     await sleep(5000);
     await ev("clock.paused=true;1");
     await sleep(3000); // (the blocks drawn again for their stages)
-    for (const [name, x, y, z, h] of PLAYED) if (want(name)) await frame(name, x, y, z, h);
+    for (const [name, x, y, z, h, play] of PLAYED) if (want(name) && (play ?? 12) === from) await frame(name, x, y, z, h);
+  }
+  if (PEOPLE.some(([n]) => want(n))) {
+    await open();
+    await ev("clock.paused=true;1");
+    for (const [name, z, h, o] of PEOPLE) {
+      if (!want(name)) continue;
+      const [mx, my] = JSON.parse(await ev(setLine(o)));
+      await frame(name, mx, my, z, h);
+    }
   }
   if (STAGED.some(([n]) => want(n))) {
     await open();
