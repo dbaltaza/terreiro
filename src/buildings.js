@@ -176,6 +176,7 @@ function prepare(c) {
 
 // A roof that would top out at its cap before reaching its ridge would end in a flat plateau: it is laid at
 // a lower pitch instead, so that its slopes meet. And the river towers get their domes.
+const DOME_IN = 0.33; // (tiles)
 function lowerWideRoofs(c, id, d) {
   const most = new Map();
   for (let n = 0; n < d.length; n++) if (id[n] >= 0) most.set(c.lots[id[n]].rg, Math.max(most.get(c.lots[id[n]].rg) || 0, d[n]));
@@ -197,8 +198,12 @@ function lowerWideRoofs(c, id, d) {
     if (f === undefined || d[n] <= 0) continue;
     d[n] *= f;
     if (isDome(l) && l.state === "done") {
-      const m = most.get(l.rg) * f; // a quarter circle: rising sheer from the eaves, rounding over to the top
-      d[n] = m * Math.sqrt(Math.max(0, 1 - (1 - d[n] / m) ** 2));
+      // a quarter circle: rising sheer from a walk of lead a third of a tile inside the balustrade (from the eaves themselves, its
+      // shoulder stood on the rail and read as a soft ramp), rounding over to the top
+      const m = most.get(l.rg) * f,
+        ins = Math.min(DOME_IN * G * f, m * 0.3),
+        e = Math.max(0, d[n] - ins) / (m - ins);
+      d[n] = m * Math.sqrt(Math.max(0, 1 - (1 - e) ** 2));
     }
   }
 }
@@ -1650,8 +1655,11 @@ function roof(l, x, y, z, plane) {
   // The courses are counted in screen rows up the slope, so that each is the same whole number of pixels
   // tall: counted in height they beat against the pixel grid, into broad dark bands.
   if (isDome(l)) {
-    // a dome: slates in rings (no ribs: they came out as pale worms down it)
-    return Math.floor(h) % 4 === 0 ? mix(p2.base, p2.line, 0.7) : p2.base;
+    // a dome: slates in rings (no ribs: they came out as pale worms down it), in three hard tones up it: the sheer shoulder darker,
+    // the middle, the crown catching the sky
+    const f = h / (l.cap || 1),
+      band = f < 0.4 ? shade(p2.base, 0.82) : f < 0.8 ? p2.base : mix(p2.base, p2.hi, 0.35);
+    return Math.floor(h) % 4 === 0 ? mix(band, p2.line, 0.7) : band;
   }
   const rows = near && l.rs ? (h * (TH + l.rs)) / l.rs : 0,
     row = Math.floor(rows / 4),
