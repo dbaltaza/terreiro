@@ -1,7 +1,7 @@
 // The world past the edge of the map: a far city in haze, three landmarks in their right places, the river going on.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { backdropLayout, farShore, beyondRiver, aerial, farClearness, eveningLight, landDim, crest, skyLight, skyBand, airColour, eveningTone, farFade, BACKDROP, FAR_WATER, HAZE } from "../src/backdrop.js";
+import { backdropLayout, farShore, beyondRiver, aerial, farClearness, eveningLight, landDim, crest, skyLight, skyBand, airColour, eveningTone, dayTone, farFade, farHaze, farWarmth, BACKDROP, FAR_WATER, HAZE } from "../src/backdrop.js";
 import { pixel, WATER_TONES, riverRunsOut, WATER_STEPS } from "../src/ground.js";
 import { W } from "../src/world.js";
 import { toScreen, hex } from "../src/iso.js";
@@ -123,8 +123,23 @@ test("by the hour: the far city goes further into the air when the sun is low, a
   assert.ok(landDim(1, 0) > 0 && landDim(1, 0) < 1);
 });
 
-test("a few lights at night, and none close to the map", () => {
-  assert.ok(layout.lights.length > 20 && layout.lights.length < 200, `${layout.lights.length}`);
+test("lights at night, in clusters by the quarter, a few on the castle hill, and none close to the map", () => {
+  assert.ok(layout.lights.length > 150 && layout.lights.length < 700, `${layout.lights.length}`);
+  const onHill = layout.lights.filter(([sx, sy]) => {
+    const x = (sx / 16 + sy / 8) / 2,
+      y = (sx / 16 - sy / 8) / 2;
+    return Math.hypot(x - 108, y - 98) < 22;
+  });
+  assert.ok(onHill.length >= 3, `on the castle hill: ${onHill.length}`);
+  // clustered: the lights of the busiest tenth of the cells of 20 tiles are far more than a tenth of them all
+  const cells = new Map();
+  for (const [sx, sy] of layout.lights) {
+    const k = `${Math.floor(sx / 640)},${Math.floor(sy / 320)}`;
+    cells.set(k, (cells.get(k) || 0) + 1);
+  }
+  const counts = [...cells.values()].sort((a, b) => b - a),
+    top = counts.slice(0, Math.max(1, Math.round(counts.length / 10))).reduce((a, b) => a + b, 0);
+  assert.ok(top / layout.lights.length > 0.2, `the busiest tenth holds ${top} of ${layout.lights.length}`);
   for (const [sx, sy] of layout.lights) {
     const x = (sx / 16 + sy / 8) / 2,
       y = (sx / 16 - sy / 8) / 2;
@@ -199,7 +214,7 @@ test("at evening the far city is quiet: a clay roof in the sun has far less colo
   const clay = hex("#b8876f"),
     lit = (air) => onScreenAt(parse(eveningTone(clay, air, 0))),
     away = (air) => onScreenAt(parse(eveningTone(clay, air, 1)));
-  assert.ok(sat(lit(0.32)) < 75, `${lit(0.32)}`);
+  assert.ok(sat(lit(0.32)) < 95, `${lit(0.32)}`);
   assert.ok(sat(lit(0.9)) < sat(lit(0.32)) + 1);
   assert.ok(lit(0.32)[0] > away(0.32)[0], "warm on the sun's side, darker turned from it");
   const [r, g, b] = away(0.32);
@@ -230,4 +245,38 @@ test("at evening the furthest of it has gone into the air's own colour, so it ha
 test("the far city's picture thins to nothing at its far end, whatever colour the air is then", () => {
   assert.equal(farFade(16 * (W.x1 + 30 + 40), 8 * (W.x1 + 30 - 40)), 1, "thirty tiles past the east edge");
   assert.equal(farFade(16 * (W.x1 + 110 + 40), 8 * (W.x1 + 110 - 40)), 0, "and past where it ends");
+});
+
+test("by day a far house has a shade side well darker than its lit one", () => {
+  const wall = hex("#c4b9a2"),
+    lit = parse(dayTone(wall, 0.25, 0)),
+    away = parse(dayTone(wall, 0.25, 1)),
+    y = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+  assert.ok(y(away) < 0.8 * y(lit), `${lit} against ${away}`);
+});
+
+test("the footprints vary: a third either way, not stamped in rows", () => {
+  const sides = layout.tiers[0].boxes.map((b) => b.x1 - b.x0).sort((a, b) => a - b),
+    q = (f) => sides[Math.floor(f * (sides.length - 1))];
+  assert.ok(q(0.9) / q(0.1) > 1.7, `${q(0.1)} to ${q(0.9)}`);
+  assert.ok(new Set(sides.map((s) => Math.round(s * 10))).size > 25, "many widths");
+});
+
+test("at gold hour the near far city is warm, like the map beside it, not blue-grey", () => {
+  for (const c of ["#b8876f", "#c4b9a2"]) {
+    const lit = onScreenAt(parse(eveningTone(hex(c), 0.3, 0))),
+      flat = onScreenAt(parse(eveningTone(hex(c), 0.3, 3)));
+    assert.ok(lit[0] - lit[2] > 60, `${c} lit ${lit}`);
+    assert.ok(flat[0] - flat[2] > 50, `${c} ground ${flat}`);
+  }
+  assert.equal(farWarmth(12), 0, "none by day");
+  assert.equal(farWarmth(22), 0, "none at night");
+  assert.ok(farWarmth(17.2) > 0, "it comes on before the evening's picture is all there");
+});
+
+test("close to, the far city goes into the air, so its coarse pixels read as mist", () => {
+  assert.equal(farHaze(0.5), 0);
+  assert.equal(farHaze(1), 0);
+  assert.ok(Math.abs(farHaze(3) - 0.45) < 1e-9);
+  assert.ok(farHaze(2) > 0.1 && farHaze(2) < farHaze(3));
 });
